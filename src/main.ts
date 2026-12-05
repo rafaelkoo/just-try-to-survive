@@ -463,7 +463,7 @@ function openMenu() {
     const c = gameClock(world.state.tick);
     hud.sheet(
       'Just Try to Survive',
-      `第 ${c.day} 日 ${c.hh}:${c.mm}　種子：${world.state.seed}`,
+      `第 ${c.day} 日 ${c.hh}:${c.mm}　種子：${world.state.seed}\n版本：${__BUILD__}`,
       [
         { label: '繼續', primary: true, onClick: resume },
         { label: '❔ 點樣玩', onClick: () => showHelp(() => openMenuAfter(resume)) },
@@ -556,7 +556,7 @@ function startScreen(hasSave: boolean, savedText: string) {
         { label: '開始', primary: true, onClick: () => void newRun() },
         { label: '❔ 點樣玩', onClick: () => showHelp(() => startScreen(hasSave, savedText)) },
       ];
-  hud.sheet('Just Try to Survive', '你嘅兵會自己生存。你做指揮官：空投支援、定優先次序。\n一隻手指拖動，兩隻手指縮放。', buttons);
+  hud.sheet('Just Try to Survive', `你嘅兵會自己生存。你做指揮官：空投支援、定優先次序。\n一隻手指拖動，兩隻手指縮放。\n版本：${__BUILD__}`, buttons);
 }
 
 // ── lifecycle: pause + save when the app is hidden (landing, locking the phone) ──

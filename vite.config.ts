@@ -1,9 +1,20 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { execSync } from 'node:child_process';
+
+// version shown in the menu, so it's easy to check the phone has the latest build
+let sha = 'dev';
+try {
+  sha = execSync('git rev-parse --short HEAD').toString().trim();
+} catch {
+  /* not a git checkout */
+}
+const BUILD = `${sha} · ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 // base './' so the build works from any GitHub Pages sub-path
 export default defineConfig({
   base: './',
+  define: { __BUILD__: JSON.stringify(BUILD) },
   build: { target: 'es2022' },
   plugins: [
     VitePWA({

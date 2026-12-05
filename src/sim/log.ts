@@ -26,6 +26,11 @@ export type LogType =
   | 'blast' // bomber exploded
   | 'brute' // big zombie killed
   | 'treat' // medic healed someone
+  | 'founding' // a soldier starts fortifying a building
+  | 'plan' // base picked its next project
+  | 'built' // base project finished
+  | 'materials' // soldier brought materials home
+  | 'job' // debug: civilian job change
   | 'nosoldier' // last soldier died: airdrop one soon or lose
   | 'over';
 

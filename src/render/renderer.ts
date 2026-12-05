@@ -1,6 +1,7 @@
 import { GameMap, PlaceKind, TILE, T } from '../sim/map';
 import { tileCenter } from '../sim/nav';
-import { World, Human, BARRICADE_HP } from '../sim/world';
+import { World, Human } from '../sim/world';
+import { wallMax, FOUND_WORK } from '../sim/base';
 import { ZOMBIES } from '../sim/classes';
 import { Camera } from '../ui/camera';
 
@@ -38,6 +39,7 @@ const PLACE_ICON: Record<PlaceKind, string> = {
 };
 
 const CLASS_COLOR = { rifle: '#d9a441', sniper: '#b58ce0', medic: '#f2f2f2', engineer: '#5fc9b8' } as const;
+const JOB_COLOR = { farm: '#6fa37a', ammo: '#b0b6bb', build: '#a0773f', med: '#ff8080' } as const;
 const CLASS_LETTER = { rifle: '', sniper: '狙', medic: '醫', engineer: '工' } as const;
 
 export interface DrawOptions {
@@ -151,10 +153,30 @@ export class Renderer {
       ctx.strokeRect(p.x * TILE + 2, p.y * TILE + 2, p.w * TILE - 4, p.h * TILE - 4);
       ctx.font = '20px system-ui, sans-serif';
       ctx.fillText('🏠', (p.x + p.w - 1) * TILE, (p.y + 1) * TILE);
+      // facilities along the top of the building, level stars at the bottom
+      const icons: Record<string, string> = { farm: '🌱', workshop: '🔧', clinic: '⛑', walls3: '🗼' };
+      const fac = (state.base.facilities ?? []).filter((f) => icons[f]);
+      ctx.font = '14px system-ui, sans-serif';
+      fac.forEach((f, i) => ctx.fillText(icons[f], (p.x + 1 + i * 1.4) * TILE, (p.y + 1) * TILE));
+      ctx.fillStyle = '#d9a441';
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.fillText('★'.repeat(state.base.level ?? 1), (p.x + p.w / 2) * TILE, (p.y + p.h - 0.6) * TILE);
+    }
+    // a base being founded: dashed outline + progress
+    if (state.founding && !state.base) {
+      const p = map.places[state.founding.place];
+      ctx.strokeStyle = '#d9a441';
+      ctx.setLineDash([6, 5]);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(p.x * TILE + 2, p.y * TILE + 2, p.w * TILE - 4, p.h * TILE - 4);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#d9a441';
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.fillText(`🔨 ${Math.round((state.founding.progress / FOUND_WORK) * 100)}%`, (p.x + p.w / 2) * TILE, (p.y + 1) * TILE);
     }
     for (const b of state.barricades) {
       const c = tileCenter(map, b.tile);
-      const f = b.hp / BARRICADE_HP;
+      const f = b.hp / wallMax(world);
       if (f <= 0) {
         ctx.strokeStyle = 'rgba(160,119,63,0.35)';
         ctx.lineWidth = 1;
@@ -297,6 +319,13 @@ export class Renderer {
         ctx.beginPath();
         ctx.arc(x, y, 3.8, 0, Math.PI * 2);
         ctx.fill();
+        if (h.job) {
+          // tiny badge for the civilian's job in the base
+          ctx.fillStyle = JOB_COLOR[h.job];
+          ctx.beginPath();
+          ctx.arc(x + 3.5, y - 3.5, 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 

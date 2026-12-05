@@ -6,6 +6,7 @@ import { NAMES } from './names';
 import { decideSoldier, actSoldier } from './ai';
 import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads';
 import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST } from './classes';
+import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, spotInBase } from './base';
 
 // ── tuning ──────────────────────────────────────────────────────────────
 export const TICKS_PER_SECOND = 10; // sim ticks per real second at 1x
@@ -19,11 +20,12 @@ export const ZOMBIE_ATTACK_COOLDOWN = 10;
 export const FOOD_DECAY = 1 / (TICKS_PER_DAY * 1.2);
 export const STARVE_DAMAGE = 0.0006;
 export const MAX_ZOMBIES = 300;
+export const WAVE_CAP = 420; // nightly hordes can push past MAX_ZOMBIES
 export const PRICES = { soldier: 300, ammo: 80, med: 80, food: 60, base: 200 } as const;
-export const REWARD = { rescue: 40, hourly: 10 };
+export const REWARD = { rescue: 40, hourly: 15 };
 /** Each extra soldier costs more, so money can't snowball into an army. */
 export const soldierPrice = (s: WorldState, cls: SoldierClass = 'rifle') =>
-  PRICES.soldier + 150 * s.soldiersBought + CLASSES[cls].extraPrice;
+  PRICES.soldier + 200 * s.soldiersBought + CLASSES[cls].extraPrice;
 export const START_MONEY = 150;
 export const AIRDROP_DELAY = 20;
 export const SEARCH_TICKS = 20;
@@ -31,7 +33,7 @@ export const CRATE_UNITS = 3;
 export const CIVILIANS_AT_START = 16;
 export const ZOMBIES_AT_START = 20;
 export const NO_SOLDIER_GRACE = 180; // ticks (3 game hours) to airdrop a new soldier
-export const BARRICADE_HP = 30;
+export const BARRICADE_HP = 30; // level 1; see WALL_HP in base.ts
 export const BASE_RING = 3; // barricades sit this many tiles from the base's door
 export const BASE_PICK_RANGE = 2 * TILE; // how close to a building you must tap to fortify it
 
@@ -48,7 +50,8 @@ export type Action =
   | 'order'
   | 'support'
   | 'treat' // medic heals a squad-mate
-  | 'repair'; // fix the base's barricades
+  | 'repair' // fix the base's barricades
+  | 'found'; // set up a stronghold at a building
 export type Priority = 'balanced' | 'rescue' | 'scavenge' | 'defend';
 export type Phase = 'deploy' | 'play' | 'over';
 
@@ -88,6 +91,7 @@ export interface Human {
   recruited: boolean;
   leader: number; // soldier id being followed, or -1
   wanderCd: number;
+  job?: Job; // civilian working in the base
 }
 
 export interface Zombie {
@@ -143,6 +147,14 @@ export interface Base {
   place: number; // map.places index
   door: number; // tile
   built: number; // tick
+  // base automation (missing in older saves; normaliseBase fills them in)
+  level?: number; // walls level 1–3
+  materials?: number;
+  facilities?: Project[];
+  project?: Project | null; // what the base is saving materials for
+  work?: Record<Job, number>; // work done towards the next unit of each product
+  hunger?: number; // meals owed by the civilians
+  fed?: boolean; // false when the last meal found an empty larder
 }
 
 export interface Barricade {
@@ -182,6 +194,8 @@ export interface WorldState {
   noSoldierSince: number; // tick the last soldier died, or -1
   squads: Squad[];
   base: Base | null;
+  /** soldiers founding a base: which building, and work done so far */
+  founding?: { place: number; progress: number } | null;
   barricades: Barricade[];
   roster: RosterEntry[];
   medalsAwarded?: boolean;
@@ -260,6 +274,8 @@ export function loadWorld(state: WorldState): World {
   // fields added after layer 1 — fill in so older saves keep working
   state.squads ??= [];
   state.base ??= null;
+  if (state.base) normaliseBase(state.base);
+  state.founding ??= null;
   state.barricades ??= [];
   state.roster ??= state.humans
     .filter((h) => h.kind === 'soldier')
@@ -342,9 +358,11 @@ function addSoldier(world: World, x: number, y: number, cls: SoldierClass): Huma
 }
 
 function makeZombie(world: World, kind: ZombieKind, x: number, y: number): Zombie {
-  // from day 4 walkers and runners take two hits
+  // walkers and runners get tougher: 2 hits from day 4, 3 from day 8
   const base = ZOMBIES[kind].hp;
-  const hp = (kind === 'walker' || kind === 'runner') && gameClock(world.state.tick).day >= 4 ? 2 : base;
+  const day = gameClock(world.state.tick).day;
+  const small = kind === 'walker' || kind === 'runner';
+  const hp = small ? (day >= 8 ? 3 : day >= 4 ? 2 : 1) : base + (kind === 'brute' ? Math.max(0, day - 5) : 0);
   return { id: world.state.nextId++, kind, x, y, px: x, py: y, hp, atkCd: 0, alertUntil: 0, wx: x, wy: y, lastHitBy: -1 };
 }
 
@@ -452,24 +470,26 @@ export function baseCandidate(world: World, x: number, y: number): number {
   return best;
 }
 
-function buildBase(world: World, placeIdx: number) {
+export function buildBase(world: World, placeIdx: number, by?: string) {
   const { state, map } = world;
   const place = map.places[placeIdx];
   const dx = place.door % map.w;
   const dy = Math.floor(place.door / map.w);
   state.base = { place: placeIdx, door: place.door, built: state.tick };
+  normaliseBase(state.base);
+  state.founding = null;
   state.barricades = [];
   for (let y = dy - BASE_RING; y <= dy + BASE_RING; y++) {
     for (let x = dx - BASE_RING; x <= dx + BASE_RING; x++) {
       if (Math.max(Math.abs(x - dx), Math.abs(y - dy)) !== BASE_RING) continue;
       if (x < 0 || y < 0 || x >= map.w || y >= map.h) continue;
       const tile = y * map.w + x;
-      if (walkableTile(map, tile)) state.barricades.push({ tile, hp: BARRICADE_HP });
+      if (walkableTile(map, tile)) state.barricades.push({ tile, hp: wallMax(world) });
     }
   }
   rebuildWalls(world);
   const c = tileCenter(map, place.door);
-  log(world, { type: 'base', level: 'major', x: c.x, y: c.y, data: { place: place.name, walls: state.barricades.length } });
+  log(world, { type: 'base', level: 'major', who: by, x: c.x, y: c.y, data: { place: place.name, walls: state.barricades.length } });
 }
 
 // ── player commands ─────────────────────────────────────────────────────
@@ -522,9 +542,9 @@ export function clearMarker(world: World) {
 }
 
 // ── spawning ────────────────────────────────────────────────────────────
-function spawnZombie(world: World, kind: ZombieKind, minTilesFromHumans: number) {
+function spawnZombie(world: World, kind: ZombieKind, minTilesFromHumans: number, cap = MAX_ZOMBIES) {
   const { state, rng } = world;
-  if (state.zombies.length >= MAX_ZOMBIES) return;
+  if (state.zombies.length >= cap) return;
   const minD = minTilesFromHumans * TILE;
   for (let tries = 0; tries < 30; tries++) {
     const p = randomWalkablePoint(world);
@@ -541,9 +561,12 @@ function runnerChance(day: number) {
 
 /** Which kind a new zombie is. Brutes from day 3, bombers from day 4. */
 function pickKind(world: World, day: number, wave: boolean): ZombieKind {
+  // big ones get more common every day
   const r = world.rng.next();
-  if (day >= 3 && r < 0.05) return 'brute';
-  if (day >= 4 && r < 0.11) return 'bomber';
+  const brute = day >= 3 ? Math.min(0.25, 0.02 * day) : 0;
+  const bomber = day >= 4 ? Math.min(0.2, 0.02 * day) : 0;
+  if (r < brute) return 'brute';
+  if (r < brute + bomber) return 'bomber';
   return world.rng.next() < runnerChance(day) + (wave ? 0.1 : 0) ? 'runner' : 'walker';
 }
 
@@ -558,10 +581,11 @@ function spawning(world: World) {
   // nightly horde at 20:00 game time
   const minuteOfDay = (state.tick + 8 * 60) % TICKS_PER_DAY;
   if (minuteOfDay === 20 * 60) {
-    const n = 8 + day * 5;
-    for (let i = 0; i < n; i++) spawnZombie(world, pickKind(world, day, true), 16);
-    const brutes = Math.floor(day / 3);
-    for (let i = 0; i < brutes; i++) spawnZombie(world, 'brute', 16);
+    const n = 8 + day * 7;
+    // the nightly horde may go past the normal cap
+    for (let i = 0; i < n; i++) spawnZombie(world, pickKind(world, day, true), 16, WAVE_CAP);
+    const brutes = Math.floor(day / 2);
+    for (let i = 0; i < brutes; i++) spawnZombie(world, 'brute', 16, WAVE_CAP);
     alertZombies(world, 0, 0, 1e9, state.tick + 200);
     log(world, { type: 'wave', level: 'major', data: { n: n + brutes, day, brutes } });
   }
@@ -575,7 +599,10 @@ export function step(world: World): void {
 
   if (state.tick % 60 === 0) state.money += REWARD.hourly;
   if (state.tick % TICKS_PER_DAY === 0) restock(world);
-  if (state.base) baseSupply(world);
+  if (state.base) {
+    baseTick(world);
+    if (state.tick % 30 === 15) assignJobs(world);
+  }
 
   landDrops(world);
   spawning(world);
@@ -629,17 +656,6 @@ export function step(world: World): void {
     log(world, { type: 'over', level: 'major', data: { day: gameClock(state.tick).day } });
   }
   state.rng = rng.state;
-}
-
-/** The stronghold slowly stockpiles supplies, so soldiers can resupply close to the walls. */
-function baseSupply(world: World) {
-  const { state } = world;
-  const st = state.stock[state.base!.place];
-  if (state.tick % 240 === 0) {
-    st.food = Math.min(4, st.food + 1);
-    st.ammo = Math.min(4, st.ammo + 1);
-  }
-  if (state.tick % 720 === 0) st.med = Math.min(2, st.med + 1);
 }
 
 export function isNight(tick: number) {
@@ -724,12 +740,11 @@ function actCivilian(world: World, h: Human) {
   }
 
   if (h.recruited) {
-    // with a stronghold, followers shelter inside it
+    // with a stronghold, followers shelter inside it and work
     if (state.base) {
-      if (!insideBase(world, h.x, h.y) || h.path.length) {
-        if (h.path.length === 0) pathTo(world, h, state.base.door);
-        followPath(world, h, SPEED.civilian * 1.3);
-      }
+      if (h.path.length) followPath(world, h, SPEED.civilian * (insideBase(world, h.x, h.y) ? 0.6 : 1.3));
+      else if (!insideBase(world, h.x, h.y)) pathTo(world, h, state.base.door);
+      else if (rng.next() < 0.01) pathTo(world, h, spotInBase(world)); // move between work spots
       return;
     }
     let leader = sols.find((s) => s.id === h.leader);

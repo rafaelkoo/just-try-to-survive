@@ -10,11 +10,11 @@ import {
   Action,
   Priority,
   SEARCH_TICKS,
-  BARRICADE_HP,
   BASE_RING,
   classOf,
   insideBase,
   isNight,
+  buildBase,
   baseDistance,
   SPEED,
   alertZombies,
@@ -24,6 +24,7 @@ import {
   recruit,
 } from './world';
 import { writeBoard, squadOf, knownThreatNear } from './squads';
+import { pickBaseSite, wallMax, towerBonus, FOUND_WORK } from './base';
 
 type Weights = Record<'fight' | 'flee' | 'scavenge' | 'rescue' | 'order', number>;
 
@@ -104,13 +105,14 @@ export function decideSoldier(world: World, h: Human) {
   const cls = classOf(h);
   const canShoot = h.ammo >= cls.ammoPerShot;
   const s: Record<Action, number> = {
-    fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, support: 0, treat: 0, repair: 0, idle: 0.08,
+    fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, support: 0, treat: 0, repair: 0, found: 0, idle: 0.08,
   };
   writeBoard(world, h, t.near);
   const squad = squadOf(state, h);
 
   // fight: a zombie in range and bullets left
-  if (t.nearest && t.nd <= cls.range && canShoot) s.fight = (0.45 + 0.5 * h.hp) * (t.near > 8 ? 0.6 : 1) * w.fight;
+  const range = cls.range + towerBonus(world, h);
+  if (t.nearest && t.nd <= range && canShoot) s.fight = (0.45 + 0.5 * h.hp) * (t.near > 8 ? 0.6 : 1) * w.fight;
 
   // flee: surrounded, hurt, or out of ammo with zombies close
   if (t.near > 0) {
@@ -140,10 +142,11 @@ export function decideSoldier(world: World, h: Human) {
   // repair: a damaged barricade at the base
   let wall: { tile: number; hp: number } | undefined;
   if (state.base && baseDistance(world, h.x, h.y) < 15) {
-    for (const b of state.barricades) if (b.hp < BARRICADE_HP * 0.7 && (!wall || b.hp < wall.hp)) wall = b;
+    const max = wallMax(world);
+    for (const b of state.barricades) if (b.hp < max * 0.7 && (!wall || b.hp < wall.hp)) wall = b;
     if (wall) {
       s.repair =
-        (1 - wall.hp / BARRICADE_HP) * (h.cls === 'engineer' ? 0.9 : 0.45) * (0.5 + 0.5 * t.safety) * (state.priority === 'defend' ? 1.3 : 1);
+        (1 - wall.hp / max) * (h.cls === 'engineer' ? 0.9 : 0.45) * (0.5 + 0.5 * t.safety) * (state.priority === 'defend' ? 1.3 : 1);
     }
   }
 
@@ -195,6 +198,25 @@ export function decideSoldier(world: World, h: Human) {
   if (h.role === 'scavenger' && s.scavenge > 0) s.scavenge += 0.25;
   if (h.role === 'rescuer' && s.rescue > 0) s.rescue += 0.3;
   if (h.role === 'guard' && s.fight > 0) s.fight += 0.1;
+
+  // found a stronghold: the squad leader (or a lone soldier) picks a building once the
+  // first hours are survived or there are people to protect; everyone nearby helps build
+  let site = -1;
+  if (!state.base && !state.drops.some((d) => d.what === 'base')) {
+    const followers = state.humans.filter((o) => o.recruited).length;
+    const hour = Math.floor(((state.tick + 8 * 60) % 1440) / 60);
+    const isLeader = !squad || squad.leader === h.id;
+    if (state.founding) {
+      const door = tileCenter(world.map, world.map.places[state.founding.place].door);
+      if (Math.hypot(door.x - h.x, door.y - h.y) < 20 * TILE) {
+        site = state.founding.place;
+        s.found = (0.5 + 0.05 * Math.min(followers, 4)) * (0.4 + 0.6 * t.safety);
+      }
+    } else if (isLeader && state.tick >= 90 && (followers >= 1 || hour >= 14) && t.safety >= 0.5) {
+      site = pickBaseSite(world, h);
+      if (site >= 0) s.found = (0.45 + 0.08 * Math.min(followers, 4)) * (state.priority === 'defend' ? 1.2 : 1);
+    }
+  }
 
   if (state.marker && Math.hypot(state.marker.x - h.x, state.marker.y - h.y) > 1.5 * TILE) s.order = 0.5 * w.order;
   // at night everyone heads back behind the walls
@@ -271,8 +293,19 @@ export function decideSoldier(world: World, h: Human) {
       h.targetId = patient!.id;
       if (prev !== 'treat' || h.path.length === 0 || state.tick % 10 === 0) pathTo(world, h, tileIndex(world.map, patient!.x, patient!.y));
       break;
+    case 'found': {
+      if (!state.founding) {
+        state.founding = { place: site, progress: 0 };
+        const door = tileCenter(world.map, world.map.places[site].door);
+        log(world, { type: 'founding', level: 'major', who: h.name, x: door.x, y: door.y, data: { place: world.map.places[site].name } });
+      }
+      const place = world.map.places[state.founding.place];
+      h.reason = `喺${place.name}起據點（${pct(state.founding.progress / FOUND_WORK)}）`;
+      if (prev !== 'found' || h.path.length === 0) pathTo(world, h, place.door);
+      break;
+    }
     case 'repair':
-      h.reason = `路障穿咗（${pct(wall!.hp / BARRICADE_HP)}）`;
+      h.reason = `路障穿咗（${pct(wall!.hp / wallMax(world))}）`;
       if (prev !== 'repair' || h.targetId !== wall!.tile) {
         h.targetId = wall!.tile;
         pathTo(world, h, wall!.tile);
@@ -360,10 +393,11 @@ export function actSoldier(world: World, h: Human) {
     case 'fight': {
       const cls = classOf(h);
       // snipers pick the toughest zombie in range; everyone else the closest
-      let target = z && d <= cls.range ? z : null;
+      const range = cls.range + towerBonus(world, h);
+      let target = z && d <= range ? z : null;
       if (h.cls === 'sniper') {
         for (const o of state.zombies) {
-          if (o.hp > (target?.hp ?? 0) && Math.hypot(o.x - h.x, o.y - h.y) <= cls.range) target = o;
+          if (o.hp > (target?.hp ?? 0) && Math.hypot(o.x - h.x, o.y - h.y) <= range) target = o;
         }
       }
       if (target) shoot(world, h, target);
@@ -396,8 +430,28 @@ export function actSoldier(world: World, h: Human) {
         break;
       }
       if (done) {
-        wall.hp = Math.min(BARRICADE_HP, wall.hp + classOf(h).repair);
-        if (wall.hp >= BARRICADE_HP) h.action = 'idle';
+        const max = wallMax(world);
+        wall.hp = Math.min(max, wall.hp + classOf(h).repair);
+        if (wall.hp >= max) h.action = 'idle';
+      }
+      break;
+    }
+
+    case 'found': {
+      const done = followPath(world, h, SPEED.soldier);
+      snapShot();
+      const f = state.founding;
+      if (!f || state.base) {
+        h.action = 'idle';
+        break;
+      }
+      const door = tileCenter(map, map.places[f.place].door);
+      if (done && Math.hypot(door.x - h.x, door.y - h.y) < 1.5 * TILE) {
+        f.progress++; // several soldiers working together finish faster
+        if (f.progress >= FOUND_WORK) {
+          buildBase(world, f.place, h.name);
+          h.action = 'idle';
+        }
       }
       break;
     }
@@ -415,6 +469,11 @@ export function actSoldier(world: World, h: Human) {
             stock[h.need]--;
             gain(h, h.need);
             log(world, { type: 'found', level: 'minor', who: h.name, x: h.x, y: h.y, data: { need: h.need, place: place.name } });
+          }
+          // houses also have planks and scrap: sometimes a soldier brings some back for the base
+          if (place.kind === 'house' && state.base && h.targetPlace !== state.base.place && world.rng.next() < 0.3) {
+            state.base.materials = (state.base.materials ?? 0) + 1;
+            log(world, { type: 'materials', level: 'minor', who: h.name, x: h.x, y: h.y, data: { n: 1, place: place.name } });
           }
           h.targetPlace = -1;
           h.action = 'idle';

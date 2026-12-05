@@ -30,6 +30,7 @@ import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, SoldierClass } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind } from './sim/map';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
+import { PROJECTS, JOB_LABEL, WALL_HP, Job } from './sim/base';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta } from './save/save';
 
 const AUTOSAVE_MS = 30_000;
@@ -272,6 +273,7 @@ function openDropMenu(x: number, y: number) {
   };
   pauseFor((resume) => {
     const buttons = [
+      ...(s.base ? [{ label: '🏠 據點詳情', onClick: () => openBase(resume) }] : []),
       { label: `🪖 空降新兵　$${solPrice} 起`, disabled: s.money < solPrice, onClick: () => pickClass(resume) },
       { label: `🔫 彈藥箱　$${PRICES.ammo}`, disabled: s.money < PRICES.ammo, onClick: () => (drop('ammo', '彈藥箱'), resume()) },
       { label: `✚ 醫療箱　$${PRICES.med}`, disabled: s.money < PRICES.med, onClick: () => (drop('med', '醫療箱'), resume()) },
@@ -359,7 +361,7 @@ function updatePanel() {
       p.append(el('div', 'muted', '單獨行動（10 格內有其他兵就會組隊）'));
     }
   } else {
-    p.append(el('div', 'muted', h.recruited ? '已加入，跟住兵行' : '平民：等緊人救'));
+    p.append(el('div', 'muted', h.job ? `喺據點做嘢：${JOB_LABEL[h.job]}` : h.recruited ? '已加入，跟住兵行' : '平民：等緊人救'));
   }
 
   const recent = world.state.log
@@ -526,6 +528,32 @@ function showResultAgain() {
 }
 
 
+
+// ── base details ──
+function openBase(back: () => void) {
+  const s = world.state;
+  const b = s.base;
+  if (!b) return back();
+  const place = world.map.places[b.place];
+  const stock = s.stock[b.place];
+  const box = el('div', 'stats');
+  const row = (k: string, v: string | number) => box.append(el('span', undefined, k), el('b', undefined, String(v)));
+  row('等級', '★'.repeat(b.level ?? 1));
+  row('路障', `${s.barricades.filter((w) => w.hp > 0).length}/${s.barricades.length}（每個最多 ${WALL_HP[b.level ?? 1]}）`);
+  row('存糧 / 彈藥 / 藥', `${stock.food} / ${stock.ammo} / ${stock.med}`);
+  row('建材', b.materials ?? 0);
+  const proj = b.project ? PROJECTS[b.project] : null;
+  row('下一個工程', proj ? `${proj.label}（${b.materials ?? 0}/${proj.cost}）` : '全部起好晒');
+  const built = (b.facilities ?? []).map((f) => PROJECTS[f].label).join('、');
+  row('已經起咗', built || '—');
+  const workers = s.humans.filter((h) => h.job);
+  const count = (j: Job) => workers.filter((h) => h.job === j).length;
+  row('做嘢嘅平民', workers.length);
+  for (const j of ['farm', 'ammo', 'build', 'med'] as Job[]) if (count(j)) box.append(el('span', 'muted', `　${JOB_LABEL[j]}`), el('b', 'muted', String(count(j))));
+  if (b.fed === false) row('⚠️', '冇糧：平民做嘢慢一半');
+  hud.sheet(`🏠 ${place.name}`, '平民會按據點最缺嘅嘢自動分工；建材夠就自動起下一個工程。', [{ label: '返回', primary: true, onClick: back }], box, back);
+}
+
 // ── layer 3: classes, highlights, unlock shop ──
 function classInfo(classes: SoldierClass[]) {
   const box = el('div', 'stats');
@@ -646,7 +674,9 @@ function showHelp(after: () => void) {
       '🤝 兵行埋一齊會自動組成小隊：隊長睇共用黑板分工，派人搜物資、救人或者支援求救嘅隊友。',
       '⚖️ 底部嘅優先次序掣，可以叫佢哋偏重救人、搜物資或者防守。',
       '🚩 喺空投選單設集合點，兵會去嗰附近活動。',
-      '🏠 撳近建築物可以用 $200 起據點：門口四周有路障擋喪屍，據點會慢慢儲物資，夜晚兵會返據點。',
+      '🏠 隊長會自己揀建築物起據點（你都可以用 $200 即刻空投一個）。路障擋喪屍唔擋人，夜晚兵會返據點。',
+      '👥 救返嚟嘅平民會喺據點做嘢：種菜、整子彈、做建材、修路障、整藥。平民越多，生產越快；但佢哋都要食據點啲糧。',
+      '📋 據點會自己用建材升級：加固路障、菜園、工場、醫療站、瞭望塔。撳據點附近 →「🏠 據點詳情」睇進度。',
       '🦍 第 3 日開始有大隻佬（好硬、打爛路障快），第 4 日開始有爆炸屍（近身會爆，連喪屍都炸埋）。',
       '🎖 每局完結攞勳章，用嚟解鎖狙擊手、醫護兵、工程兵同新地圖。',
       '💰 殺喪屍、救平民同每個鐘都有錢。',

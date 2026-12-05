@@ -4,6 +4,7 @@ import { gameClock } from '../sim/world';
 import { NEED_LABEL } from '../sim/ai';
 import { ROLE_LABEL, Role } from '../sim/squads';
 import { CLASSES, SoldierClass } from '../sim/classes';
+import { PROJECTS, Project, JOB_LABEL, Job } from '../sim/base';
 
 const ACTION_LABEL: Record<string, string> = {
   idle: '巡邏',
@@ -17,6 +18,7 @@ const ACTION_LABEL: Record<string, string> = {
   support: '支援隊友',
   treat: '醫治隊友',
   repair: '修路障',
+  found: '起據點',
 };
 
 export function logTime(e: LogEvent) {
@@ -64,7 +66,17 @@ export function logText(e: LogEvent): string {
     case 'role':
       return `· ${e.who} 角色：${ROLE_LABEL[d.role as Role] ?? d.role}`;
     case 'base':
-      return `🏠 ${d.place} 變咗據點，${d.walls} 個路障`;
+      return e.who ? `🏠 ${e.who} 喺${d.place}起好據點，${d.walls} 個路障` : `🏠 ${d.place} 變咗據點，${d.walls} 個路障`;
+    case 'founding':
+      return `🔨 ${e.who} 決定喺${d.place}起據點，開始搬嘢封路`;
+    case 'plan':
+      return `📋 據點下一個工程：${PROJECTS[d.project as Project].label}（要 ${d.cost} 建材）`;
+    case 'built':
+      return `✅ 據點完成：${PROJECTS[d.project as Project].label}——${PROJECTS[d.project as Project].desc}`;
+    case 'materials':
+      return `🪵 ${e.who} 喺${d.place}執到建材帶返據點`;
+    case 'job':
+      return `· ${e.who} 轉做 ${JOB_LABEL[d.job as Job]}`;
     case 'breach':
       return `🧱 據點路障被打爛咗！`;
     case 'blast':

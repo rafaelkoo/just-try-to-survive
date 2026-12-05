@@ -85,10 +85,10 @@ export interface ZombieStats {
 }
 
 export const ZOMBIES: Record<ZombieKind, ZombieStats> = {
-  walker: { label: '行屍', speed: 1.0, hp: 1, bite: { soldier: 0.08, civilian: 0.22 }, wallDamage: 1.5, reward: 5, radius: 4.2 },
-  runner: { label: '跑屍', speed: 1.9, hp: 1, bite: { soldier: 0.08, civilian: 0.22 }, wallDamage: 1.5, reward: 5, radius: 3.6 },
-  brute: { label: '大隻佬', speed: 0.6, hp: 8, bite: { soldier: 0.2, civilian: 0.5 }, wallDamage: 8, reward: 30, radius: 7 },
-  bomber: { label: '爆炸屍', speed: 0.9, hp: 1, bite: { soldier: 0, civilian: 0 }, wallDamage: 0, reward: 10, radius: 4.6 },
+  walker: { label: '行屍', speed: 1.0, hp: 1, bite: { soldier: 0.08, civilian: 0.22 }, wallDamage: 1.5, reward: 1, radius: 4.2 },
+  runner: { label: '跑屍', speed: 1.9, hp: 1, bite: { soldier: 0.08, civilian: 0.22 }, wallDamage: 1.5, reward: 1, radius: 3.6 },
+  brute: { label: '大隻佬', speed: 0.6, hp: 8, bite: { soldier: 0.2, civilian: 0.5 }, wallDamage: 8, reward: 15, radius: 7 },
+  bomber: { label: '爆炸屍', speed: 0.9, hp: 1, bite: { soldier: 0, civilian: 0 }, wallDamage: 0, reward: 3, radius: 4.6 },
 };
 
 /** Bomber blast. */

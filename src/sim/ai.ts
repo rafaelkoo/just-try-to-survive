@@ -34,6 +34,7 @@ export const PRIORITY_WEIGHTS: Record<Priority, Weights> = {
 
 export const NEED_LABEL: Record<Need, string> = { food: '食物', ammo: '彈藥', med: '醫療包' };
 const INERTIA = 0.08;
+const RESCUE_GIVE_UP = 200; // ticks chasing one civilian before giving up for a while
 const pct = (v: number) => `${Math.round(Math.max(0, v) * 100)}%`;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -125,6 +126,7 @@ export function decideSoldier(world: World, h: Human) {
   let cd = 15 * TILE;
   for (const o of state.humans) {
     if (o.kind !== 'civilian' || o.recruited) continue;
+    if (o.id === h.skipId && state.tick < (h.skipUntil ?? 0)) continue;
     const d = Math.hypot(o.x - h.x, o.y - h.y);
     if (d < cd) {
       cd = d;
@@ -171,6 +173,16 @@ export function decideSoldier(world: World, h: Human) {
       break;
     }
     case 'rescue':
+      if (prev !== 'rescue' || h.targetId !== civ!.id) h.rescueSince = state.tick;
+      if (state.tick - (h.rescueSince ?? state.tick) > RESCUE_GIVE_UP) {
+        // can't reach them (or they keep running): leave them for a while instead of chasing forever
+        h.skipId = civ!.id;
+        h.skipUntil = state.tick + 600;
+        h.action = 'idle';
+        h.reason = `追唔到${civ!.name}，晏啲再試`;
+        h.path = [];
+        break;
+      }
       h.reason = `見到平民${civ!.name}`;
       h.targetId = civ!.id;
       pathTo(world, h, tileIndex(world.map, civ!.x, civ!.y));

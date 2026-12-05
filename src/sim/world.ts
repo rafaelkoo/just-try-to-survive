@@ -62,6 +62,9 @@ export interface Human {
   targetPlace: number; // place id, or -1
   targetCrate: number; // crate id, or -1
   targetId: number; // civilian id being rescued, or -1
+  rescueSince?: number; // tick the current rescue started
+  skipId?: number; // civilian given up on (unreachable), ignored until skipUntil
+  skipUntil?: number;
   busy: number; // ticks left searching a building
   shootCd: number;
   // civilian

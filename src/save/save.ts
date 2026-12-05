@@ -1,0 +1,96 @@
+// IndexedDB save: one current run + small settings/meta records.
+// Every call fails soft — a broken store must never crash the game.
+import { SAVE_VERSION, WorldState } from '../sim/world';
+
+const DB_NAME = 'just-try-to-survive';
+const STORE = 'kv';
+
+function open(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function put(key: string, value: unknown): Promise<boolean> {
+  try {
+    const db = await open();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return true;
+  } catch (err) {
+    console.warn('[save] put failed', key, err);
+    return false;
+  }
+}
+
+async function get<T>(key: string): Promise<T | undefined> {
+  try {
+    const db = await open();
+    const value = await new Promise<T | undefined>((resolve, reject) => {
+      const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
+      req.onsuccess = () => resolve(req.result as T | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return value;
+  } catch (err) {
+    console.warn('[save] get failed', key, err);
+    return undefined;
+  }
+}
+
+async function del(key: string): Promise<void> {
+  try {
+    const db = await open();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+    db.close();
+  } catch {
+    /* ignore */
+  }
+}
+
+export interface SavedRun {
+  savedAt: number;
+  state: WorldState;
+}
+
+export const saveRun = (state: WorldState) =>
+  put('run', { savedAt: Date.now(), state: structuredClone(state) } satisfies SavedRun);
+
+export async function loadRun(): Promise<SavedRun | undefined> {
+  const run = await get<SavedRun>('run');
+  if (!run || run.state?.version !== SAVE_VERSION) return undefined;
+  return run;
+}
+
+export const clearRun = () => del('run');
+
+export interface Settings {
+  fps: 30 | 60;
+}
+
+export const DEFAULT_SETTINGS: Settings = { fps: 30 };
+export const saveSettings = (s: Settings) => put('settings', s);
+export const loadSettings = async (): Promise<Settings> => ({ ...DEFAULT_SETTINGS, ...(await get<Settings>('settings')) });
+
+/** Ask the browser not to evict our data (best effort). */
+export async function requestPersistence() {
+  try {
+    if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist();
+  } catch {
+    /* ignore */
+  }
+}

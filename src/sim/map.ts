@@ -20,6 +20,8 @@ export interface Place {
   y: number;
   w: number;
   h: number;
+  /** road tile just below the building — where units stand to search it */
+  door: number;
 }
 
 export interface GameMap {
@@ -78,7 +80,8 @@ export function generateMap(seed: number, blocksX = 7, blocksY = 9): GameMap {
     for (let y = y0; y < y0 + size; y++) for (let x = x0; x < x0 + size; x++) tiles[y * w + x] = fill;
     if (isPark) return;
     const kind: PlaceKind = i < kinds.length ? kinds[i] : 'house';
-    places.push({ id: places.length, kind, name: nameFor(kind, bx, by), x: x0, y: y0, w: size, h: size });
+    const door = (y0 + size) * w + (x0 + Math.floor(size / 2));
+    places.push({ id: places.length, kind, name: nameFor(kind, bx, by), x: x0, y: y0, w: size, h: size, door });
   });
 
   return { w, h, tiles, places };

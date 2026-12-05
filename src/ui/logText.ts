@@ -1,0 +1,58 @@
+// Turns stored log data into Cantonese sentences.
+import { LogEvent } from '../sim/log';
+import { gameClock } from '../sim/world';
+import { NEED_LABEL } from '../sim/ai';
+
+const ACTION_LABEL: Record<string, string> = {
+  idle: '巡邏',
+  fight: '戰鬥',
+  flee: '撤退',
+  scavenge: '搜物資',
+  rescue: '救人',
+  heal: '醫療',
+  rest: '休息',
+  order: '去集合點',
+};
+
+export function logTime(e: LogEvent) {
+  const c = gameClock(e.t);
+  return `第${c.day}日 ${c.hh}:${c.mm}`;
+}
+
+export function logText(e: LogEvent): string {
+  const at = e.where ? `喺${e.where}附近` : '';
+  const d = e.data ?? {};
+  switch (e.type) {
+    case 'landed':
+      return `🪂 ${e.who} 空降落地${e.where ? `（${e.where}附近）` : ''}`;
+    case 'airdrop':
+      return `📦 ${NEED_LABEL[d.need as keyof typeof NEED_LABEL]}空投箱落地${at ? `（${e.where}附近）` : ''}`;
+    case 'rescued':
+      return `🆘 ${d.by} ${at}救咗 ${e.who}`;
+    case 'died':
+      if (d.cause === 'starved') return `💀 ${e.who} 餓死咗`;
+      return d.kind === 'soldier'
+        ? `💀 ${e.who} ${at}畀喪屍咬死（殺咗 ${d.kills} 隻），變咗喪屍`
+        : `💀 平民 ${e.who} ${at}畀喪屍咬死，變咗喪屍`;
+    case 'wave':
+      return `🌙 屍潮來襲！${d.n} 隻喪屍湧入城市`;
+    case 'kills':
+      return `🎯 ${e.who} 殺咗第 ${d.n} 隻喪屍`;
+    case 'found':
+      return `🎒 ${e.who} 喺${d.place}搵到${NEED_LABEL[d.need as keyof typeof NEED_LABEL]}`;
+    case 'flee':
+      return `🏃 ${e.who} 撤退：${d.reason}`;
+    case 'heal':
+      return `✚ ${e.who} 用咗醫療包`;
+    case 'action':
+      return `· ${e.who}：${ACTION_LABEL[d.from as string] ?? d.from} → ${ACTION_LABEL[d.to as string] ?? d.to}（${d.reason}）`;
+    case 'nosoldier':
+      return `⚠️ 冇兵喇！${d.hours} 個鐘內空降新兵，否則全軍覆沒`;
+    case 'over':
+      return `☠️ 全軍覆沒，撐到第 ${d.day} 日`;
+    default:
+      return e.type;
+  }
+}
+
+export { ACTION_LABEL };

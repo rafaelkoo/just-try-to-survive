@@ -1,35 +1,66 @@
-// HUD: top clock, bottom time controls, menu sheet, toast. Plain DOM, no framework.
+// HUD: top clock + money, event ticker, two-row bottom bar, unit panel, sheets.
+// Plain DOM, no framework.
+import type { Priority } from '../sim/world';
 
 export type Speed = 0 | 1 | 2 | 4;
+
+export const PRIORITY_LABEL: Record<Priority, string> = {
+  balanced: '⚖️ 平衡',
+  rescue: '🆘 先救人',
+  scavenge: '📦 先搜物資',
+  defend: '🛡 先防守',
+};
 
 export interface HudHandlers {
   onSpeed: (s: Speed) => void;
   onMenu: () => void;
+  onLog: () => void;
+  onPriority: () => void;
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) {
+export interface SheetButton {
+  label: string;
+  primary?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}
+
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
-  if (text) e.textContent = text;
+  if (text !== undefined) e.textContent = text;
   return e;
 }
 
 export class Hud {
   private clock = el('div', 'clock', '第 1 日 08:00');
-  private status = el('div', 'status', '');
+  private money = el('div', 'money', '');
+  private counts = el('div', 'counts', '');
+  private ticker = el('div', 'ticker');
   private toastEl = el('div', 'toast');
+  private priorityBtn = el('button', 'btn wide', PRIORITY_LABEL.balanced);
   private speedBtns = new Map<Speed, HTMLButtonElement>();
   private toastTimer = 0;
+  private tickerTimer = 0;
+  readonly panel = el('div', 'panel hidden');
 
   constructor(private root: HTMLElement, h: HudHandlers) {
     const top = el('div', 'topbar');
-    top.append(this.clock, this.status);
+    const right = el('div', 'right');
+    right.append(this.money, this.counts);
+    top.append(this.clock, right);
 
     const bottom = el('div', 'bottombar');
+    const row1 = el('div', 'row');
     const menu = el('button', 'btn menu', '☰');
     menu.setAttribute('aria-label', '選單');
     menu.onclick = h.onMenu;
-    bottom.append(menu);
+    const logBtn = el('button', 'btn', '📜 記錄');
+    logBtn.onclick = h.onLog;
+    this.priorityBtn.onclick = h.onPriority;
+    row1.append(menu, logBtn, this.priorityBtn);
+
+    const row2 = el('div', 'row');
     const labels: [Speed, string][] = [
       [0, '❚❚'],
       [1, '1x'],
@@ -41,22 +72,37 @@ export class Hud {
       b.setAttribute('aria-label', s === 0 ? '暫停' : `${s} 倍速`);
       b.onclick = () => h.onSpeed(s);
       this.speedBtns.set(s, b);
-      bottom.append(b);
+      row2.append(b);
     }
+    bottom.append(row1, row2);
 
-    root.append(top, bottom, this.toastEl);
+    root.append(top, this.ticker, this.panel, bottom, this.toastEl);
   }
 
   setClock(text: string) {
     if (this.clock.textContent !== text) this.clock.textContent = text;
   }
 
-  setStatus(text: string) {
-    this.status.textContent = text;
+  setMoney(money: number, counts: string) {
+    const m = `$${money}`;
+    if (this.money.textContent !== m) this.money.textContent = m;
+    if (this.counts.textContent !== counts) this.counts.textContent = counts;
+  }
+
+  setPriority(p: Priority) {
+    this.priorityBtn.textContent = PRIORITY_LABEL[p];
   }
 
   setSpeed(s: Speed) {
     for (const [k, b] of this.speedBtns) b.classList.toggle('on', k === s);
+  }
+
+  /** Latest important event, shown under the clock for a few seconds. */
+  showTicker(text: string) {
+    this.ticker.textContent = text;
+    this.ticker.classList.add('show');
+    clearTimeout(this.tickerTimer);
+    this.tickerTimer = window.setTimeout(() => this.ticker.classList.remove('show'), 4000);
   }
 
   toast(text: string, ms = 1800) {
@@ -66,22 +112,33 @@ export class Hud {
     this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('show'), ms);
   }
 
-  /** Modal card with a title, optional text and buttons. Returns a close function. */
-  sheet(title: string, text: string, buttons: { label: string; primary?: boolean; onClick: () => void }[]) {
+  /**
+   * Modal card: title, optional text, optional custom content, buttons.
+   * Returns a close function. onDismiss runs when tapping outside the card.
+   */
+  sheet(title: string, text: string, buttons: SheetButton[], content?: HTMLElement, onDismiss?: () => void) {
     const wrap = el('div', 'sheet');
     const card = el('div', 'card');
     card.append(el('h1', undefined, title));
-    if (text) {
-      for (const line of text.split('\n')) card.append(el('p', undefined, line));
-    }
+    if (text) for (const line of text.split('\n')) card.append(el('p', undefined, line));
+    if (content) card.append(content);
     const close = () => wrap.remove();
     for (const b of buttons) {
       const btn = el('button', b.primary ? 'btn on' : 'btn', b.label);
+      btn.disabled = !!b.disabled;
       btn.onclick = () => {
         close();
         b.onClick();
       };
       card.append(btn);
+    }
+    if (onDismiss) {
+      wrap.onclick = (e) => {
+        if (e.target === wrap) {
+          close();
+          onDismiss();
+        }
+      };
     }
     wrap.append(card);
     this.root.append(wrap);

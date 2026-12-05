@@ -1,0 +1,46 @@
+// Event log: stores data only. ui/logText.ts turns it into words, so wording
+// (or a second language) can change without touching the simulation.
+
+export type LogLevel = 'major' | 'minor' | 'debug';
+
+export type LogType =
+  | 'landed' // soldier airdropped in
+  | 'airdrop' // supply crate landed
+  | 'rescued'
+  | 'died'
+  | 'turned' // died and rose as a zombie
+  | 'wave'
+  | 'kills' // kill milestone
+  | 'found' // took supplies
+  | 'flee'
+  | 'heal'
+  | 'action' // debug: action change with scores
+  | 'nosoldier' // last soldier died: airdrop one soon or lose
+  | 'over';
+
+export interface LogEvent {
+  t: number; // tick
+  type: LogType;
+  level: LogLevel;
+  who?: string; // name
+  where?: string; // place name
+  x?: number; // world position, for "jump to"
+  y?: number;
+  data?: Record<string, string | number>;
+}
+
+const MAX_LOG = 3000;
+
+export function pushLog(log: LogEvent[], e: LogEvent) {
+  log.push(e);
+  if (log.length <= MAX_LOG) return;
+  // drop debug first, then minor; major lines are always kept
+  for (const level of ['debug', 'minor'] as const) {
+    const i = log.findIndex((l) => l.level === level);
+    if (i >= 0) {
+      log.splice(i, 1);
+      return;
+    }
+  }
+  log.shift();
+}

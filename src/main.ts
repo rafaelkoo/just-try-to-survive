@@ -2,23 +2,34 @@ import './style.css';
 import { registerSW } from 'virtual:pwa-register';
 import { randomSeed } from './sim/rng';
 import { TILE } from './sim/map';
-import { World, newWorld, loadWorld, step, gameClock, TICKS_PER_SECOND } from './sim/world';
+import {
+  World,
+  Human,
+  Priority,
+  PendingDrop,
+  newWorld,
+  loadWorld,
+  step,
+  gameClock,
+  deploy,
+  orderAirdrop,
+  setMarker,
+  clearMarker,
+  soldierPrice,
+  PRICES,
+  TICKS_PER_SECOND,
+} from './sim/world';
+import { LogEvent } from './sim/log';
 import { Renderer } from './render/renderer';
 import { CameraController } from './ui/camera';
-import { Hud, Speed } from './ui/hud';
-import {
-  saveRun,
-  loadRun,
-  clearRun,
-  loadSettings,
-  saveSettings,
-  requestPersistence,
-  Settings,
-} from './save/save';
+import { Hud, Speed, el } from './ui/hud';
+import { logText, logTime, ACTION_LABEL } from './ui/logText';
+import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings } from './save/save';
 
 const AUTOSAVE_MS = 30_000;
 const TICK_MS = 1000 / TICKS_PER_SECOND;
 const MAX_TICKS_PER_FRAME = 20; // stop a long stall from freezing the phone
+const PRIORITY_ORDER: Priority[] = ['balanced', 'rescue', 'scavenge', 'defend'];
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud')!;
@@ -26,25 +37,39 @@ const hudRoot = document.getElementById('hud')!;
 let world: World;
 let settings: Settings;
 let speed: Speed = 0;
-let lastSpeed: Speed = 1; // speed to resume with
 let acc = 0;
 let lastTime = performance.now();
 let lastRender = 0;
 let lastSave = performance.now();
+let lastPanel = 0;
 let dirty = true;
 let menuOpen = false;
+let selectedId = -1;
+let follow = false;
+let lastSeenLog: LogEvent | undefined;
+let overShown = false;
 
 const renderer = new Renderer(canvas);
 const hud = new Hud(hudRoot, {
   onSpeed: (s) => setSpeed(s),
   onMenu: () => openMenu(),
+  onLog: () => openLog(),
+  onPriority: () => cyclePriority(),
 });
 const camera = new CameraController(canvas, { w: 1, h: 1 });
-camera.onChange = () => (dirty = true);
+camera.onChange = () => {
+  dirty = true;
+  follow = false;
+};
+camera.onTap = (sx, sy) => onTap(sx, sy);
 
+// ── basic state helpers ──
 function setSpeed(s: Speed) {
+  if (world?.state.phase !== 'play' && s !== 0) {
+    if (world?.state.phase === 'deploy') hud.toast('先撳地圖揀落點');
+    return;
+  }
   speed = s;
-  if (s !== 0) lastSpeed = s;
   hud.setSpeed(s);
   dirty = true;
 }
@@ -53,18 +78,28 @@ function startWorld(w: World) {
   world = w;
   renderer.buildMapLayer(w.map);
   camera.setBounds({ w: w.map.w * TILE, h: w.map.h * TILE });
-  camera.cam.x = (w.map.w * TILE) / 2;
-  camera.cam.y = (w.map.h * TILE) / 2;
-  // start zoomed out enough to see a few streets
-  camera.cam.zoom = Math.max(0.35, (window.innerWidth / (w.map.w * TILE)) * 1.5);
+  const sol = w.state.humans.find((h) => h.kind === 'soldier');
+  camera.cam.x = sol ? sol.x : (w.map.w * TILE) / 2;
+  camera.cam.y = sol ? sol.y : (w.map.h * TILE) / 2;
+  camera.cam.zoom = Math.max(0.35, (window.innerWidth / (w.map.w * TILE)) * (sol ? 2.2 : 1.5));
   acc = 0;
   dirty = true;
-  updateClock();
+  selectedId = -1;
+  follow = false;
+  overShown = false;
+  lastSeenLog = w.state.log.at(-1);
+  hud.panel.classList.add('hidden');
+  hud.setPriority(w.state.priority);
+  updateTopbar();
 }
 
-function updateClock() {
-  const c = gameClock(world.state.tick);
+function updateTopbar() {
+  const s = world.state;
+  const c = gameClock(s.tick);
   hud.setClock(`第 ${c.day} 日 ${c.hh}:${c.mm}`);
+  const sol = s.humans.filter((h) => h.kind === 'soldier').length;
+  const fol = s.humans.filter((h) => h.recruited).length;
+  hud.setMoney(s.money, `🪖${sol} 👥${fol} 🧟${s.zombies.length}`);
 }
 
 async function save(reason: string) {
@@ -81,16 +116,31 @@ function resize() {
   dirty = true;
 }
 
+/** Show new major events in the ticker. */
+function checkNewLog() {
+  const log = world.state.log;
+  if (log.at(-1) === lastSeenLog) return;
+  let latestMajor: LogEvent | undefined;
+  for (let i = log.length - 1; i >= 0 && log[i] !== lastSeenLog; i--) {
+    if (log[i].level === 'major') {
+      latestMajor = log[i];
+      break;
+    }
+  }
+  lastSeenLog = log.at(-1);
+  if (latestMajor) hud.showTicker(logText(latestMajor));
+}
+
 // ── main loop: fixed-step sim, capped-FPS render, idle when nothing changes ──
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(now - lastTime, 1000);
   lastTime = now;
 
-  if (speed > 0 && !menuOpen) {
+  if (speed > 0 && !menuOpen && world.state.phase === 'play') {
     acc += dt * speed;
     let n = 0;
-    while (acc >= TICK_MS && n < MAX_TICKS_PER_FRAME) {
+    while (acc >= TICK_MS && n < MAX_TICKS_PER_FRAME && world.state.phase === 'play') {
       step(world);
       acc -= TICK_MS;
       n++;
@@ -98,60 +148,390 @@ function frame(now: number) {
     if (n === MAX_TICKS_PER_FRAME) acc = 0; // fell behind: drop the backlog
     if (n > 0) {
       dirty = true;
-      updateClock();
+      updateTopbar();
+      checkNewLog();
     }
     if (now - lastSave > AUTOSAVE_MS) void save('auto');
   }
+  if (world.state.phase === 'over' && !overShown && !menuOpen) showResult();
+
+  if (selectedId >= 0 && now - lastPanel > 250) {
+    lastPanel = now;
+    updatePanel();
+  }
+
+  if (follow && selectedId >= 0) {
+    const h = world.state.humans.find((o) => o.id === selectedId);
+    if (h) {
+      camera.cam.x = h.x;
+      camera.cam.y = h.y;
+    }
+  }
 
   const frameMs = 1000 / settings.fps;
-  if (!dirty || now - lastRender < frameMs - 2) return;
+  const animating = world.state.marker !== null || world.state.drops.length > 0;
+  if (!(dirty || animating) || now - lastRender < frameMs - 2) return;
   lastRender = now;
-  // keep moving smoothly between ticks while running
-  dirty = speed > 0 && !menuOpen;
-  renderer.draw(world, camera.cam, speed > 0 ? Math.min(acc / TICK_MS, 1) : 1);
+  dirty = speed > 0 && !menuOpen && world.state.phase === 'play';
+  renderer.draw(world, camera.cam, speed > 0 ? Math.min(acc / TICK_MS, 1) : 1, {
+    selected: selectedId,
+    debug: settings.debug,
+    now,
+  });
+}
+
+// ── tapping the map ──
+function onTap(sx: number, sy: number) {
+  if (menuOpen) return;
+  const p = camera.screenToWorld(sx, sy);
+  const s = world.state;
+
+  if (s.phase === 'deploy') {
+    deploy(world, p.x, p.y);
+    lastSeenLog = undefined;
+    checkNewLog();
+    setSpeed(1);
+    updateTopbar();
+    void save('auto');
+    hud.toast('佢會自己生存，你負責支援 💪', 2500);
+    return;
+  }
+  if (s.phase !== 'play') return;
+
+  // tap on a person → select; tap on empty ground → airdrop menu
+  let best: Human | null = null;
+  let bestD = 26 / camera.cam.zoom;
+  for (const h of s.humans) {
+    const d = Math.hypot(h.x - p.x, h.y - p.y);
+    if (d < bestD) {
+      bestD = d;
+      best = h;
+    }
+  }
+  if (best) {
+    select(best.id);
+    return;
+  }
+  if (selectedId >= 0) {
+    select(-1);
+    return;
+  }
+  openDropMenu(p.x, p.y);
+}
+
+function pauseFor(fn: (resume: () => void) => void) {
+  menuOpen = true;
+  const wasSpeed = speed;
+  hud.setSpeed(0);
+  fn(() => {
+    menuOpen = false;
+    hud.setSpeed(wasSpeed);
+    lastTime = performance.now();
+    dirty = true;
+  });
+}
+
+function openDropMenu(x: number, y: number) {
+  const s = world.state;
+  const drop = (what: PendingDrop['what'], label: string) => {
+    if (orderAirdrop(world, what, x, y)) {
+      hud.toast(`✈️ ${label}空投途中`);
+      updateTopbar();
+      dirty = true;
+    }
+  };
+  const solPrice = soldierPrice(s);
+  pauseFor((resume) => {
+    const buttons = [
+      { label: `🪖 空降新兵　$${solPrice}`, disabled: s.money < solPrice, onClick: () => (drop('soldier', '新兵'), resume()) },
+      { label: `🔫 彈藥箱　$${PRICES.ammo}`, disabled: s.money < PRICES.ammo, onClick: () => (drop('ammo', '彈藥箱'), resume()) },
+      { label: `✚ 醫療箱　$${PRICES.med}`, disabled: s.money < PRICES.med, onClick: () => (drop('med', '醫療箱'), resume()) },
+      { label: `🥫 食物箱　$${PRICES.food}`, disabled: s.money < PRICES.food, onClick: () => (drop('food', '食物箱'), resume()) },
+      {
+        label: '🚩 喺度設集合點',
+        onClick: () => {
+          setMarker(world, x, y);
+          hud.toast('兵會去集合點附近活動');
+          resume();
+        },
+      },
+    ];
+    if (s.marker) buttons.push({ label: '✖ 移除集合點', onClick: () => (clearMarker(world), resume()) });
+    buttons.push({ label: '取消', onClick: resume });
+    hud.sheet(`空投支援（$${s.money}）`, '箱會落喺你撳嘅位置，兵會自己去拎。飛機聲會引喪屍過嚟。', buttons, undefined, resume);
+  });
+}
+
+// ── unit panel ──
+function select(id: number) {
+  selectedId = id;
+  follow = id >= 0;
+  hud.panel.classList.toggle('hidden', id < 0);
+  lastPanel = 0;
+  updatePanel();
+  dirty = true;
+}
+
+function bar(label: string, v: number, text: string) {
+  const l = el('span', undefined, label);
+  const b = el('div', 'bar');
+  const i = el('i');
+  i.style.width = `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%`;
+  i.style.background = v > 0.5 ? 'var(--safe)' : v > 0.25 ? 'var(--accent)' : 'var(--danger)';
+  b.append(i);
+  return [l, b, el('span', 'muted', text)];
+}
+
+function updatePanel() {
+  if (selectedId < 0) return;
+  const p = hud.panel;
+  const h = world.state.humans.find((o) => o.id === selectedId);
+  p.replaceChildren();
+  if (!h) {
+    p.append(el('div', 'name', '已經死咗'), el('div', 'muted', '撳地圖其他位置關閉'));
+    return;
+  }
+  const head = el('div', 'head');
+  const title = el('div');
+  title.append(el('div', 'name', `${h.kind === 'soldier' ? '🪖' : h.recruited ? '👥' : '🧍'} ${h.name}`));
+  const closeBtn = el('button', 'btn', '✕');
+  closeBtn.style.flex = '0 0 44px';
+  closeBtn.onclick = () => select(-1);
+  head.append(title, closeBtn);
+  p.append(head);
+
+  if (h.kind === 'soldier') {
+    p.append(el('div', 'doing', `${ACTION_LABEL[h.action]}${h.busy > 0 ? '（搜索中）' : ''}：${h.reason}`));
+    const bars = el('div', 'bars');
+    bars.append(
+      ...bar('生命', h.hp, `${Math.round(h.hp * 100)}%`),
+      ...bar('彈藥', h.ammo, `${Math.round(h.ammo * 100)}%`),
+      ...bar('食物', h.food, `${Math.round(h.food * 100)}%`),
+    );
+    p.append(bars, el('div', 'muted', `醫療包 ${h.meds}　殺敵 ${h.kills}`));
+  } else {
+    p.append(el('div', 'muted', h.recruited ? '已加入，跟住兵行' : '平民：等緊人救'));
+  }
+
+  const recent = world.state.log
+    .filter((e) => (e.who === h.name || e.data?.by === h.name) && e.level !== 'debug')
+    .slice(-3)
+    .reverse();
+  if (recent.length) {
+    const r = el('div', 'recent');
+    for (const e of recent) r.append(el('div', undefined, `${logTime(e)}　${logText(e)}`));
+    p.append(r);
+  }
+
+  const actions = el('div', 'actions');
+  const followBtn = el('button', follow ? 'btn on' : 'btn', follow ? '📍 跟緊佢' : '📍 跟住佢');
+  followBtn.onclick = () => {
+    follow = !follow;
+    updatePanel();
+  };
+  actions.append(followBtn);
+  p.append(actions);
+}
+
+// ── priority ──
+function cyclePriority() {
+  const s = world.state;
+  const i = PRIORITY_ORDER.indexOf(s.priority);
+  s.priority = PRIORITY_ORDER[(i + 1) % PRIORITY_ORDER.length];
+  hud.setPriority(s.priority);
+  const tips: Record<Priority, string> = {
+    balanced: '兵自己平衡各樣嘢',
+    rescue: '兵會冒多啲險去救平民',
+    scavenge: '兵會早啲去搜物資',
+    defend: '兵會企定打，少啲走',
+  };
+  hud.toast(tips[s.priority]);
+}
+
+// ── log ──
+function logList(levels: Set<string>, onJump: () => void) {
+  const list = el('div', 'loglist');
+  const entries = world.state.log.filter((e) => levels.has(e.level)).slice(-200).reverse();
+  if (!entries.length) list.append(el('p', undefined, '仲未有嘢發生。'));
+  for (const e of entries) {
+    const b = el('button', e.level);
+    b.append(el('span', 't', logTime(e)), document.createTextNode(logText(e)));
+    b.onclick = () => {
+      if (e.x !== undefined && e.y !== undefined) {
+        camera.cam.x = e.x;
+        camera.cam.y = e.y;
+        camera.cam.zoom = Math.max(camera.cam.zoom, 1.2);
+        follow = false;
+        dirty = true;
+      }
+      onJump();
+    };
+    list.append(b);
+  }
+  return list;
+}
+
+function openLog(after?: () => void) {
+  pauseFor((resume) => {
+    const done = () => {
+      resume();
+      after?.();
+    };
+    let showMinor = false;
+    let close = () => {};
+    const render = () => {
+      close();
+      const levels = new Set(['major']);
+      if (showMinor) levels.add('minor');
+      if (settings.debug) levels.add('debug');
+      const chips = el('div', 'chips');
+      const majorBtn = el('button', showMinor ? 'btn' : 'btn on', '重要');
+      const allBtn = el('button', showMinor ? 'btn on' : 'btn', '全部');
+      majorBtn.onclick = () => ((showMinor = false), render());
+      allBtn.onclick = () => ((showMinor = true), render());
+      chips.append(majorBtn, allBtn);
+      const content = el('div');
+      content.append(chips, logList(levels, () => (close(), done())));
+      close = hud.sheet(
+        '📜 事件記錄',
+        '撳一條記錄，鏡頭會跳去事發地點。',
+        [
+          { label: '⬇ 匯出記錄', onClick: () => (exportLog(), done()) },
+          { label: '關閉', primary: true, onClick: done },
+        ],
+        content,
+        done,
+      );
+    };
+    render();
+  });
+}
+
+function exportLog() {
+  const s = world.state;
+  const lines = [
+    `Just Try to Survive — 種子 ${s.seed}`,
+    `殺敵 ${s.stats.kills}　救人 ${s.stats.rescued}　陣亡兵 ${s.stats.soldiersLost}`,
+    '',
+    ...s.log.filter((e) => e.level !== 'debug').map((e) => `${logTime(e)}　${logText(e)}`),
+  ];
+  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `just-try-to-survive-${s.seed}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// ── end of run ──
+function showResult() {
+  overShown = true;
+  setSpeed(0);
+  void save('auto');
+  const s = world.state;
+  const c = gameClock(s.tick);
+  const stats = el('div', 'stats');
+  const row = (k: string, v: string | number) => stats.append(el('span', undefined, k), el('b', undefined, String(v)));
+  row('撐到', `第 ${c.day} 日 ${c.hh}:${c.mm}`);
+  row('殺喪屍', s.stats.kills);
+  row('救平民', s.stats.rescued);
+  row('陣亡兵', s.stats.soldiersLost);
+  row('最多喪屍', s.stats.peakZombies);
+  row('空投花費', `$${s.stats.spent}`);
+  const content = el('div');
+  content.append(stats);
+  const recent = s.log.filter((e) => e.level === 'major').slice(-6);
+  const r = el('div', 'loglist');
+  for (const e of recent) r.append(el('p', undefined, `${logTime(e)}　${logText(e)}`));
+  content.append(r);
+  menuOpen = true;
+  hud.sheet('☠️ 全軍覆沒', '', [
+    { label: '📜 睇完整記錄', onClick: () => openLog(() => showResultAgain()) },
+    { label: '⬇ 匯出記錄', onClick: () => (exportLog(), showResultAgain()) },
+    { label: '再嚟一局', primary: true, onClick: () => void newRun() },
+  ], content);
+}
+
+function showResultAgain() {
+  overShown = false;
+  showResult();
 }
 
 // ── menus ──
 function openMenu() {
-  menuOpen = true;
-  const wasSpeed = speed;
-  setSpeed(0);
-  const c = gameClock(world.state.tick);
-  hud.sheet('Just Try to Survive', `第 ${c.day} 日 ${c.hh}:${c.mm}\n種子：${world.state.seed}`, [
-    {
-      label: '繼續',
-      primary: true,
-      onClick: () => {
-        menuOpen = false;
-        setSpeed(wasSpeed || lastSpeed);
-      },
-    },
-    {
-      label: `畫面：${settings.fps} fps（撳嚟切換）`,
-      onClick: () => {
-        settings.fps = settings.fps === 30 ? 60 : 30;
-        void saveSettings(settings);
-        hud.toast(settings.fps === 30 ? '30 fps：慳電' : '60 fps：順啲但耗電');
-        openMenu();
-      },
-    },
-    { label: '存檔', onClick: () => { void save('manual'); openMenu(); } },
-    {
-      label: '新一局',
-      onClick: () =>
-        hud.sheet('開新一局？', '而家呢局會冇咗。', [
-          { label: '開新一局', primary: true, onClick: () => void newRun() },
-          { label: '取消', onClick: () => openMenu() },
-        ]),
-    },
-  ]);
+  pauseFor((resume) => {
+    const c = gameClock(world.state.tick);
+    hud.sheet(
+      'Just Try to Survive',
+      `第 ${c.day} 日 ${c.hh}:${c.mm}　種子：${world.state.seed}`,
+      [
+        { label: '繼續', primary: true, onClick: resume },
+        { label: '❔ 點樣玩', onClick: () => showHelp(() => openMenuAfter(resume)) },
+        {
+          label: `畫面：${settings.fps} fps`,
+          onClick: () => {
+            settings.fps = settings.fps === 30 ? 60 : 30;
+            void saveSettings(settings);
+            hud.toast(settings.fps === 30 ? '30 fps：慳電' : '60 fps：順啲但耗電');
+            openMenuAfter(resume);
+          },
+        },
+        {
+          label: `AI 分數（debug）：${settings.debug ? '開' : '關'}`,
+          onClick: () => {
+            settings.debug = !settings.debug;
+            void saveSettings(settings);
+            hud.toast(settings.debug ? '撳兵會見到每個行動嘅分數' : 'debug 已關');
+            dirty = true;
+            openMenuAfter(resume);
+          },
+        },
+        { label: '存檔', onClick: () => (void save('manual'), openMenuAfter(resume)) },
+        {
+          label: '新一局',
+          onClick: () =>
+            hud.sheet('開新一局？', '而家呢局會冇咗。', [
+              { label: '開新一局', primary: true, onClick: () => void newRun() },
+              { label: '取消', onClick: () => openMenuAfter(resume) },
+            ]),
+        },
+      ],
+      undefined,
+      resume,
+    );
+  });
+}
+
+/** Re-open the menu without stacking another pause. */
+function openMenuAfter(resume: () => void) {
+  resume();
+  openMenu();
+}
+
+function showHelp(after: () => void) {
+  hud.sheet(
+    '點樣玩',
+    [
+      '🪖 你嘅兵會自己決定做咩：打喪屍、走佬、搜物資、救平民。',
+      '📦 你負責支援：撳地圖空地，用錢空投新兵或者物資箱。',
+      '⚖️ 底部嘅優先次序掣，可以叫佢哋偏重救人、搜物資或者防守。',
+      '🚩 喺空投選單設集合點，兵會去嗰附近活動。',
+      '💰 殺喪屍、救平民同每個鐘都有錢。',
+      '🌙 每晚 8 點有屍潮，喪屍會越嚟越多、越嚟越快。',
+      '☠️ 所有兵同跟隨嘅平民都死晒就輸。',
+      '👆 撳兵或者平民睇佢做緊咩。',
+    ].join('\n'),
+    [{ label: '明白', primary: true, onClick: after }],
+  );
 }
 
 async function newRun() {
   await clearRun();
   startWorld(newWorld(randomSeed()));
   menuOpen = false;
-  setSpeed(1);
+  speed = 0;
+  hud.setSpeed(0);
+  hud.showTicker('🪂 撳地圖揀第一個兵嘅落點');
   void save('auto');
 }
 
@@ -159,19 +539,32 @@ function startScreen(hasSave: boolean, savedText: string) {
   menuOpen = true;
   const buttons = hasSave
     ? [
-        { label: `繼續（${savedText}）`, primary: true, onClick: () => { menuOpen = false; setSpeed(1); } },
+        {
+          label: `繼續（${savedText}）`,
+          primary: true,
+          onClick: () => {
+            menuOpen = false;
+            if (world.state.phase === 'play') setSpeed(1);
+            else if (world.state.phase === 'over') showResult();
+            else hud.showTicker('🪂 撳地圖揀第一個兵嘅落點');
+          },
+        },
         { label: '新一局', onClick: () => void newRun() },
+        { label: '❔ 點樣玩', onClick: () => showHelp(() => startScreen(hasSave, savedText)) },
       ]
-    : [{ label: '開始', primary: true, onClick: () => void newRun() }];
-  hud.sheet('Just Try to Survive', '第 0 層測試版：鏡頭、加速、存檔、離線。\n一隻手指拖動，兩隻手指縮放。', buttons);
+    : [
+        { label: '開始', primary: true, onClick: () => void newRun() },
+        { label: '❔ 點樣玩', onClick: () => showHelp(() => startScreen(hasSave, savedText)) },
+      ];
+  hud.sheet('Just Try to Survive', '你嘅兵會自己生存。你做指揮官：空投支援、定優先次序。\n一隻手指拖動，兩隻手指縮放。', buttons);
 }
 
 // ── lifecycle: pause + save when the app is hidden (landing, locking the phone) ──
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (speed > 0) {
-      lastSpeed = speed;
-      setSpeed(0);
+      speed = 0;
+      hud.setSpeed(0);
     }
     void save('hidden');
   } else {
@@ -182,13 +575,6 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => void save('hidden'));
 window.addEventListener('resize', resize);
 
-// ── offline status ──
-function updateNetStatus() {
-  hud.setStatus(navigator.onLine ? '' : '✈️ 離線');
-}
-window.addEventListener('online', updateNetStatus);
-window.addEventListener('offline', updateNetStatus);
-
 registerSW({
   immediate: true,
   onOfflineReady() {
@@ -196,17 +582,26 @@ registerSW({
   },
 });
 
+// handle for debugging from the browser console / tests
+(window as unknown as { __game: unknown }).__game = {
+  get world() {
+    return world;
+  },
+  camera,
+  step,
+  select,
+};
+
 // ── boot ──
 (async () => {
   settings = await loadSettings();
   void requestPersistence();
   resize();
-  updateNetStatus();
   const saved = await loadRun();
   if (saved) {
     startWorld(loadWorld(saved.state));
     const c = gameClock(saved.state.tick);
-    startScreen(true, `第 ${c.day} 日 ${c.hh}:${c.mm}`);
+    startScreen(true, saved.state.phase === 'deploy' ? '未落地' : `第 ${c.day} 日 ${c.hh}:${c.mm}`);
   } else {
     startWorld(newWorld(randomSeed()));
     startScreen(false, '');

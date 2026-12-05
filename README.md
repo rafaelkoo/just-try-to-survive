@@ -4,14 +4,19 @@
 
 完整規格：Claude project 入面嘅 `claude/zombie-survival-spec.md`。
 
-## 而家去到邊（第 0 層）
+## 而家去到邊（第 1 層）
 
-- 離線 PWA：所有檔案預先 cache，開飛航模式都開到
-- 觸控鏡頭：一隻手指拖，兩隻手指縮放（電腦用滑鼠拖 + 滾輪）
-- 時間控制：暫停 / 1x / 2x / 4x
-- 自動存檔（IndexedDB）：每 30 秒、切走 app、關 app 時都會存
-- 切走 app 自動暫停；限 30 fps（選單可以轉 60）
-- 地圖由 seed 生成；黃點係測試用嘅「行人」，第 1 層會換做兵、平民同喪屍
+- 開局撳地圖揀第一個兵嘅落點
+- 兵用 Utility AI 自己決定：戰鬥、撤退、搜物資、救平民、醫療、休息、去集合點、巡邏
+- 喪屍用 flow field 追人；開槍同飛機聲會引喪屍；每晚 8 點有屍潮；第 2 日開始有跑得快嘅喪屍，第 4 日開始要打兩槍
+- 平民：見到喪屍會走，兵經過或者去救就會加入，跟住兵行；畀咬死會變喪屍
+- 錢：殺喪屍、救平民、每個鐘都有；撳地圖空地空投新兵（越買越貴）、彈藥箱、醫療箱、食物箱，或者設集合點
+- 優先次序掣：平衡 / 先救人 / 先搜物資 / 先防守
+- 撳兵睇佢做緊咩、點解、生命 / 彈藥 / 食物；可以「跟住佢」
+- 📜 事件記錄：重要 / 全部，撳一條鏡頭會跳過去，可以匯出 txt
+- 冇兵 3 個鐘冇空降就輸；結算畫面
+- 選單：點樣玩、30/60 fps、AI 分數 debug（撳兵見到每個行動嘅分數）
+- 第 0 層嘅嘢照舊：離線、自動存檔、加速、慳電
 
 ## 開發
 
@@ -20,6 +25,8 @@ npm install
 npm run dev       # 手機同電腦同一個 Wi-Fi，開 terminal 顯示嘅 Network 網址
 npm run build     # 出 dist/
 npm run preview   # 試 build 出嚟嘅版本（包括 service worker）
+npm run sim -- 20 12        # 唔開畫面跑 20 局（每局最多 12 日），睇平衡
+npm run sim -- 20 12 idle   # 同上，但玩家乜都唔做
 ```
 
 ## 放上 GitHub Pages
@@ -38,7 +45,7 @@ npm run preview   # 試 build 出嚟嘅版本（包括 service worker）
 
 ```
 src/
-  sim/      遊戲邏輯（唔掂畫面）：rng、地圖生成、世界狀態、每個 tick
+  sim/      遊戲邏輯（唔掂畫面）：rng、地圖、nav（BFS + flow field）、ai（Utility AI）、world（每個 tick）、log
   render/   Canvas 2D 畫面
   ui/       鏡頭控制、HUD、選單
   save/     IndexedDB 存檔同設定

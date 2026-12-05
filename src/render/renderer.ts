@@ -1,6 +1,7 @@
 import { GameMap, PlaceKind, TILE, T } from '../sim/map';
 import { tileCenter } from '../sim/nav';
-import { World, Human } from '../sim/world';
+import { World, Human, BARRICADE_HP } from '../sim/world';
+import { ZOMBIES } from '../sim/classes';
 import { Camera } from '../ui/camera';
 
 const COLORS = {
@@ -13,6 +14,10 @@ const COLORS = {
   follower: '#8fd19e',
   walker: '#b8483a',
   runner: '#ff6a4d',
+  brute: '#7a1f1f',
+  bomber: '#c9d43a',
+  water: '#1b3442',
+  wall: '#a0773f',
   crate: '#e8c25a',
   marker: '#5b9bd5',
   shot: 'rgba(255, 230, 150, 0.85)',
@@ -31,6 +36,9 @@ const PLACE_ICON: Record<PlaceKind, string> = {
   hospital: '✚',
   house: '',
 };
+
+const CLASS_COLOR = { rifle: '#d9a441', sniper: '#b58ce0', medic: '#f2f2f2', engineer: '#5fc9b8' } as const;
+const CLASS_LETTER = { rifle: '', sniper: '狙', medic: '醫', engineer: '工' } as const;
 
 export interface DrawOptions {
   selected: number; // human id or -1
@@ -70,8 +78,9 @@ export class Renderer {
 
     for (let y = 0; y < map.h; y++) {
       for (let x = 0; x < map.w; x++) {
-        if (map.tiles[y * map.w + x] === T.Park) {
-          g.fillStyle = COLORS.park;
+        const t = map.tiles[y * map.w + x];
+        if (t === T.Park || t === T.Water) {
+          g.fillStyle = t === T.Park ? COLORS.park : COLORS.water;
           g.fillRect(x * TILE, y * TILE, TILE, TILE);
         }
       }
@@ -134,6 +143,38 @@ export class Renderer {
       }
     });
 
+    // stronghold: gold outline on the building, barricades on the ring
+    if (state.base) {
+      const p = map.places[state.base.place];
+      ctx.strokeStyle = '#d9a441';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(p.x * TILE + 2, p.y * TILE + 2, p.w * TILE - 4, p.h * TILE - 4);
+      ctx.font = '20px system-ui, sans-serif';
+      ctx.fillText('🏠', (p.x + p.w - 1) * TILE, (p.y + 1) * TILE);
+    }
+    for (const b of state.barricades) {
+      const c = tileCenter(map, b.tile);
+      const f = b.hp / BARRICADE_HP;
+      if (f <= 0) {
+        ctx.strokeStyle = 'rgba(160,119,63,0.35)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(c.x - 6, c.y - 6, 12, 12);
+        continue;
+      }
+      ctx.fillStyle = COLORS.wall;
+      ctx.globalAlpha = 0.45 + 0.55 * f;
+      ctx.fillRect(c.x - 7, c.y - 7, 14, 14);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#3b2a14';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(c.x - 7, c.y - 7);
+      ctx.lineTo(c.x + 7, c.y + 7);
+      ctx.moveTo(c.x + 7, c.y - 7);
+      ctx.lineTo(c.x - 7, c.y + 7);
+      ctx.stroke();
+    }
+
     // rally marker
     if (state.marker) {
       const { x, y } = state.marker;
@@ -149,7 +190,7 @@ export class Renderer {
     // incoming airdrops: shrinking circle where it will land
     for (const d of state.drops) {
       const left = Math.max(0, d.at - state.tick);
-      ctx.strokeStyle = d.what === 'soldier' ? COLORS.soldier : COLORS.crate;
+      ctx.strokeStyle = d.what === 'soldier' ? COLORS.soldier : d.what === 'base' ? COLORS.wall : COLORS.crate;
       ctx.setLineDash([4, 4]);
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -176,12 +217,32 @@ export class Renderer {
       ctx.stroke();
     }
 
+    // blasts
+    for (const b of world.fx.blasts) {
+      const age = state.tick - b.t;
+      ctx.fillStyle = `rgba(255, 170, 60, ${0.5 - age * 0.06})`;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 8 + age * 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // zombies
     for (const z of state.zombies) {
-      ctx.fillStyle = z.kind === 'runner' ? COLORS.runner : COLORS.walker;
+      const x = lerp(z.px, z.x);
+      const y = lerp(z.py, z.y);
+      ctx.fillStyle = COLORS[z.kind];
       ctx.beginPath();
-      ctx.arc(lerp(z.px, z.x), lerp(z.py, z.y), z.kind === 'runner' ? 3.6 : 4.2, 0, Math.PI * 2);
+      ctx.arc(x, y, ZOMBIES[z.kind].radius, 0, Math.PI * 2);
       ctx.fill();
+      if (z.kind === 'brute') {
+        ctx.strokeStyle = '#ff6a4d';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      } else if (z.kind === 'bomber') {
+        ctx.strokeStyle = `rgba(255, 240, 120, ${0.5 + 0.5 * Math.sin(opt.now / 120)})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
     }
 
     // squads: faint line from each member to the leader, star over the leader
@@ -214,7 +275,7 @@ export class Renderer {
       const y = lerp(h.py, h.y);
       if (h.id === opt.selected) selected = h;
       if (h.kind === 'soldier') {
-        ctx.fillStyle = COLORS.soldier;
+        ctx.fillStyle = CLASS_COLOR[h.cls ?? 'rifle'];
         ctx.beginPath();
         ctx.arc(x, y, 5.5, 0, Math.PI * 2);
         ctx.fill();
@@ -226,6 +287,11 @@ export class Renderer {
         ctx.fillRect(x - 7, y - 11, 14, 3);
         ctx.fillStyle = h.hp > 0.5 ? '#6fa37a' : h.hp > 0.25 ? '#d9a441' : '#c4553f';
         ctx.fillRect(x - 7, y - 11, 14 * Math.max(0, h.hp), 3);
+        if (h.cls && h.cls !== 'rifle') {
+          ctx.fillStyle = '#0e1113';
+          ctx.font = '700 7px system-ui, sans-serif';
+          ctx.fillText(CLASS_LETTER[h.cls], x, y + 0.5);
+        }
       } else {
         ctx.fillStyle = h.recruited ? COLORS.follower : COLORS.civilian;
         ctx.beginPath();

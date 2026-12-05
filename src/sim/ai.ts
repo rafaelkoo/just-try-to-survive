@@ -9,11 +9,13 @@ import {
   Need,
   Action,
   Priority,
-  AMMO_PER_SHOT,
-  GUN_RANGE,
-  HIT_CHANCE,
-  SHOT_COOLDOWN,
   SEARCH_TICKS,
+  BARRICADE_HP,
+  BASE_RING,
+  classOf,
+  insideBase,
+  isNight,
+  baseDistance,
   SPEED,
   alertZombies,
   followPath,
@@ -38,20 +40,28 @@ const INERTIA = 0.08;
 const RESCUE_GIVE_UP = 200; // ticks chasing one civilian before giving up for a while
 const pct = (v: number) => `${Math.round(Math.max(0, v) * 100)}%`;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+/** Is most of the base's wall still standing? */
+const wallsUp = (world: World) => {
+  const b = world.state.barricades;
+  return b.length > 0 && b.filter((w) => w.hp > 0).length >= b.length * 0.6;
+};
 
 function threat(world: World, h: Human) {
   let near = 0;
   let nearest: Zombie | null = null;
   let nd = Infinity;
+  const sheltered = insideBase(world, h.x, h.y);
   for (const z of world.state.zombies) {
     const d = Math.hypot(z.x - h.x, z.y - h.y);
-    if (d < 6 * TILE) near++;
+    // behind standing walls a zombie outside only counts for a third
+    if (d < 6 * TILE) near += sheltered && baseDistance(world, z.x, z.y) > BASE_RING && wallsUp(world) ? 0.34 : 1;
     if (d < nd) {
       nd = d;
       nearest = z;
     }
   }
-  return { near, nearest, nd, safety: clamp01(1 - near / 6) };
+  near = Math.round(near);
+  return { near, nearest, nd, safety: clamp01(1 - near / 6), sheltered };
 }
 
 interface Source {
@@ -91,22 +101,51 @@ export function decideSoldier(world: World, h: Human) {
   const { state } = world;
   const t = threat(world, h);
   const w = PRIORITY_WEIGHTS[state.priority];
-  const canShoot = h.ammo >= AMMO_PER_SHOT;
-  const s: Record<Action, number> = { fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, support: 0, idle: 0.08 };
+  const cls = classOf(h);
+  const canShoot = h.ammo >= cls.ammoPerShot;
+  const s: Record<Action, number> = {
+    fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, support: 0, treat: 0, repair: 0, idle: 0.08,
+  };
   writeBoard(world, h, t.near);
   const squad = squadOf(state, h);
 
   // fight: a zombie in range and bullets left
-  if (t.nearest && t.nd <= GUN_RANGE && canShoot) s.fight = (0.45 + 0.5 * h.hp) * (t.near > 8 ? 0.6 : 1) * w.fight;
+  if (t.nearest && t.nd <= cls.range && canShoot) s.fight = (0.45 + 0.5 * h.hp) * (t.near > 8 ? 0.6 : 1) * w.fight;
 
   // flee: surrounded, hurt, or out of ammo with zombies close
   if (t.near > 0) {
     s.flee =
       ((1 - t.safety) ** 2 * 0.7 + (1 - h.hp) ** 2 * (1 - t.safety) * 1.6 + (!canShoot && t.nd < 4 * TILE ? 1 : 0)) * w.flee;
+    if (t.sheltered) s.flee *= 0.5; // trust the walls
   }
 
   if (h.meds > 0 && h.hp < 0.6) s.heal = (1 - h.hp) * 1.3;
-  if (h.hp < 0.95 && t.near === 0) s.rest = (1 - h.hp) * 0.6;
+  if (h.hp < 0.95 && t.near === 0) s.rest = (1 - h.hp) * (t.sheltered ? 0.9 : 0.6);
+
+  // medic: patch up a hurt squad-mate (or any soldier close by)
+  let patient: Human | undefined;
+  if (h.cls === 'medic' && h.meds > 0) {
+    let worst = 0.55;
+    for (const o of state.humans) {
+      if (o === h || o.kind !== 'soldier' || o.hp >= worst) continue;
+      const near = Math.hypot(o.x - h.x, o.y - h.y) < 12 * TILE;
+      if (near || (squad && squad.members.includes(o.id))) {
+        worst = o.hp;
+        patient = o;
+      }
+    }
+    if (patient) s.treat = 0.4 + 0.6 * (1 - patient.hp);
+  }
+
+  // repair: a damaged barricade at the base
+  let wall: { tile: number; hp: number } | undefined;
+  if (state.base && baseDistance(world, h.x, h.y) < 15) {
+    for (const b of state.barricades) if (b.hp < BARRICADE_HP * 0.7 && (!wall || b.hp < wall.hp)) wall = b;
+    if (wall) {
+      s.repair =
+        (1 - wall.hp / BARRICADE_HP) * (h.cls === 'engineer' ? 0.9 : 0.45) * (0.5 + 0.5 * t.safety) * (state.priority === 'defend' ? 1.3 : 1);
+    }
+  }
 
   // scavenge: the most needed supply, weighed by distance and danger
   let scav: { need: Need; src: Source } | null = null;
@@ -158,6 +197,9 @@ export function decideSoldier(world: World, h: Human) {
   if (h.role === 'guard' && s.fight > 0) s.fight += 0.1;
 
   if (state.marker && Math.hypot(state.marker.x - h.x, state.marker.y - h.y) > 1.5 * TILE) s.order = 0.5 * w.order;
+  // at night everyone heads back behind the walls
+  const goHome = !!state.base && isNight(state.tick) && !t.sheltered;
+  if (goHome) s.order = Math.max(s.order, 0.55 * w.order);
 
   if (s[h.action] > 0) s[h.action] += INERTIA;
 
@@ -217,9 +259,24 @@ export function decideSoldier(world: World, h: Human) {
       h.reason = '附近安全，休息';
       h.path = [];
       break;
-    case 'order':
-      h.reason = '去集合點';
-      if (prev !== 'order' || h.path.length === 0) pathTo(world, h, tileIndex(world.map, state.marker!.x, state.marker!.y));
+    case 'order': {
+      const home = goHome && state.base ? state.base.door : -1;
+      h.reason = home >= 0 ? '夜晚，返據點' : '去集合點';
+      const dest = home >= 0 ? home : tileIndex(world.map, state.marker!.x, state.marker!.y);
+      if (prev !== 'order' || h.path.length === 0 || h.path[h.path.length - 1] !== dest) pathTo(world, h, dest);
+      break;
+    }
+    case 'treat':
+      h.reason = `${patient!.name} 受傷（${pct(patient!.hp)}）`;
+      h.targetId = patient!.id;
+      if (prev !== 'treat' || h.path.length === 0 || state.tick % 10 === 0) pathTo(world, h, tileIndex(world.map, patient!.x, patient!.y));
+      break;
+    case 'repair':
+      h.reason = `路障穿咗（${pct(wall!.hp / BARRICADE_HP)}）`;
+      if (prev !== 'repair' || h.targetId !== wall!.tile) {
+        h.targetId = wall!.tile;
+        pathTo(world, h, wall!.tile);
+      }
       break;
     case 'support':
       h.reason = `隊長叫我去支援${mate!.name}`;
@@ -272,13 +329,14 @@ function nearestZombie(world: World, h: Human) {
 }
 
 function shoot(world: World, h: Human, z: Zombie) {
-  if (h.shootCd > 0 || h.ammo < AMMO_PER_SHOT) return;
+  const cls = classOf(h);
+  if (h.shootCd > 0 || h.ammo < cls.ammoPerShot) return;
   const { state, rng } = world;
-  h.shootCd = SHOT_COOLDOWN;
-  h.ammo -= AMMO_PER_SHOT;
+  h.shootCd = cls.cooldown;
+  h.ammo -= cls.ammoPerShot;
   world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick });
-  if (rng.next() < HIT_CHANCE) {
-    z.hp -= 1;
+  if (rng.next() < cls.hit) {
+    z.hp -= cls.damage;
     z.lastHitBy = h.id;
   }
   alertZombies(world, h.x, h.y, 10 * TILE, state.tick + 60); // gunfire draws the horde
@@ -299,9 +357,50 @@ export function actSoldier(world: World, h: Human) {
   };
 
   switch (h.action) {
-    case 'fight':
-      if (z && d <= GUN_RANGE) shoot(world, h, z);
+    case 'fight': {
+      const cls = classOf(h);
+      // snipers pick the toughest zombie in range; everyone else the closest
+      let target = z && d <= cls.range ? z : null;
+      if (h.cls === 'sniper') {
+        for (const o of state.zombies) {
+          if (o.hp > (target?.hp ?? 0) && Math.hypot(o.x - h.x, o.y - h.y) <= cls.range) target = o;
+        }
+      }
+      if (target) shoot(world, h, target);
       break;
+    }
+
+    case 'treat': {
+      followPath(world, h, SPEED.soldier);
+      snapShot();
+      const p = state.humans.find((o) => o.id === h.targetId);
+      if (!p || h.meds <= 0) {
+        h.action = 'idle';
+        break;
+      }
+      if (Math.hypot(p.x - h.x, p.y - h.y) < TILE * 1.2) {
+        h.meds--;
+        p.hp = Math.min(1, p.hp + 0.5);
+        log(world, { type: 'treat', level: 'minor', who: h.name, x: h.x, y: h.y, data: { to: p.name } });
+        h.action = 'idle';
+      }
+      break;
+    }
+
+    case 'repair': {
+      const done = followPath(world, h, SPEED.soldier);
+      snapShot();
+      const wall = state.barricades.find((b) => b.tile === h.targetId);
+      if (!wall) {
+        h.action = 'idle';
+        break;
+      }
+      if (done) {
+        wall.hp = Math.min(BARRICADE_HP, wall.hp + classOf(h).repair);
+        if (wall.hp >= BARRICADE_HP) h.action = 'idle';
+      }
+      break;
+    }
 
     case 'flee':
       followPath(world, h, SPEED.soldier);
@@ -390,7 +489,8 @@ export function actSoldier(world: World, h: Human) {
         const leader = squad && squad.leader !== h.id ? state.humans.find((o) => o.id === squad.leader) : undefined;
         const strayed = !!leader && Math.hypot(leader.x - h.x, leader.y - h.y) > 5 * TILE;
         if (!strayed && world.rng.next() >= 0.03) break;
-        const centre = leader ?? state.marker ?? { x: h.x, y: h.y };
+        const base = state.base ? tileCenter(map, state.base.door) : null;
+        const centre = leader ?? base ?? state.marker ?? { x: h.x, y: h.y };
         const t = nearestWalkable(map, centre.x + (world.rng.next() - 0.5) * 8 * TILE, centre.y + (world.rng.next() - 0.5) * 8 * TILE);
         pathTo(world, h, t);
       }

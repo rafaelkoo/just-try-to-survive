@@ -1,0 +1,95 @@
+// Layer 3: soldier classes and zombie kinds.
+import { TILE } from './map';
+
+export type SoldierClass = 'rifle' | 'sniper' | 'medic' | 'engineer';
+
+export interface ClassStats {
+  label: string;
+  icon: string;
+  desc: string;
+  range: number; // world units
+  cooldown: number; // ticks between shots
+  hit: number; // chance
+  damage: number;
+  ammoPerShot: number; // fraction of a full load
+  meds: number; // med kits at landing
+  extraPrice: number; // on top of the normal soldier price
+  repair: number; // barricade hp repaired per tick
+}
+
+export const CLASSES: Record<SoldierClass, ClassStats> = {
+  rifle: {
+    label: '步兵',
+    icon: '🪖',
+    desc: '樣樣都識少少。',
+    range: 5 * TILE,
+    cooldown: 5,
+    hit: 0.7,
+    damage: 1,
+    ammoPerShot: 0.02,
+    meds: 1,
+    extraPrice: 0,
+    repair: 0.25,
+  },
+  sniper: {
+    label: '狙擊手',
+    icon: '🎯',
+    desc: '射得遠、一槍重傷，但射得慢。專打大隻佬。',
+    range: 9 * TILE,
+    cooldown: 14,
+    hit: 0.9,
+    damage: 3,
+    ammoPerShot: 0.03,
+    meds: 1,
+    extraPrice: 50,
+    repair: 0.15,
+  },
+  medic: {
+    label: '醫護兵',
+    icon: '⛑',
+    desc: '帶 3 個醫療包，會走去醫受傷嘅隊友。槍法一般。',
+    range: 4 * TILE,
+    cooldown: 6,
+    hit: 0.6,
+    damage: 1,
+    ammoPerShot: 0.02,
+    meds: 3,
+    extraPrice: 50,
+    repair: 0.15,
+  },
+  engineer: {
+    label: '工程兵',
+    icon: '🔧',
+    desc: '修據點路障快三倍。',
+    range: 4 * TILE,
+    cooldown: 5,
+    hit: 0.65,
+    damage: 1,
+    ammoPerShot: 0.02,
+    meds: 1,
+    extraPrice: 50,
+    repair: 0.75,
+  },
+};
+
+export type ZombieKind = 'walker' | 'runner' | 'brute' | 'bomber';
+
+export interface ZombieStats {
+  label: string;
+  speed: number;
+  hp: number;
+  bite: { soldier: number; civilian: number };
+  wallDamage: number; // per hit on a barricade
+  reward: number;
+  radius: number; // drawing + separation
+}
+
+export const ZOMBIES: Record<ZombieKind, ZombieStats> = {
+  walker: { label: '行屍', speed: 1.0, hp: 1, bite: { soldier: 0.08, civilian: 0.22 }, wallDamage: 1.5, reward: 5, radius: 4.2 },
+  runner: { label: '跑屍', speed: 1.9, hp: 1, bite: { soldier: 0.08, civilian: 0.22 }, wallDamage: 1.5, reward: 5, radius: 3.6 },
+  brute: { label: '大隻佬', speed: 0.6, hp: 8, bite: { soldier: 0.2, civilian: 0.5 }, wallDamage: 8, reward: 30, radius: 7 },
+  bomber: { label: '爆炸屍', speed: 0.9, hp: 1, bite: { soldier: 0, civilian: 0 }, wallDamage: 0, reward: 10, radius: 4.6 },
+};
+
+/** Bomber blast. */
+export const BLAST = { radius: 1.6 * TILE, soldier: 0.35, civilian: 0.6, zombie: 3, wall: 20 };

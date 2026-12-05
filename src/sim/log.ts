@@ -21,6 +21,11 @@ export type LogType =
   | 'cover' // leader sends someone to help
   | 'share' // supplies handed over
   | 'role' // debug: role change
+  | 'base' // stronghold built
+  | 'breach' // a barricade broke
+  | 'blast' // bomber exploded
+  | 'brute' // big zombie killed
+  | 'treat' // medic healed someone
   | 'nosoldier' // last soldier died: airdrop one soon or lose
   | 'over';
 

@@ -2,7 +2,7 @@ import { GameMap, TILE, T } from './map';
 
 // Grid navigation on tiles. Roads and parks are walkable, buildings are not.
 
-export const walkableTile = (map: GameMap, i: number) => map.tiles[i] !== T.Building;
+export const walkableTile = (map: GameMap, i: number) => map.tiles[i] === T.Road || map.tiles[i] === T.Park;
 
 /** Walkable world point. Outside the map counts as a wall (tileIndex clamps, so check bounds first). */
 export function walkableAt(map: GameMap, wx: number, wy: number): boolean {

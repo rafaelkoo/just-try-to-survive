@@ -1,0 +1,52 @@
+// Layer 3: medals earned per run, kept between runs, spent on unlocks.
+// Unlocks add variety (classes, maps) — not raw power. The only "power" one is small.
+import { CLASSES, SoldierClass } from './classes';
+import { MAP_DESC, MAP_LABEL, MapKind } from './map';
+import { WorldState, TICKS_PER_DAY } from './world';
+
+export interface Meta {
+  medals: number; // to spend
+  earned: number; // all time
+  unlocked: string[];
+  bestDays: number;
+  runs: number;
+}
+
+export const EMPTY_META: Meta = { medals: 0, earned: 0, unlocked: [], bestDays: 0, runs: 0 };
+
+export interface Unlock {
+  id: string;
+  label: string;
+  desc: string;
+  cost: number;
+}
+
+export const UNLOCKS: Unlock[] = [
+  { id: 'class:sniper', label: `${CLASSES.sniper.icon} 狙擊手`, desc: CLASSES.sniper.desc, cost: 3 },
+  { id: 'class:medic', label: `${CLASSES.medic.icon} 醫護兵`, desc: CLASSES.medic.desc, cost: 3 },
+  { id: 'class:engineer', label: `${CLASSES.engineer.icon} 工程兵`, desc: CLASSES.engineer.desc, cost: 4 },
+  { id: 'map:river', label: MAP_LABEL.river, desc: MAP_DESC.river, cost: 5 },
+  { id: 'map:suburb', label: MAP_LABEL.suburb, desc: MAP_DESC.suburb, cost: 5 },
+  { id: 'cash', label: '💰 開局多 $100', desc: '每局開頭多啲錢，早啲買第二個兵或者起據點。', cost: 6 },
+];
+
+export const hasUnlock = (m: Meta, id: string) => m.unlocked.includes(id);
+
+export function availableClasses(m: Meta): SoldierClass[] {
+  return (['rifle', 'sniper', 'medic', 'engineer'] as SoldierClass[]).filter((c) => c === 'rifle' || hasUnlock(m, `class:${c}`));
+}
+
+export function availableMaps(m: Meta): MapKind[] {
+  return (['grid', 'river', 'suburb'] as MapKind[]).filter((k) => k === 'grid' || hasUnlock(m, `map:${k}`));
+}
+
+/** Medals for one run: 1 per full day survived, 1 per 5 rescues, 1 per 100 kills, 1 per 3 big ones. */
+export function medalsFor(s: WorldState): { total: number; parts: [string, number][] } {
+  const parts: [string, number][] = [
+    ['撐過嘅日子', Math.floor(s.tick / TICKS_PER_DAY)],
+    ['救人（每 5 個）', Math.floor(s.stats.rescued / 5)],
+    ['殺敵（每 100 隻）', Math.floor(s.stats.kills / 100)],
+    ['大隻佬（每 3 隻）', Math.floor((s.stats.brutes ?? 0) / 3)],
+  ];
+  return { total: parts.reduce((a, [, n]) => a + n, 0), parts: parts.filter(([, n]) => n > 0) };
+}

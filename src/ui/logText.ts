@@ -3,6 +3,7 @@ import { LogEvent } from '../sim/log';
 import { gameClock } from '../sim/world';
 import { NEED_LABEL } from '../sim/ai';
 import { ROLE_LABEL, Role } from '../sim/squads';
+import { CLASSES, SoldierClass } from '../sim/classes';
 
 const ACTION_LABEL: Record<string, string> = {
   idle: '巡邏',
@@ -14,6 +15,8 @@ const ACTION_LABEL: Record<string, string> = {
   rest: '休息',
   order: '去集合點',
   support: '支援隊友',
+  treat: '醫治隊友',
+  repair: '修路障',
 };
 
 export function logTime(e: LogEvent) {
@@ -26,7 +29,7 @@ export function logText(e: LogEvent): string {
   const d = e.data ?? {};
   switch (e.type) {
     case 'landed':
-      return `🪂 ${e.who} 空降落地${e.where ? `（${e.where}附近）` : ''}`;
+      return `🪂 ${d.cls && d.cls !== 'rifle' ? CLASSES[d.cls as SoldierClass].label : ''}${e.who} 空降落地${e.where ? `（${e.where}附近）` : ''}`;
     case 'airdrop':
       return `📦 ${NEED_LABEL[d.need as keyof typeof NEED_LABEL]}空投箱落地${at ? `（${e.where}附近）` : ''}`;
     case 'rescued':
@@ -37,7 +40,7 @@ export function logText(e: LogEvent): string {
         ? `💀 ${e.who} ${at}畀喪屍咬死（殺咗 ${d.kills} 隻），變咗喪屍`
         : `💀 平民 ${e.who} ${at}畀喪屍咬死，變咗喪屍`;
     case 'wave':
-      return `🌙 屍潮來襲！${d.n} 隻喪屍湧入城市`;
+      return `🌙 屍潮來襲！${d.n} 隻喪屍湧入城市${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬）` : ''}`;
     case 'kills':
       return `🎯 ${e.who} 殺咗第 ${d.n} 隻喪屍`;
     case 'found':
@@ -60,6 +63,16 @@ export function logText(e: LogEvent): string {
       return `🤲 ${e.who} 分咗${NEED_LABEL[d.need as keyof typeof NEED_LABEL]}畀 ${d.to}`;
     case 'role':
       return `· ${e.who} 角色：${ROLE_LABEL[d.role as Role] ?? d.role}`;
+    case 'base':
+      return `🏠 ${d.place} 變咗據點，${d.walls} 個路障`;
+    case 'breach':
+      return `🧱 據點路障被打爛咗！`;
+    case 'blast':
+      return d.hurt ? `💥 爆炸屍自爆，炸傷 ${d.hurt} 個人` : `💥 爆炸屍爆咗`;
+    case 'brute':
+      return `🦍 ${e.who} 殺咗一隻大隻佬`;
+    case 'treat':
+      return `⛑ ${e.who} 幫 ${d.to} 包紮`;
     case 'nosoldier':
       return `⚠️ 冇兵喇！${d.hours} 個鐘內空降新兵，否則全軍覆沒`;
     case 'over':

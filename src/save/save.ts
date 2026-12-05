@@ -1,6 +1,7 @@
 // IndexedDB save: one current run + small settings/meta records.
 // Every call fails soft — a broken store must never crash the game.
 import { SAVE_VERSION, WorldState } from '../sim/world';
+import { Meta, EMPTY_META } from '../sim/meta';
 
 const DB_NAME = 'just-try-to-survive';
 const STORE = 'kv';
@@ -95,3 +96,7 @@ export async function requestPersistence() {
     /* ignore */
   }
 }
+
+/** Medals and unlocks: kept between runs, never cleared by 新一局. */
+export const saveMeta = (m: Meta) => put('meta', m);
+export const loadMeta = async (): Promise<Meta> => ({ ...EMPTY_META, ...(await get<Meta>('meta')) });

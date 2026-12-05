@@ -16,6 +16,8 @@ import {
   setMarker,
   clearMarker,
   soldierPrice,
+  dropPrice,
+  baseCandidate,
   PRICES,
   TICKS_PER_SECOND,
 } from './sim/world';
@@ -25,7 +27,10 @@ import { CameraController } from './ui/camera';
 import { Hud, Speed, el } from './ui/hud';
 import { logText, logTime, ACTION_LABEL } from './ui/logText';
 import { squadOf, ROLE_LABEL } from './sim/squads';
-import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings } from './save/save';
+import { CLASSES, SoldierClass } from './sim/classes';
+import { MAP_LABEL, MAP_DESC, MapKind } from './sim/map';
+import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
+import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta } from './save/save';
 
 const AUTOSAVE_MS = 30_000;
 const TICK_MS = 1000 / TICKS_PER_SECOND;
@@ -37,6 +42,7 @@ const hudRoot = document.getElementById('hud')!;
 
 let world: World;
 let settings: Settings;
+let meta: Meta = { ...EMPTY_META };
 let speed: Speed = 0;
 let acc = 0;
 let lastTime = performance.now();
@@ -234,17 +240,39 @@ function pauseFor(fn: (resume: () => void) => void) {
 
 function openDropMenu(x: number, y: number) {
   const s = world.state;
-  const drop = (what: PendingDrop['what'], label: string) => {
-    if (orderAirdrop(world, what, x, y)) {
+  const drop = (what: PendingDrop['what'], label: string, cls: SoldierClass = 'rifle') => {
+    if (orderAirdrop(world, what, x, y, cls)) {
       hud.toast(`✈️ ${label}空投途中`);
       updateTopbar();
       dirty = true;
     }
   };
   const solPrice = soldierPrice(s);
+  const basePlace = baseCandidate(world, x, y);
+  const pickClass = (resume: () => void) => {
+    const classes = availableClasses(meta);
+    if (classes.length === 1) return (drop('soldier', '新兵'), resume());
+    hud.sheet(
+      '揀兵種',
+      '喺「🎖 勳章同解鎖」解鎖更多兵種。',
+      [
+        ...classes.map((c) => {
+          const price = dropPrice(s, 'soldier', c);
+          return {
+            label: `${CLASSES[c].icon} ${CLASSES[c].label}　$${price}`,
+            disabled: s.money < price,
+            onClick: () => (drop('soldier', CLASSES[c].label, c), resume()),
+          };
+        }),
+        { label: '取消', onClick: resume },
+      ],
+      classInfo(classes),
+      resume,
+    );
+  };
   pauseFor((resume) => {
     const buttons = [
-      { label: `🪖 空降新兵　$${solPrice}`, disabled: s.money < solPrice, onClick: () => (drop('soldier', '新兵'), resume()) },
+      { label: `🪖 空降新兵　$${solPrice} 起`, disabled: s.money < solPrice, onClick: () => pickClass(resume) },
       { label: `🔫 彈藥箱　$${PRICES.ammo}`, disabled: s.money < PRICES.ammo, onClick: () => (drop('ammo', '彈藥箱'), resume()) },
       { label: `✚ 醫療箱　$${PRICES.med}`, disabled: s.money < PRICES.med, onClick: () => (drop('med', '醫療箱'), resume()) },
       { label: `🥫 食物箱　$${PRICES.food}`, disabled: s.money < PRICES.food, onClick: () => (drop('food', '食物箱'), resume()) },
@@ -257,6 +285,13 @@ function openDropMenu(x: number, y: number) {
         },
       },
     ];
+    if (!s.base && !s.drops.some((d) => d.what === 'base')) {
+      buttons.push({
+        label: basePlace >= 0 ? `🏠 將${world.map.places[basePlace].name}變據點　$${PRICES.base}` : '🏠 起據點（要撳近啲建築物）',
+        disabled: basePlace < 0 || s.money < PRICES.base,
+        onClick: () => (drop('base', '據點材料'), resume()),
+      });
+    }
     if (s.marker) buttons.push({ label: '✖ 移除集合點', onClick: () => (clearMarker(world), resume()) });
     buttons.push({ label: '取消', onClick: resume });
     hud.sheet(`空投支援（$${s.money}）`, '箱會落喺你撳嘅位置，兵會自己去拎。飛機聲會引喪屍過嚟。', buttons, undefined, resume);
@@ -294,7 +329,8 @@ function updatePanel() {
   }
   const head = el('div', 'head');
   const title = el('div');
-  title.append(el('div', 'name', `${h.kind === 'soldier' ? '🪖' : h.recruited ? '👥' : '🧍'} ${h.name}`));
+  const cls = h.kind === 'soldier' ? CLASSES[h.cls ?? 'rifle'] : null;
+  title.append(el('div', 'name', `${cls ? `${cls.icon} ${cls.label}` : h.recruited ? '👥' : '🧍'} ${h.name}`));
   const closeBtn = el('button', 'btn', '✕');
   closeBtn.style.flex = '0 0 44px';
   closeBtn.onclick = () => select(-1);
@@ -453,6 +489,24 @@ function showResult() {
   row('空投花費', `$${s.stats.spent}`);
   const content = el('div');
   content.append(stats);
+  // medals: awarded once per run
+  const medals = medalsFor(s);
+  if (!s.medalsAwarded) {
+    s.medalsAwarded = true;
+    meta.medals += medals.total;
+    meta.earned += medals.total;
+    meta.runs++;
+    meta.bestDays = Math.max(meta.bestDays, s.tick / 1440);
+    void saveMeta(meta);
+    void save('auto');
+  }
+  const m = el('div', 'stats');
+  m.append(el('span', undefined, '🎖 今局勳章'), el('b', undefined, `+${medals.total}`));
+  for (const [k, n] of medals.parts) m.append(el('span', 'muted', `　${k}`), el('b', 'muted', `+${n}`));
+  m.append(el('span', 'muted', '可用勳章'), el('b', 'muted', String(meta.medals)));
+  content.append(m);
+  content.append(highlights());
+
   const recent = s.log.filter((e) => e.level === 'major').slice(-6);
   const r = el('div', 'loglist');
   for (const e of recent) r.append(el('p', undefined, `${logTime(e)}　${logText(e)}`));
@@ -461,13 +515,75 @@ function showResult() {
   hud.sheet('☠️ 全軍覆沒', '', [
     { label: '📜 睇完整記錄', onClick: () => openLog(() => showResultAgain()) },
     { label: '⬇ 匯出記錄', onClick: () => (exportLog(), showResultAgain()) },
-    { label: '再嚟一局', primary: true, onClick: () => void newRun() },
+    { label: `🎖 勳章同解鎖（${meta.medals}）`, onClick: () => openShop(() => showResultAgain()) },
+    { label: '再嚟一局', primary: true, onClick: () => newRun() },
   ], content);
 }
 
 function showResultAgain() {
   overShown = false;
   showResult();
+}
+
+
+// ── layer 3: classes, highlights, unlock shop ──
+function classInfo(classes: SoldierClass[]) {
+  const box = el('div', 'stats');
+  for (const c of classes) box.append(el('span', undefined, `${CLASSES[c].icon} ${CLASSES[c].label}`), el('span', 'muted', CLASSES[c].desc));
+  box.style.gridTemplateColumns = 'auto 1fr';
+  return box;
+}
+
+/** End-of-run awards from the roster. */
+function highlights() {
+  const s = world.state;
+  const box = el('div', 'stats');
+  const roster = s.roster ?? [];
+  if (!roster.length) return box;
+  const end = s.tick;
+  const life = (r: (typeof roster)[0]) => (r.died < 0 ? end : r.died) - r.landed;
+  const best = (f: (r: (typeof roster)[0]) => number) => roster.reduce((a, b) => (f(b) > f(a) ? b : a));
+  const add = (title: string, r: (typeof roster)[0], what: string) =>
+    box.append(el('span', undefined, title), el('b', undefined, `${CLASSES[r.cls].icon} ${r.name}（${what}）`));
+  const killer = best((r) => r.kills);
+  if (killer.kills > 0) add('🎯 殺敵王', killer, `${killer.kills} 隻`);
+  const saver = best((r) => r.rescues);
+  if (saver.rescues > 0) add('🆘 救人王', saver, `${saver.rescues} 個`);
+  const longest = best(life);
+  add('⏳ 最長命', longest, `${Math.round(life(longest) / 60)} 個鐘`);
+  const last = best((r) => r.died);
+  if (last.died >= 0) add('🕯 最後倒下', last, gameClock(last.died).hh + ':' + gameClock(last.died).mm);
+  return box;
+}
+
+function openShop(after: () => void) {
+  menuOpen = true;
+  const content = el('div', 'stats');
+  content.style.gridTemplateColumns = '1fr';
+  content.append(el('span', 'muted', `可用勳章 ${meta.medals}　·　累積 ${meta.earned}　·　最耐撐到 ${meta.bestDays.toFixed(1)} 日　·　玩咗 ${meta.runs} 局`));
+  for (const u of UNLOCKS) content.append(el('span', 'muted', `${u.label}：${u.desc}`));
+  hud.sheet(
+    '🎖 勳章同解鎖',
+    '每局按撐咗幾耐、救人、殺敵攞勳章。解鎖係令玩法多啲變化，唔係令兵變超強。',
+    [
+      ...UNLOCKS.map((u) => {
+        const owned = hasUnlock(meta, u.id);
+        return {
+          label: owned ? `✅ ${u.label}` : `${u.label}　🎖${u.cost}`,
+          disabled: owned || meta.medals < u.cost,
+          onClick: () => {
+            meta.medals -= u.cost;
+            meta.unlocked.push(u.id);
+            void saveMeta(meta);
+            hud.toast(`已解鎖 ${u.label}`);
+            openShop(after);
+          },
+        };
+      }),
+      { label: '返回', primary: true, onClick: after },
+    ],
+    content,
+  );
 }
 
 // ── menus ──
@@ -530,6 +646,9 @@ function showHelp(after: () => void) {
       '🤝 兵行埋一齊會自動組成小隊：隊長睇共用黑板分工，派人搜物資、救人或者支援求救嘅隊友。',
       '⚖️ 底部嘅優先次序掣，可以叫佢哋偏重救人、搜物資或者防守。',
       '🚩 喺空投選單設集合點，兵會去嗰附近活動。',
+      '🏠 撳近建築物可以用 $200 起據點：門口四周有路障擋喪屍，據點會慢慢儲物資，夜晚兵會返據點。',
+      '🦍 第 3 日開始有大隻佬（好硬、打爛路障快），第 4 日開始有爆炸屍（近身會爆，連喪屍都炸埋）。',
+      '🎖 每局完結攞勳章，用嚟解鎖狙擊手、醫護兵、工程兵同新地圖。',
       '💰 殺喪屍、救平民同每個鐘都有錢。',
       '🌙 每晚 8 點有屍潮，喪屍會越嚟越多、越嚟越快。',
       '☠️ 所有兵同跟隨嘅平民都死晒就輸。',
@@ -539,9 +658,20 @@ function showHelp(after: () => void) {
   );
 }
 
-async function newRun() {
+function newRun() {
+  const maps = availableMaps(meta);
+  if (maps.length === 1) return void startRun('grid');
+  menuOpen = true;
+  hud.sheet(
+    '揀地圖',
+    maps.map((k) => `${MAP_LABEL[k]}：${MAP_DESC[k]}`).join('\n'),
+    maps.map((k, i) => ({ label: MAP_LABEL[k], primary: i === 0, onClick: () => void startRun(k) })),
+  );
+}
+
+async function startRun(mapKind: MapKind) {
   await clearRun();
-  startWorld(newWorld(randomSeed()));
+  startWorld(newWorld(randomSeed(), { mapKind, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0 }));
   menuOpen = false;
   speed = 0;
   hud.setSpeed(0);
@@ -564,10 +694,12 @@ function startScreen(hasSave: boolean, savedText: string) {
           },
         },
         { label: '新一局', onClick: () => void newRun() },
+        { label: `🎖 勳章同解鎖（${meta.medals}）`, onClick: () => openShop(() => startScreen(hasSave, savedText)) },
         { label: '❔ 點樣玩', onClick: () => showHelp(() => startScreen(hasSave, savedText)) },
       ]
     : [
         { label: '開始', primary: true, onClick: () => void newRun() },
+        { label: `🎖 勳章同解鎖（${meta.medals}）`, onClick: () => openShop(() => startScreen(hasSave, savedText)) },
         { label: '❔ 點樣玩', onClick: () => showHelp(() => startScreen(hasSave, savedText)) },
       ];
   hud.sheet('Just Try to Survive', `你嘅兵會自己生存。你做指揮官：空投支援、定優先次序。\n一隻手指拖動，兩隻手指縮放。\n版本：${__BUILD__}`, buttons);
@@ -604,11 +736,13 @@ registerSW({
   camera,
   step,
   select,
+  orderAirdrop,
 };
 
 // ── boot ──
 (async () => {
   settings = await loadSettings();
+  meta = await loadMeta();
   void requestPersistence();
   resize();
   const saved = await loadRun();

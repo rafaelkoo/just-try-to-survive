@@ -1,13 +1,29 @@
 import { Rng } from './rng';
 
-// Map is generated from the run's seed, so saves only store the seed.
+// Map is generated from the run's seed (+ map kind), so saves only store those.
 export const TILE = 16; // world units (and base pixels) per tile
 
 export const enum T {
   Road = 0,
   Building = 1,
   Park = 2,
+  Water = 3,
 }
+
+/** grid: the original city · river: a river cuts the city, only some bridges · suburb: houses and parks, few key places */
+export type MapKind = 'grid' | 'river' | 'suburb';
+
+export const MAP_LABEL: Record<MapKind, string> = {
+  grid: '🏙 市中心',
+  river: '🌉 河畔城',
+  suburb: '🏡 郊區',
+};
+
+export const MAP_DESC: Record<MapKind, string> = {
+  grid: '標準城市，街道四通八達。',
+  river: '一條河將城市切開，只有幾條橋。橋頭係兵家必爭之地。',
+  suburb: '多民居、多公園，但超市、警署、醫院各得一間，物資要靠搜屋。',
+};
 
 export type PlaceKind = 'supermarket' | 'police' | 'hospital' | 'house';
 
@@ -25,6 +41,7 @@ export interface Place {
 }
 
 export interface GameMap {
+  kind: MapKind;
   w: number;
   h: number;
   tiles: Uint8Array;
@@ -41,17 +58,21 @@ const KIND_NAME: Record<PlaceKind, string> = {
   house: '民居',
 };
 
-export function generateMap(seed: number, blocksX = 7, blocksY = 9): GameMap {
+export function generateMap(seed: number, kind: MapKind = 'grid', blocksX = 7, blocksY = 9): GameMap {
+  // NB: keep the 'grid' path byte-for-byte as before so old saves rebuild the same city
   const rng = new Rng(seed ^ 0x9e3779b9);
   const w = blocksX * BLOCK + ROAD;
   const h = blocksY * BLOCK + ROAD;
   const tiles = new Uint8Array(w * h).fill(T.Road);
   const places: Place[] = [];
+  const riverRow = kind === 'river' ? Math.floor(blocksY / 2) : -1;
 
   // Guarantee at least one of each key place, then fill with houses / parks
-  const kinds: PlaceKind[] = ['supermarket', 'police', 'hospital', 'supermarket', 'police'];
+  const kinds: PlaceKind[] =
+    kind === 'suburb' ? ['supermarket', 'police', 'hospital'] : ['supermarket', 'police', 'hospital', 'supermarket', 'police'];
+  const parkChance = kind === 'suburb' ? 0.3 : 0.15;
   const blocks: { bx: number; by: number }[] = [];
-  for (let by = 0; by < blocksY; by++) for (let bx = 0; bx < blocksX; bx++) blocks.push({ bx, by });
+  for (let by = 0; by < blocksY; by++) for (let bx = 0; bx < blocksX; bx++) if (by !== riverRow) blocks.push({ bx, by });
   // shuffle
   for (let i = blocks.length - 1; i > 0; i--) {
     const j = rng.int(0, i + 1);
@@ -75,7 +96,7 @@ export function generateMap(seed: number, blocksX = 7, blocksY = 9): GameMap {
     const x0 = bx * BLOCK + ROAD;
     const y0 = by * BLOCK + ROAD;
     const size = BLOCK - ROAD;
-    const isPark = i >= kinds.length && rng.next() < 0.15;
+    const isPark = i >= kinds.length && rng.next() < parkChance;
     const fill = isPark ? T.Park : T.Building;
     for (let y = y0; y < y0 + size; y++) for (let x = x0; x < x0 + size; x++) tiles[y * w + x] = fill;
     if (isPark) return;
@@ -84,7 +105,20 @@ export function generateMap(seed: number, blocksX = 7, blocksY = 9): GameMap {
     places.push({ id: places.length, kind, name: nameFor(kind, bx, by), x: x0, y: y0, w: size, h: size, door });
   });
 
-  return { w, h, tiles, places };
+  if (riverRow >= 0) {
+    // the river fills the whole block row; every other north–south street becomes a bridge
+    const y0 = riverRow * BLOCK + ROAD;
+    for (let y = y0; y < y0 + BLOCK - ROAD; y++) {
+      for (let x = 0; x < w; x++) {
+        const streetCol = Math.floor(x / BLOCK); // which street column this x belongs to, if on a street
+        const onStreet = x % BLOCK < ROAD;
+        const bridge = onStreet && streetCol % 2 === 1;
+        if (!bridge) tiles[y * w + x] = T.Water;
+      }
+    }
+  }
+
+  return { kind, w, h, tiles, places };
 }
 
 export function tileAt(map: GameMap, wx: number, wy: number): T {
@@ -92,8 +126,4 @@ export function tileAt(map: GameMap, wx: number, wy: number): T {
   const ty = Math.floor(wy / TILE);
   if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h) return T.Building;
   return map.tiles[ty * map.w + tx] as T;
-}
-
-export function isWalkable(map: GameMap, wx: number, wy: number): boolean {
-  return tileAt(map, wx, wy) !== T.Building;
 }

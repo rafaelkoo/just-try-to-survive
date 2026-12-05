@@ -4,6 +4,12 @@ import { GameMap, TILE, T } from './map';
 
 export const walkableTile = (map: GameMap, i: number) => map.tiles[i] !== T.Building;
 
+/** Walkable world point. Outside the map counts as a wall (tileIndex clamps, so check bounds first). */
+export function walkableAt(map: GameMap, wx: number, wy: number): boolean {
+  if (wx < 0 || wy < 0 || wx >= map.w * TILE || wy >= map.h * TILE) return false;
+  return walkableTile(map, tileIndex(map, wx, wy));
+}
+
 export function tileIndex(map: GameMap, wx: number, wy: number): number {
   const tx = Math.min(map.w - 1, Math.max(0, Math.floor(wx / TILE)));
   const ty = Math.min(map.h - 1, Math.max(0, Math.floor(wy / TILE)));

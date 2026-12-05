@@ -1,6 +1,6 @@
 import { Rng } from './rng';
 import { GameMap, TILE, generateMap } from './map';
-import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableTile } from './nav';
+import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableAt, walkableTile } from './nav';
 import { LogEvent, pushLog } from './log';
 import { NAMES } from './names';
 import { decideSoldier, actSoldier } from './ai';
@@ -186,6 +186,14 @@ export function newWorld(seed: number): World {
 
 export function loadWorld(state: WorldState): World {
   const map = generateMap(state.seed);
+  // older saves could have people / zombies that walked off the map edge: put them back
+  for (const e of [...state.humans, ...state.zombies]) {
+    if (walkableAt(map, e.x, e.y)) continue;
+    const c = tileCenter(map, nearestWalkable(map, e.x, e.y));
+    e.x = e.px = c.x;
+    e.y = e.py = c.y;
+    if ('path' in e) e.path = [];
+  }
   return { state, map, rng: new Rng(state.rng), flow: new FlowField(map), fx: { shots: [] } };
 }
 
@@ -285,11 +293,11 @@ export function moveToward(world: World, e: { x: number; y: number }, tx: number
   const nx = e.x + (dx / d) * speed;
   const ny = e.y + (dy / d) * speed;
   const { map } = world;
-  if (walkableTile(map, tileIndex(map, nx, ny))) {
+  if (walkableAt(map, nx, ny)) {
     e.x = nx;
     e.y = ny;
-  } else if (walkableTile(map, tileIndex(map, nx, e.y))) e.x = nx;
-  else if (walkableTile(map, tileIndex(map, e.x, ny))) e.y = ny;
+  } else if (walkableAt(map, nx, e.y)) e.x = nx;
+  else if (walkableAt(map, e.x, ny)) e.y = ny;
   return false;
 }
 
@@ -619,7 +627,7 @@ function separateZombies(world: World) {
             const push = (7 - d) * 0.25;
             const nx = z.x + (ox / d) * push;
             const ny = z.y + (oy / d) * push;
-            if (walkableTile(map, tileIndex(map, nx, ny))) {
+            if (walkableAt(map, nx, ny)) {
               z.x = nx;
               z.y = ny;
             }

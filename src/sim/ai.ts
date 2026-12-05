@@ -10,7 +10,7 @@ import {
   Action,
   Priority,
   SEARCH_TICKS,
-  BASE_RING,
+  baseRing,
   classOf,
   insideBase,
   isNight,
@@ -24,7 +24,7 @@ import {
   recruit,
 } from './world';
 import { writeBoard, squadOf, knownThreatNear } from './squads';
-import { pickBaseSite, wallMax, towerBonus, FOUND_WORK } from './base';
+import { pickBaseSite, wallMax, towerBonus, towerAt, FOUND_WORK } from './base';
 
 type Weights = Record<'fight' | 'flee' | 'scavenge' | 'rescue' | 'order', number>;
 
@@ -55,7 +55,7 @@ function threat(world: World, h: Human) {
   for (const z of world.state.zombies) {
     const d = Math.hypot(z.x - h.x, z.y - h.y);
     // behind standing walls a zombie outside only counts for a third
-    if (d < 6 * TILE) near += sheltered && baseDistance(world, z.x, z.y) > BASE_RING && wallsUp(world) ? 0.34 : 1;
+    if (d < 6 * TILE) near += sheltered && baseDistance(world, z.x, z.y) > baseRing(world) && wallsUp(world) ? 0.34 : 1;
     if (d < nd) {
       nd = d;
       nearest = z;
@@ -105,7 +105,7 @@ export function decideSoldier(world: World, h: Human) {
   const cls = classOf(h);
   const canShoot = h.ammo >= cls.ammoPerShot;
   const s: Record<Action, number> = {
-    fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, support: 0, treat: 0, repair: 0, found: 0, idle: 0.08,
+    fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, support: 0, treat: 0, repair: 0, found: 0, man: 0, idle: 0.08,
   };
   writeBoard(world, h, t.near);
   const squad = squadOf(state, h);
@@ -193,6 +193,9 @@ export function decideSoldier(world: World, h: Human) {
   // support: the leader told me to cover a squad-mate in trouble
   const mate = h.role === 'cover' ? state.humans.find((o) => o.id === h.roleTarget) : undefined;
   if (mate && Math.hypot(mate.x - h.x, mate.y - h.y) > 2 * TILE) s.support = 0.6 * w.fight;
+
+  // tower duty: go up and stay up (the leader's call)
+  if (h.role === 'tower' && h.roleTarget !== undefined && h.roleTarget >= 0) s.man = 0.75;
 
   // role bonus: the leader's plan nudges scores, it doesn't override them
   if (h.role === 'scavenger' && s.scavenge > 0) s.scavenge += 0.25;
@@ -311,6 +314,10 @@ export function decideSoldier(world: World, h: Human) {
         pathTo(world, h, wall!.tile);
       }
       break;
+    case 'man':
+      h.reason = towerAt(world, h) ? '喺哨塔睇守' : '隊長叫我上哨塔';
+      if (!towerAt(world, h) && (prev !== 'man' || h.path.length === 0)) pathTo(world, h, h.roleTarget!);
+      break;
     case 'support':
       h.reason = `隊長叫我去支援${mate!.name}`;
       if (prev !== 'support' || h.path.length === 0 || state.tick % 15 === 0) pathTo(world, h, tileIndex(world.map, mate!.x, mate!.y));
@@ -368,7 +375,7 @@ function shoot(world: World, h: Human, z: Zombie) {
   h.shootCd = cls.cooldown;
   h.ammo -= cls.ammoPerShot;
   world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick });
-  if (rng.next() < cls.hit) {
+  if (rng.next() < cls.hit + (towerAt(world, h) ? 0.15 : 0)) {
     z.hp -= cls.damage;
     z.lastHitBy = h.id;
   }
@@ -399,6 +406,21 @@ export function actSoldier(world: World, h: Human) {
         for (const o of state.zombies) {
           if (o.hp > (target?.hp ?? 0) && Math.hypot(o.x - h.x, o.y - h.y) <= range) target = o;
         }
+      }
+      if (target) shoot(world, h, target);
+      break;
+    }
+
+    case 'man': {
+      if (!followPath(world, h, SPEED.soldier)) {
+        snapShot();
+        break;
+      }
+      // on the tower: shoot whatever is in (boosted) range; snipers pick the toughest
+      const range = classOf(h).range + towerBonus(world, h);
+      let target = z && d <= range ? z : null;
+      if (h.cls === 'sniper') {
+        for (const o of state.zombies) if (o.hp > (target?.hp ?? 0) && Math.hypot(o.x - h.x, o.y - h.y) <= range) target = o;
       }
       if (target) shoot(world, h, target);
       break;

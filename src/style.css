@@ -175,7 +175,25 @@ html, body {
 .loglist button .t { display: block; color: var(--muted); font-size: 12px; }
 .loglist .minor { color: var(--muted); }
 .loglist .debug { color: var(--muted); font-size: 12px; font-family: ui-monospace, monospace; }
-.stats { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 15px; margin-bottom: 6px; }
+.stats { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; font-size: 15px; margin-bottom: 6px; }
 .stats b { text-align: right; font-variant-numeric: tabular-nums; }
+.stats > * { min-width: 0; overflow-wrap: anywhere; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chips .btn { flex: 1; min-height: 36px; font-size: 13px; }
+
+/* base details */
+.bp { display: grid; gap: 14px; margin: 2px 0 6px; }
+.bp section { display: grid; gap: 6px; }
+.bp h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; }
+.bp .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.bp .tile { background: #1b2024; border: 1px solid var(--line); border-radius: 10px; padding: 8px; display: grid; gap: 4px; }
+.bp .tile .k { font-size: 12px; color: var(--muted); }
+.bp .tile .v { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bp .bar { height: 6px; border-radius: 3px; background: #2a3136; overflow: hidden; }
+.bp .bar > i { display: block; height: 100%; }
+.bp .line { font-size: 14px; }
+.bp .muted { color: var(--muted); font-size: 13px; }
+.bp .warn { color: var(--accent); font-size: 13px; }
+.chips2 { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 4px 9px; border-radius: 999px; background: #1b2024; border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.chip.on { color: var(--text); border-color: #3b4a40; }

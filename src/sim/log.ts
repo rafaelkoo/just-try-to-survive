@@ -31,6 +31,11 @@ export type LogType =
   | 'built' // base project finished
   | 'materials' // soldier brought materials home
   | 'job' // debug: civilian job change
+  | 'survivors' // a group of survivors turned up
+  | 'arrived' // a survivor found the base on their own
+  | 'scrap' // spare materials sold
+  | 'tower' // soldier sent up a tower
+  | 'auto' // auto commander ordered an airdrop
   | 'nosoldier' // last soldier died: airdrop one soon or lose
   | 'over';
 

@@ -30,7 +30,7 @@ import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, SoldierClass } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind } from './sim/map';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { PROJECTS, JOB_LABEL, WALL_HP, Job } from './sim/base';
+import { PROJECTS, JOB_LABEL, WALL_HP, Job, baseCapacity, projectCost, stockCap, maxTowers } from './sim/base';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta } from './save/save';
 
 const AUTOSAVE_MS = 30_000;
@@ -361,7 +361,21 @@ function updatePanel() {
       p.append(el('div', 'muted', '單獨行動（10 格內有其他兵就會組隊）'));
     }
   } else {
-    p.append(el('div', 'muted', h.job ? `喺據點做嘢：${JOB_LABEL[h.job]}` : h.recruited ? '已加入，跟住兵行' : '平民：等緊人救'));
+    p.append(
+      el(
+        'div',
+        'muted',
+        h.job
+          ? `喺據點做嘢：${JOB_LABEL[h.job]}`
+          : h.recruited
+            ? world.state.base
+              ? '喺據點等位做嘢（要擴建）'
+              : '已加入，跟住兵行'
+            : h.seekBase
+              ? '自己行緊去據點'
+              : '平民：等緊人救',
+      ),
+    );
   }
 
   const recent = world.state.log
@@ -536,22 +550,93 @@ function openBase(back: () => void) {
   if (!b) return back();
   const place = world.map.places[b.place];
   const stock = s.stock[b.place];
-  const box = el('div', 'stats');
-  const row = (k: string, v: string | number) => box.append(el('span', undefined, k), el('b', undefined, String(v)));
-  row('等級', '★'.repeat(b.level ?? 1));
-  row('路障', `${s.barricades.filter((w) => w.hp > 0).length}/${s.barricades.length}（每個最多 ${WALL_HP[b.level ?? 1]}）`);
-  row('存糧 / 彈藥 / 藥', `${stock.food} / ${stock.ammo} / ${stock.med}`);
-  row('建材', b.materials ?? 0);
-  const proj = b.project ? PROJECTS[b.project] : null;
-  row('下一個工程', proj ? `${proj.label}（${b.materials ?? 0}/${proj.cost}）` : '全部起好晒');
-  const built = (b.facilities ?? []).map((f) => PROJECTS[f].label).join('、');
-  row('已經起咗', built || '—');
+  const cap = stockCap(world);
+  const box = el('div', 'bp');
+
+  const section = (title: string) => {
+    const sec = el('section');
+    sec.append(el('h3', undefined, title));
+    box.append(sec);
+    return sec;
+  };
+  const meter = (v: number) => {
+    const m = el('div', 'bar');
+    const i = el('i');
+    i.style.width = `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%`;
+    i.style.background = v > 0.5 ? 'var(--safe)' : v > 0.25 ? 'var(--accent)' : 'var(--danger)';
+    m.append(i);
+    return m;
+  };
+  const tile = (label: string, value: string, frac: number) => {
+    const t = el('div', 'tile');
+    t.append(el('div', 'k', label), el('div', 'v', value), meter(frac));
+    return t;
+  };
+  const chip = (text: string, on = true) => el('span', on ? 'chip on' : 'chip', text);
+
+  // header chips
+  const head = el('div', 'chips2');
+  head.append(chip(`🏗 規模 ${b.size ?? 1}/3`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`));
+  box.append(head);
+
+  // stock
+  const st = section('存貨');
+  const tiles = el('div', 'tiles');
+  tiles.append(
+    tile('🥫 糧', `${stock.food}/${cap.food}`, stock.food / cap.food),
+    tile('🔫 彈藥', `${stock.ammo}/${cap.ammo}`, stock.ammo / cap.ammo),
+    tile('✚ 藥', `${stock.med}/${cap.med}`, stock.med / cap.med),
+  );
+  st.append(tiles);
+  if (b.fed === false) st.append(el('div', 'warn', '⚠️ 冇糧：平民做嘢慢一半'));
+
+  // walls
+  const wl = section('路障');
+  const max = WALL_HP[b.level ?? 1];
+  const standing = s.barricades.filter((w) => w.hp > 0).length;
+  const avg = s.barricades.reduce((a, w) => a + w.hp, 0) / Math.max(1, s.barricades.length) / max;
+  wl.append(el('div', 'line', `${standing}/${s.barricades.length} 個企得穩　·　每個最多 ${max} 血`), meter(avg));
+
+  // project
+  const pj = section('工程');
+  if (b.project) {
+    const cost = projectCost(world, b.project);
+    pj.append(el('div', 'line', `${PROJECTS[b.project].label}　${b.materials ?? 0}/${cost} 建材`), meter((b.materials ?? 0) / cost));
+    pj.append(el('div', 'muted', PROJECTS[b.project].desc));
+  } else {
+    pj.append(el('div', 'line', `全部起好晒　·　建材 ${b.materials ?? 0}（每 10 份賣 $40）`));
+  }
+  const fac = el('div', 'chips2');
+  for (const f of ['walls2', 'farm', 'workshop', 'clinic', 'walls3'] as const) fac.append(chip(`${(b.facilities ?? []).includes(f) ? '✅' : '⬜'} ${PROJECTS[f].label}`, (b.facilities ?? []).includes(f)));
+  pj.append(fac);
+
+  // towers
+  if (b.towers?.length) {
+    const tw = section('哨塔');
+    const names = b.towers.map((t) => {
+      const g = s.humans.find((h) => h.id === t.guard);
+      return g ? `${CLASSES[g.cls ?? 'rifle'].icon} ${g.name}` : '（冇人）';
+    });
+    tw.append(el('div', 'line', names.join('　')));
+  }
+
+  // people
   const workers = s.humans.filter((h) => h.job);
-  const count = (j: Job) => workers.filter((h) => h.job === j).length;
-  row('做嘢嘅平民', workers.length);
-  for (const j of ['farm', 'ammo', 'build', 'med'] as Job[]) if (count(j)) box.append(el('span', 'muted', `　${JOB_LABEL[j]}`), el('b', 'muted', String(count(j))));
-  if (b.fed === false) row('⚠️', '冇糧：平民做嘢慢一半');
-  hud.sheet(`🏠 ${place.name}`, '平民會按據點最缺嘅嘢自動分工；建材夠就自動起下一個工程。', [{ label: '返回', primary: true, onClick: back }], box, back);
+  const sheltering = s.humans.filter((h) => h.recruited).length;
+  const pp = section(`平民　${workers.length}/${baseCapacity(world)} 個位`);
+  const jobs = el('div', 'chips2');
+  for (const j of ['farm', 'ammo', 'build', 'med'] as Job[]) {
+    const n = workers.filter((h) => h.job === j).length;
+    if (n) jobs.append(chip(`${JOB_LABEL[j]} ×${n}`));
+  }
+  if (!workers.length) jobs.append(el('span', 'muted', '未有平民喺據點做嘢'));
+  pp.append(jobs);
+  if (sheltering > workers.length) {
+    const full = (b.size ?? 1) >= 3;
+    pp.append(el('div', 'warn', full ? `${sheltering - workers.length} 個平民冇位做嘢（據點已經最大）` : `${sheltering - workers.length} 個平民等緊位，要擴建`));
+  }
+
+  hud.sheet(`🏠 ${place.name}`, '', [{ label: '返回', primary: true, onClick: back }], box, back);
 }
 
 // ── layer 3: classes, highlights, unlock shop ──
@@ -634,6 +719,17 @@ function openMenu() {
           },
         },
         {
+          label: `🤖 自動指揮：${settings.auto ? '開' : '關'}`,
+          onClick: () => {
+            settings.auto = !settings.auto;
+            world.state.auto = settings.auto;
+            world.state.classes = availableClasses(meta);
+            void saveSettings(settings);
+            hud.toast(settings.auto ? 'AI 會自己用錢空投兵同物資' : '自動指揮已關，空投由你決定');
+            openMenuAfter(resume);
+          },
+        },
+        {
           label: `AI 分數（debug）：${settings.debug ? '開' : '關'}`,
           onClick: () => {
             settings.debug = !settings.debug;
@@ -674,9 +770,12 @@ function showHelp(after: () => void) {
       '🤝 兵行埋一齊會自動組成小隊：隊長睇共用黑板分工，派人搜物資、救人或者支援求救嘅隊友。',
       '⚖️ 底部嘅優先次序掣，可以叫佢哋偏重救人、搜物資或者防守。',
       '🚩 喺空投選單設集合點，兵會去嗰附近活動。',
-      '🏠 隊長會自己揀建築物起據點（你都可以用 $200 即刻空投一個）。路障擋喪屍唔擋人，夜晚兵會返據點。',
+      '🏠 隊長會自己揀建築物起據點（你都可以用 $200 即刻空投一個）。路障擋喪屍唔擋人，夜晚兵會返據點。撳地圖 →「🏠 據點詳情」睇據點。',
       '👥 救返嚟嘅平民會喺據點做嘢：種菜、整子彈、做建材、修路障、整藥。平民越多，生產越快；但佢哋都要食據點啲糧。',
-      '📋 據點會自己用建材升級：加固路障、菜園、工場、醫療站、瞭望塔。撳據點附近 →「🏠 據點詳情」睇進度。',
+      '📋 據點會自己用建材升級：加固路障、菜園、工場、醫療站、瞭望塔，仲會擴建（圍牆向外推，容納更多平民）。撳據點附近 →「🏠 據點詳情」睇進度。',
+      '📻 每日朝早會有一班倖存者出現，平時亦會陸續有人；有據點之後，部分人會自己行去據點加入。',
+      '🗼 據點會起哨塔，隊長會派兵上塔（狙擊手優先），夜晚或者有危險就全部上。',
+      '🤖 選單入面嘅「自動指揮」開咗（預設開）就由 AI 用錢空投兵同物資，你可以淨係睇；想自己控制就閂咗佢。',
       '🦍 第 3 日開始有大隻佬（好硬、打爛路障快），第 4 日開始有爆炸屍（近身會爆，連喪屍都炸埋）。',
       '🎖 每局完結攞勳章，用嚟解鎖狙擊手、醫護兵、工程兵同新地圖。',
       '💰 殺喪屍、救平民同每個鐘都有錢。',
@@ -701,7 +800,9 @@ function newRun() {
 
 async function startRun(mapKind: MapKind) {
   await clearRun();
-  startWorld(newWorld(randomSeed(), { mapKind, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0 }));
+  startWorld(
+    newWorld(randomSeed(), { mapKind, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta) }),
+  );
   menuOpen = false;
   speed = 0;
   hud.setSpeed(0);
@@ -777,7 +878,10 @@ registerSW({
   resize();
   const saved = await loadRun();
   if (saved) {
-    startWorld(loadWorld(saved.state));
+    const loaded = loadWorld(saved.state);
+    loaded.state.auto ??= settings.auto;
+    loaded.state.classes = availableClasses(meta);
+    startWorld(loaded);
     const c = gameClock(saved.state.tick);
     startScreen(true, saved.state.phase === 'deploy' ? '未落地' : `第 ${c.day} 日 ${c.hh}:${c.mm}`);
   } else {

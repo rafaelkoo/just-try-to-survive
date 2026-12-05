@@ -154,13 +154,24 @@ export class Renderer {
       ctx.font = '20px system-ui, sans-serif';
       ctx.fillText('🏠', (p.x + p.w - 1) * TILE, (p.y + 1) * TILE);
       // facilities along the top of the building, level stars at the bottom
-      const icons: Record<string, string> = { farm: '🌱', workshop: '🔧', clinic: '⛑', walls3: '🗼' };
+      const icons: Record<string, string> = { farm: '🌱', workshop: '🔧', clinic: '⛑', walls3: '🔩' };
       const fac = (state.base.facilities ?? []).filter((f) => icons[f]);
       ctx.font = '14px system-ui, sans-serif';
       fac.forEach((f, i) => ctx.fillText(icons[f], (p.x + 1 + i * 1.4) * TILE, (p.y + 1) * TILE));
       ctx.fillStyle = '#d9a441';
       ctx.font = '700 11px system-ui, sans-serif';
       ctx.fillText('★'.repeat(state.base.level ?? 1), (p.x + p.w / 2) * TILE, (p.y + p.h - 0.6) * TILE);
+    }
+    // towers: wooden platform just inside the walls
+    for (const t of state.base?.towers ?? []) {
+      const c = tileCenter(map, t.tile);
+      ctx.fillStyle = '#5a4423';
+      ctx.fillRect(c.x - 8, c.y - 8, 16, 16);
+      ctx.strokeStyle = t.guard >= 0 ? '#d9a441' : '#a0773f';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(c.x - 8, c.y - 8, 16, 16);
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.fillText('🗼', c.x, c.y - 13);
     }
     // a base being founded: dashed outline + progress
     if (state.founding && !state.base) {

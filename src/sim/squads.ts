@@ -5,9 +5,10 @@
 // a role only adds a bonus to that member's own Utility AI scores, so in an
 // emergency a soldier can still ignore it.
 import { TILE } from './map';
-import { World, Human, WorldState, log, soldiers } from './world';
+import { World, Human, WorldState, log, soldiers, isNight } from './world';
+import { tileCenter } from './nav';
 
-export type Role = 'lead' | 'guard' | 'scavenger' | 'rescuer' | 'cover';
+export type Role = 'lead' | 'guard' | 'scavenger' | 'rescuer' | 'cover' | 'tower';
 
 export interface BoardEntry {
   kind: 'civilian' | 'threat' | 'help';
@@ -37,6 +38,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   scavenger: '搜物資',
   rescuer: '救人',
   cover: '支援隊友',
+  tower: '守塔',
 };
 
 export function squadOf(s: WorldState, h: Human): Squad | undefined {
@@ -168,6 +170,12 @@ function cleanBoard(world: World, squad: Squad) {
 // ── leader hands out roles ───────────────────────────────────────────────
 export function assignRoles(world: World) {
   const { state } = world;
+  // towers: forget guards who died or were given another job
+  const towers = state.base?.towers ?? [];
+  for (const t of towers) {
+    const g = byId(state, t.guard);
+    if (!g || g.role !== 'tower') t.guard = -1;
+  }
   for (const squad of state.squads) {
     cleanBoard(world, squad);
     const members = squad.members.map((id) => byId(state, id)).filter((h): h is Human => !!h);
@@ -195,6 +203,10 @@ export function assignRoles(world: World) {
         }
       }
 
+      // 1b. towers at the base → snipers first, then riflemen, climb up
+      //     (half the squad by day, everyone who fits at night or when told to defend)
+      manTowers(world, squad, free(), prevRoles);
+
       // 2. squad short on supplies → the healthiest free member goes to fetch
       const low = members.some((m) => m.ammo < 0.4 || m.food < 0.35 || (m.meds === 0 && m.hp < 0.7));
       if (low) {
@@ -212,6 +224,7 @@ export function assignRoles(world: World) {
         }
       }
     }
+    if (members.length === 1) manTowers(world, squad, members, prevRoles);
     for (const m of members) {
       if (prevRoles.get(m.id) !== m.role) {
         log(world, { type: 'role', level: 'debug', who: m.name, x: m.x, y: m.y, data: { role: m.role ?? 'guard' } });
@@ -252,4 +265,46 @@ export function shareSupplies(world: World) {
 export function knownThreatNear(state: WorldState, h: Human, x: number, y: number, radius = 5 * TILE): boolean {
   const squad = squadOf(state, h);
   return !!squad && squad.board.some((b) => b.kind === 'threat' && Math.hypot(b.x - x, b.y - y) < radius);
+}
+
+const TOWER_PREF: Record<string, number> = { sniper: 0, rifle: 1, engineer: 2, medic: 3 };
+
+/** Leader puts soldiers on free towers. Lone soldiers only climb at night. */
+function manTowers(world: World, squad: Squad, free: Human[], prevRoles: Map<number, Role | undefined>) {
+  const { state } = world;
+  const base = state.base;
+  if (!base?.towers?.length) return;
+  const door = tileCenter(world.map, base.door);
+  const leader = byId(state, squad.leader);
+  if (!leader || Math.hypot(leader.x - door.x, leader.y - door.y) > 20 * TILE) return; // squad is away from home
+  const urgent = isNight(state.tick) || state.priority === 'defend' || squad.board.some((b) => b.kind === 'threat');
+  if (squad.members.length === 1 && !urgent) return;
+  const quota = urgent ? free.length : Math.ceil(squad.members.length / 2);
+  const pool = free
+    .filter((m) => m.hp > 0.35 && m.ammo > 0.15)
+    .sort((a, b) => TOWER_PREF[a.cls ?? 'rifle'] - TOWER_PREF[b.cls ?? 'rifle']);
+  let used = 0;
+  for (const m of pool) {
+    if (used >= quota) break;
+    // keep the tower they already hold, else the closest empty one
+    let t = base.towers.find((w) => w.guard === m.id);
+    if (!t) {
+      t = base.towers
+        .filter((w) => w.guard === -1)
+        .sort((a, b) => {
+          const ca = tileCenter(world.map, a.tile);
+          const cb = tileCenter(world.map, b.tile);
+          return Math.hypot(ca.x - m.x, ca.y - m.y) - Math.hypot(cb.x - m.x, cb.y - m.y);
+        })[0];
+    }
+    if (!t) break;
+    t.guard = m.id;
+    m.role = 'tower';
+    m.roleTarget = t.tile;
+    used++;
+    if (prevRoles.get(m.id) !== 'tower') {
+      const c = tileCenter(world.map, t.tile);
+      log(world, { type: 'tower', level: 'debug', who: m.name, x: c.x, y: c.y, data: { cls: m.cls ?? 'rifle' } });
+    }
+  }
 }

@@ -82,9 +82,10 @@ export const clearRun = () => del('run');
 export interface Settings {
   fps: 30 | 60;
   debug: boolean; // show AI scores + debug log lines
+  auto: boolean; // auto commander spends the money for you
 }
 
-export const DEFAULT_SETTINGS: Settings = { fps: 30, debug: false };
+export const DEFAULT_SETTINGS: Settings = { fps: 30, debug: false, auto: true };
 export const saveSettings = (s: Settings) => put('settings', s);
 export const loadSettings = async (): Promise<Settings> => ({ ...DEFAULT_SETTINGS, ...(await get<Settings>('settings')) });
 

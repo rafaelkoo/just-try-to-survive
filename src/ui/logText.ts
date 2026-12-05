@@ -19,6 +19,7 @@ const ACTION_LABEL: Record<string, string> = {
   treat: '醫治隊友',
   repair: '修路障',
   found: '起據點',
+  man: '守哨塔',
 };
 
 export function logTime(e: LogEvent) {
@@ -72,9 +73,23 @@ export function logText(e: LogEvent): string {
     case 'plan':
       return `📋 據點下一個工程：${PROJECTS[d.project as Project].label}（要 ${d.cost} 建材）`;
     case 'built':
+      if (d.project === 'expand') return `🏗 據點擴建到 ${d.size} 級，而家可以容納 ${d.cap} 個平民做嘢`;
+      if (d.project === 'tower') return `🗼 起好第 ${d.n} 座哨塔，隊長會派人上去`;
       return `✅ 據點完成：${PROJECTS[d.project as Project].label}——${PROJECTS[d.project as Project].desc}`;
     case 'materials':
       return `🪵 ${e.who} 喺${d.place}執到建材帶返據點`;
+    case 'survivors':
+      return `📻 收到求救訊號：${d.n} 個倖存者${e.where ? `喺${e.where}附近` : ''}出現`;
+    case 'arrived':
+      return `🚶 ${e.who} 自己搵到據點，加入咗`;
+    case 'scrap':
+      return `💰 據點起晒所有工程，賣咗 10 份多餘建材，賺 $${d.money}`;
+    case 'auto': {
+      const what = d.what === 'soldier' ? CLASSES[d.cls as SoldierClass].label : d.what === 'base' ? '據點' : `${NEED_LABEL[d.what as keyof typeof NEED_LABEL]}箱`;
+      return `🤖 自動指揮：空投${what}（${d.why}）`;
+    }
+    case 'tower':
+      return `🗼 ${e.who} 上咗哨塔`;
     case 'job':
       return `· ${e.who} 轉做 ${JOB_LABEL[d.job as Job]}`;
     case 'breach':

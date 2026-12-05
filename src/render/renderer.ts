@@ -184,6 +184,29 @@ export class Renderer {
       ctx.fill();
     }
 
+    // squads: faint line from each member to the leader, star over the leader
+    const byId = new Map(state.humans.map((h) => [h.id, h]));
+    for (const q of state.squads) {
+      if (q.members.length < 2) continue;
+      const leader = byId.get(q.leader);
+      if (!leader) continue;
+      const lx = lerp(leader.px, leader.x);
+      const ly = lerp(leader.py, leader.y);
+      ctx.strokeStyle = 'rgba(217, 164, 65, 0.28)';
+      ctx.lineWidth = 1;
+      for (const id of q.members) {
+        const m = byId.get(id);
+        if (!m || m === leader) continue;
+        ctx.beginPath();
+        ctx.moveTo(lerp(m.px, m.x), lerp(m.py, m.y));
+        ctx.lineTo(lx, ly);
+        ctx.stroke();
+      }
+      ctx.fillStyle = COLORS.soldier;
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.fillText('★', lx, ly - 16);
+    }
+
     // people
     let selected: Human | null = null;
     for (const h of state.humans) {
@@ -232,7 +255,19 @@ export class Renderer {
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      if (opt.debug && selected.kind === 'soldier') this.drawScores(selected, x, y, cam.zoom);
+      if (opt.debug && selected.kind === 'soldier') {
+        // what's on this soldier's squad blackboard
+        const q = state.squads.find((sq) => sq.id === selected!.squadId);
+        for (const b of q?.board ?? []) {
+          ctx.strokeStyle = b.kind === 'threat' ? '#ff6a4d' : b.kind === 'help' ? '#ffffff' : COLORS.follower;
+          ctx.setLineDash([2, 3]);
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.kind === 'threat' ? 4 * TILE : 10, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        this.drawScores(selected, x, y, cam.zoom);
+      }
     }
   }
 

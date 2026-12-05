@@ -24,6 +24,7 @@ import { Renderer } from './render/renderer';
 import { CameraController } from './ui/camera';
 import { Hud, Speed, el } from './ui/hud';
 import { logText, logTime, ACTION_LABEL } from './ui/logText';
+import { squadOf, ROLE_LABEL } from './sim/squads';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings } from './save/save';
 
 const AUTOSAVE_MS = 30_000;
@@ -309,6 +310,18 @@ function updatePanel() {
       ...bar('食物', h.food, `${Math.round(h.food * 100)}%`),
     );
     p.append(bars, el('div', 'muted', `醫療包 ${h.meds}　殺敵 ${h.kills}`));
+    const squad = squadOf(world.state, h);
+    if (squad && squad.members.length > 1) {
+      const leader = world.state.humans.find((o) => o.id === squad.leader);
+      const role = ROLE_LABEL[h.role ?? 'guard'];
+      p.append(el('div', 'muted', `🤝 小隊 ${squad.members.length} 人　隊長：${leader?.name ?? '—'}　角色：${role}`));
+      if (settings.debug) {
+        const n = (k: string) => squad.board.filter((b) => b.kind === k).length;
+        p.append(el('div', 'muted', `黑板：平民 ${n('civilian')}　危險 ${n('threat')}　求救 ${n('help')}`));
+      }
+    } else {
+      p.append(el('div', 'muted', '單獨行動（10 格內有其他兵就會組隊）'));
+    }
   } else {
     p.append(el('div', 'muted', h.recruited ? '已加入，跟住兵行' : '平民：等緊人救'));
   }
@@ -383,7 +396,7 @@ function openLog(after?: () => void) {
       close();
       const levels = new Set(['major']);
       if (showMinor) levels.add('minor');
-      if (settings.debug) levels.add('debug');
+      if (showMinor && settings.debug) levels.add('debug'); // debug lines only under 全部
       const chips = el('div', 'chips');
       const majorBtn = el('button', showMinor ? 'btn' : 'btn on', '重要');
       const allBtn = el('button', showMinor ? 'btn on' : 'btn', '全部');
@@ -514,6 +527,7 @@ function showHelp(after: () => void) {
     [
       '🪖 你嘅兵會自己決定做咩：打喪屍、走佬、搜物資、救平民。',
       '📦 你負責支援：撳地圖空地，用錢空投新兵或者物資箱。',
+      '🤝 兵行埋一齊會自動組成小隊：隊長睇共用黑板分工，派人搜物資、救人或者支援求救嘅隊友。',
       '⚖️ 底部嘅優先次序掣，可以叫佢哋偏重救人、搜物資或者防守。',
       '🚩 喺空投選單設集合點，兵會去嗰附近活動。',
       '💰 殺喪屍、救平民同每個鐘都有錢。',

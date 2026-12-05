@@ -21,6 +21,7 @@ import {
   pathTo,
   recruit,
 } from './world';
+import { writeBoard, squadOf, knownThreatNear } from './squads';
 
 type Weights = Record<'fight' | 'flee' | 'scavenge' | 'rescue' | 'order', number>;
 
@@ -91,7 +92,9 @@ export function decideSoldier(world: World, h: Human) {
   const t = threat(world, h);
   const w = PRIORITY_WEIGHTS[state.priority];
   const canShoot = h.ammo >= AMMO_PER_SHOT;
-  const s: Record<Action, number> = { fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, idle: 0.08 };
+  const s: Record<Action, number> = { fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, support: 0, idle: 0.08 };
+  writeBoard(world, h, t.near);
+  const squad = squadOf(state, h);
 
   // fight: a zombie in range and bullets left
   if (t.nearest && t.nd <= GUN_RANGE && canShoot) s.fight = (0.45 + 0.5 * h.hp) * (t.near > 8 ? 0.6 : 1) * w.fight;
@@ -114,6 +117,8 @@ export function decideSoldier(world: World, h: Human) {
     if (!src) continue;
     let score = v * v * (1 / (1 + src.d / 25)) * (0.4 + 0.6 * t.safety) * 1.6 * w.scavenge;
     if (src.crate >= 0) score *= 1.2;
+    const sc = tileCenter(world.map, src.tile);
+    if (knownThreatNear(state, h, sc.x, sc.y)) score *= 0.5; // a squad-mate saw a horde there
     if (score > s.scavenge) {
       s.scavenge = score;
       scav = { need, src };
@@ -121,19 +126,36 @@ export function decideSoldier(world: World, h: Human) {
   }
   if (h.busy > 0 && h.action === 'scavenge') s.scavenge += 0.4; // finish searching
 
-  // rescue: closest civilian nobody has picked up yet
+  // rescue: closest civilian nobody has picked up yet — seen myself (15 tiles)
+  // or written on the squad board by a squad-mate (30 tiles)
+  const onBoard = new Set(squad?.board.filter((b) => b.kind === 'civilian').map((b) => b.id) ?? []);
   let civ: Human | null = null;
-  let cd = 15 * TILE;
+  let cd = Infinity;
   for (const o of state.humans) {
     if (o.kind !== 'civilian' || o.recruited) continue;
     if (o.id === h.skipId && state.tick < (h.skipUntil ?? 0)) continue;
     const d = Math.hypot(o.x - h.x, o.y - h.y);
-    if (d < cd) {
-      cd = d;
+    const limit = onBoard.has(o.id) ? 30 * TILE : 15 * TILE;
+    if (d > limit) continue;
+    const pref = h.role === 'rescuer' && h.roleTarget === o.id ? 0 : d; // assigned target first
+    if (pref < cd) {
+      cd = pref;
       civ = o;
     }
   }
-  if (civ) s.rescue = (0.35 + 0.35 * (1 - cd / (15 * TILE))) * (0.4 + 0.6 * t.safety) * w.rescue;
+  if (civ) {
+    const d = Math.hypot(civ.x - h.x, civ.y - h.y);
+    s.rescue = (0.35 + 0.35 * Math.max(0, 1 - d / (30 * TILE))) * (0.4 + 0.6 * t.safety) * w.rescue;
+  }
+
+  // support: the leader told me to cover a squad-mate in trouble
+  const mate = h.role === 'cover' ? state.humans.find((o) => o.id === h.roleTarget) : undefined;
+  if (mate && Math.hypot(mate.x - h.x, mate.y - h.y) > 2 * TILE) s.support = 0.6 * w.fight;
+
+  // role bonus: the leader's plan nudges scores, it doesn't override them
+  if (h.role === 'scavenger' && s.scavenge > 0) s.scavenge += 0.25;
+  if (h.role === 'rescuer' && s.rescue > 0) s.rescue += 0.3;
+  if (h.role === 'guard' && s.fight > 0) s.fight += 0.1;
 
   if (state.marker && Math.hypot(state.marker.x - h.x, state.marker.y - h.y) > 1.5 * TILE) s.order = 0.5 * w.order;
 
@@ -199,8 +221,12 @@ export function decideSoldier(world: World, h: Human) {
       h.reason = '去集合點';
       if (prev !== 'order' || h.path.length === 0) pathTo(world, h, tileIndex(world.map, state.marker!.x, state.marker!.y));
       break;
+    case 'support':
+      h.reason = `隊長叫我去支援${mate!.name}`;
+      if (prev !== 'support' || h.path.length === 0 || state.tick % 15 === 0) pathTo(world, h, tileIndex(world.map, mate!.x, mate!.y));
+      break;
     case 'idle':
-      h.reason = '冇急事，四圍巡邏';
+      h.reason = squad && squad.members.length > 1 && squad.leader !== h.id ? '跟住隊長巡邏' : '冇急事，四圍巡邏';
       break;
   }
   if (best !== 'scavenge') h.busy = 0;
@@ -347,6 +373,7 @@ export function actSoldier(world: World, h: Human) {
       break;
 
     case 'order':
+    case 'support':
       followPath(world, h, SPEED.soldier);
       snapShot();
       break;
@@ -357,8 +384,13 @@ export function actSoldier(world: World, h: Human) {
         break;
       }
       snapShot();
-      if (world.rng.next() < 0.03) {
-        const centre = state.marker ?? { x: h.x, y: h.y };
+      {
+        // squad members patrol around their leader; leaders around the rally marker
+        const squad = squadOf(state, h);
+        const leader = squad && squad.leader !== h.id ? state.humans.find((o) => o.id === squad.leader) : undefined;
+        const strayed = !!leader && Math.hypot(leader.x - h.x, leader.y - h.y) > 5 * TILE;
+        if (!strayed && world.rng.next() >= 0.03) break;
+        const centre = leader ?? state.marker ?? { x: h.x, y: h.y };
         const t = nearestWalkable(map, centre.x + (world.rng.next() - 0.5) * 8 * TILE, centre.y + (world.rng.next() - 0.5) * 8 * TILE);
         pathTo(world, h, t);
       }

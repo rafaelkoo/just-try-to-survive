@@ -4,6 +4,7 @@ import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableAt
 import { LogEvent, pushLog } from './log';
 import { NAMES } from './names';
 import { decideSoldier, actSoldier } from './ai';
+import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads';
 
 // ── tuning ──────────────────────────────────────────────────────────────
 export const TICKS_PER_SECOND = 10; // sim ticks per real second at 1x
@@ -11,7 +12,7 @@ export const GAME_MINUTES_PER_TICK = 1; // 1x → a game day every 144 s
 export const TICKS_PER_DAY = 1440;
 export const SAVE_VERSION = 2;
 
-export const SPEED = { soldier: 2.0, civilian: 1.4, civilianFlee: 1.9, walker: 1.1, runner: 2.0 };
+export const SPEED = { soldier: 2.0, civilian: 1.4, civilianFlee: 1.9, walker: 1.0, runner: 1.9 };
 export const GUN_RANGE = 5 * TILE;
 export const AMMO_PER_SHOT = 0.02; // 50 shots from full
 export const SHOT_COOLDOWN = 5;
@@ -36,7 +37,7 @@ export const NO_SOLDIER_GRACE = 180; // ticks (3 game hours) to airdrop a new so
 
 // ── state (everything here is saved) ────────────────────────────────────
 export type Need = 'food' | 'ammo' | 'med';
-export type Action = 'idle' | 'fight' | 'flee' | 'scavenge' | 'rescue' | 'heal' | 'rest' | 'order';
+export type Action = 'idle' | 'fight' | 'flee' | 'scavenge' | 'rescue' | 'heal' | 'rest' | 'order' | 'support';
 export type Priority = 'balanced' | 'rescue' | 'scavenge' | 'defend';
 export type Phase = 'deploy' | 'play' | 'over';
 
@@ -65,6 +66,10 @@ export interface Human {
   rescueSince?: number; // tick the current rescue started
   skipId?: number; // civilian given up on (unreachable), ignored until skipUntil
   skipUntil?: number;
+  // layer 2: squad
+  squadId?: number;
+  role?: Role;
+  roleTarget?: number; // civilian to rescue / soldier to cover
   busy: number; // ticks left searching a building
   shootCd: number;
   // civilian
@@ -136,6 +141,7 @@ export interface WorldState {
   nextSpawn: number;
   soldiersBought: number;
   noSoldierSince: number; // tick the last soldier died, or -1
+  squads: Squad[];
   stats: Stats;
   log: LogEvent[];
 }
@@ -175,6 +181,7 @@ export function newWorld(seed: number): World {
     nextSpawn: 0,
     soldiersBought: 0,
     noSoldierSince: -1,
+    squads: [],
     stats: { kills: 0, rescued: 0, soldiersLost: 0, civiliansLost: 0, peakZombies: 0, spent: 0 },
     log: [],
   };
@@ -189,6 +196,7 @@ export function newWorld(seed: number): World {
 
 export function loadWorld(state: WorldState): World {
   const map = generateMap(state.seed);
+  state.squads ??= []; // saves from before layer 2
   // older saves could have people / zombies that walked off the map edge: put them back
   for (const e of [...state.humans, ...state.zombies]) {
     if (walkableAt(map, e.x, e.y)) continue;
@@ -382,13 +390,13 @@ function spawning(world: World) {
   const day = gameClock(state.tick).day;
   if (state.tick >= state.nextSpawn) {
     spawnZombie(world, rng.next() < runnerChance(day) ? 'runner' : 'walker', 14);
-    // spawn interval shrinks over time: 40 ticks at start → 6 ticks by ~day 3
-    state.nextSpawn = state.tick + Math.max(6, 40 - Math.floor(state.tick / 120));
+    // spawn interval shrinks over time: 45 ticks at start → 9 ticks by ~day 4
+    state.nextSpawn = state.tick + Math.max(9, 45 - Math.floor(state.tick / 150));
   }
   // nightly horde at 20:00 game time
   const minuteOfDay = (state.tick + 8 * 60) % TICKS_PER_DAY;
   if (minuteOfDay === 20 * 60) {
-    const n = 10 + day * 6;
+    const n = 8 + day * 5;
     for (let i = 0; i < n; i++) spawnZombie(world, rng.next() < runnerChance(day) + 0.1 ? 'runner' : 'walker', 16);
     alertZombies(world, 0, 0, 1e9, state.tick + 200);
     log(world, { type: 'wave', level: 'major', data: { n, day } });
@@ -410,6 +418,11 @@ export function step(world: World): void {
   if (state.tick % 5 === 0) {
     world.flow.build(state.humans.map((h) => tileIndex(map, h.x, h.y)));
   }
+
+  // layer 2: squads re-form every 30 ticks, leaders hand out roles every 10
+  if (state.tick % 30 === 1) updateSquads(world);
+  if (state.tick % 10 === 0) assignRoles(world);
+  if (state.tick % 20 === 0) shareSupplies(world);
 
   for (const h of state.humans) {
     h.px = h.x;

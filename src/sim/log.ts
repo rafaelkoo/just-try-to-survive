@@ -15,6 +15,12 @@ export type LogType =
   | 'flee'
   | 'heal'
   | 'action' // debug: action change with scores
+  | 'squad' // squad formed / members joined
+  | 'leader' // new squad leader
+  | 'help' // soldier calls for help
+  | 'cover' // leader sends someone to help
+  | 'share' // supplies handed over
+  | 'role' // debug: role change
   | 'nosoldier' // last soldier died: airdrop one soon or lose
   | 'over';
 

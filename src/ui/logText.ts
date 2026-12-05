@@ -2,6 +2,7 @@
 import { LogEvent } from '../sim/log';
 import { gameClock } from '../sim/world';
 import { NEED_LABEL } from '../sim/ai';
+import { ROLE_LABEL, Role } from '../sim/squads';
 
 const ACTION_LABEL: Record<string, string> = {
   idle: '巡邏',
@@ -12,6 +13,7 @@ const ACTION_LABEL: Record<string, string> = {
   heal: '醫療',
   rest: '休息',
   order: '去集合點',
+  support: '支援隊友',
 };
 
 export function logTime(e: LogEvent) {
@@ -46,6 +48,18 @@ export function logText(e: LogEvent): string {
       return `✚ ${e.who} 用咗醫療包`;
     case 'action':
       return `· ${e.who}：${ACTION_LABEL[d.from as string] ?? d.from} → ${ACTION_LABEL[d.to as string] ?? d.to}（${d.reason}）`;
+    case 'squad':
+      return d.isNew ? `🤝 ${d.names} 組成小隊，隊長：${e.who}` : `🤝 ${d.joined} 加入 ${e.who} 嘅小隊`;
+    case 'leader':
+      return `⭐ ${e.who} 做咗新隊長`;
+    case 'help':
+      return `📢 ${e.who} 求救`;
+    case 'cover':
+      return `🛡 隊長派 ${e.who} 去支援 ${d.target}`;
+    case 'share':
+      return `🤲 ${e.who} 分咗${NEED_LABEL[d.need as keyof typeof NEED_LABEL]}畀 ${d.to}`;
+    case 'role':
+      return `· ${e.who} 角色：${ROLE_LABEL[d.role as Role] ?? d.role}`;
     case 'nosoldier':
       return `⚠️ 冇兵喇！${d.hours} 個鐘內空降新兵，否則全軍覆沒`;
     case 'over':

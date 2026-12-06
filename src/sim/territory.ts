@@ -8,6 +8,7 @@ import { TILE, GameMap, placeRooms } from './map';
 import { tileCenter, tileIndex, walkableTile } from './nav';
 import type { World, Barricade } from './world';
 import { roomOpen } from './clearing';
+import { perk } from './perks';
 import { TURRET_REPAIR, turretStats, tentStats } from './turrets';
 
 export type SiteKind = 'farm' | 'workshop' | 'clinic' | 'yard';
@@ -352,7 +353,7 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
       base.materials! -= BUILD_COST[bp.kind];
       bp.paid = true;
     }
-    bp.work += rate;
+    bp.work += bp.kind === 'wall' ? rate * (1 + 0.3 * perk(state.perks, 'expand')) : rate; // expansion planning: new wall lines go up faster
     if (bp.work < BUILD_WORK[bp.kind]) return 'working';
     base.blueprints = base.blueprints!.filter((b) => b !== bp);
     if (bp.kind === 'wall') state.barricades.push({ tile, hp: maxHp });

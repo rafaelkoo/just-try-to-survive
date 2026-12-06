@@ -61,7 +61,7 @@ export const crowdFactor = (world: World, civs: number) => {
 };
 /** Each extra block costs more: 15, 25, 35… materials (walls on the new line cost extra). */
 export const projectCost = (world: World, p: Project) =>
-  p === 'annex' ? 15 + 10 * (owned(world) - 1) : RESEARCH.includes(p) ? Math.round(PROJECTS[p].cost * (1 - 0.2 * perk(world.state.perks, 'armory'))) : PROJECTS[p].cost;
+  p === 'annex' ? Math.round((15 + 10 * (owned(world) - 1)) * (1 - 0.2 * perk(world.state.perks, 'expand'))) : RESEARCH.includes(p) ? Math.round(PROJECTS[p].cost * (1 - 0.2 * perk(world.state.perks, 'armory'))) : PROJECTS[p].cost;
 const RESEARCH: Project[] = ['armor', 'mags', 'ap'];
 /** What a block adds when it has one of these buildings. */
 export const ANNEX_BONUS: Record<string, string> = {
@@ -431,8 +431,9 @@ export function baseTick(world: World) {
     work.build -= MATERIAL_TICKS;
     base.materials!++;
   }
-  while (work.mats >= MATS_TICKS) {
-    work.mats -= MATS_TICKS;
+  const matsTicks = MATS_TICKS / (1 + 0.2 * perk(state.perks, 'expand'));
+  while (work.mats >= matsTicks) {
+    work.mats -= matsTicks;
     base.materials!++;
   }
 

@@ -2,7 +2,7 @@
 // Each is small and has 3 levels, so a long string of runs slowly makes the next one
 // easier (Rafael's call: more to unlock = plays longer). Fixed for the run at its start.
 
-export type PerkId = 'materials' | 'walls' | 'produce' | 'civilians' | 'recruit' | 'lookout' | 'airdrop' | 'defence' | 'autofeed' | 'turret' | 'tent' | 'nest' | 'armory';
+export type PerkId = 'materials' | 'walls' | 'produce' | 'civilians' | 'recruit' | 'lookout' | 'airdrop' | 'defence' | 'autofeed' | 'turret' | 'tent' | 'nest' | 'armory' | 'expand';
 export type Perks = Partial<Record<PerkId, number>>;
 
 export const MAX_PERK = 3;
@@ -26,6 +26,7 @@ export const PERKS: { id: PerkId; label: string; desc: string }[] = [
   { id: 'nest', label: '🎯 狙擊點改良', desc: '天台狙擊點每級：射程 +1 格、命中 +5%' },
   { id: 'armory', label: '🛡 軍械訓練', desc: '軍械庫研究每級平 20%；步兵每級命中 +3%' },
   { id: 'autofeed', label: '🔗 炮台自動供彈', desc: '炮台冇彈就自己由據點存貨上彈（唔使等平民送）。1 級上一次彈要 90 tick、2 級 45、3 級 10' },
+  { id: 'expand', label: '🏘 擴張規劃', desc: '每級：擴建平 20%、起路障快 30%、平民做建材快 20%' },
   { id: 'airdrop', label: '✈️ 平啲空投', desc: '每級：空投兵平 $40、物資箱平 $15' },
 ];
 

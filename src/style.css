@@ -1,13 +1,16 @@
 :root {
-  --bg: #0e1113;
-  --panel: rgba(20, 24, 27, 0.92);
-  --line: #2a3136;
-  --text: #e6e2d8;
-  --muted: #8b928f;
-  --accent: #d9a441;
-  --danger: #c4553f;
-  --safe: #6fa37a;
-  --font: system-ui, -apple-system, "Segoe UI", "PingFang HK", "Noto Sans HK", sans-serif;
+  --bg: #101318;
+  --panel: rgba(18, 22, 29, 0.88);
+  --line: rgba(148, 163, 184, 0.16);
+  --line-hi: rgba(148, 163, 184, 0.34);
+  --text: #e6edf5;
+  --muted: #8b97a8;
+  --accent: #f0b443;
+  --cyan: #38d6f5;
+  --green: #4cff50;
+  --danger: #ff4f6d;
+  --safe: #6fe38a;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang HK", "Microsoft JhengHei", "Noto Sans HK", sans-serif;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -197,3 +200,45 @@ html, body {
 .chips2 { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { padding: 4px 9px; border-radius: 999px; background: #1b2024; border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .chip.on { color: var(--text); border-color: #3b4a40; }
+
+/* ── neon tactical skin (from the Gemini demo) ── */
+.topbar { background: linear-gradient(to bottom, rgba(10, 12, 16, 0.9), rgba(10, 12, 16, 0)); }
+.topbar .clock, .topbar .money, .topbar .counts {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 11px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--line);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
+}
+.topbar .clock::before {
+  content: ''; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--green); box-shadow: 0 0 8px var(--green);
+}
+.topbar .counts { color: var(--text); }
+.bottombar {
+  background: linear-gradient(to top, rgba(10, 12, 16, 0.94), rgba(10, 12, 16, 0.72));
+  border-top: 1px solid var(--line);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.btn {
+  background: rgba(30, 36, 46, 0.82);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.btn:active { border-color: var(--line-hi); }
+.btn.on { background: var(--accent); color: #1a1406; border-color: var(--accent); box-shadow: 0 0 12px rgba(240, 180, 67, 0.35); }
+.ticker, .panel { background: var(--panel); border-color: var(--line); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.ticker { border-left: 3px solid var(--cyan); }
+.panel .doing { color: var(--cyan); }
+.panel .bar { background: rgba(148, 163, 184, 0.16); }
+.sheet .card { background: #151921; border-color: var(--line-hi); }
+
+.cambar {
+  position: absolute;
+  right: 10px;
+  top: calc(env(safe-area-inset-top) + 96px);
+  display: flex; flex-direction: column; gap: 6px; align-items: flex-end;
+}
+.cambar .btn { flex: none; min-height: 38px; font-size: 13px; }
+.cambar .btn.view { padding: 0 12px; color: var(--cyan); border-color: rgba(56, 214, 245, 0.35); }
+.cambar .btn.icon { width: 44px; font-size: 18px; }

@@ -24,6 +24,7 @@ import {
 import { LogEvent } from './sim/log';
 import { Renderer } from './render/renderer';
 import { CameraController } from './ui/camera';
+import { VIEW_PRESETS, ViewMode } from './render/projection';
 import { Hud, Speed, el } from './ui/hud';
 import { logText, logTime, ACTION_LABEL } from './ui/logText';
 import { squadOf, ROLE_LABEL } from './sim/squads';
@@ -51,6 +52,7 @@ let lastRender = 0;
 let lastSave = performance.now();
 let lastPanel = 0;
 let dirty = true;
+let selfAnimating = false;
 let menuOpen = false;
 let selectedId = -1;
 let follow = false;
@@ -63,7 +65,19 @@ const hud = new Hud(hudRoot, {
   onMenu: () => openMenu(),
   onLog: () => openLog(),
   onPriority: () => cyclePriority(),
+  onView: () => cycleView(),
+  onRotate: (dir) => camera.rotate(dir * (Math.PI / 4)),
 });
+
+const VIEW_ORDER: ViewMode[] = ['drone3d', 'iso25d', 'top2d'];
+function cycleView() {
+  const next = VIEW_ORDER[(VIEW_ORDER.indexOf(settings.view) + 1) % VIEW_ORDER.length];
+  settings.view = next;
+  camera.setMode(next);
+  hud.setView(VIEW_PRESETS[next].label);
+  hud.toast(VIEW_PRESETS[next].label);
+  void saveSettings(settings);
+}
 const camera = new CameraController(canvas, { w: 1, h: 1 });
 camera.onChange = () => {
   dirty = true;
@@ -168,6 +182,8 @@ function frame(now: number) {
     updatePanel();
   }
 
+  if (camera.animate(dt)) dirty = true;
+
   if (follow && selectedId >= 0) {
     const h = world.state.humans.find((o) => o.id === selectedId);
     if (h) {
@@ -177,14 +193,16 @@ function frame(now: number) {
   }
 
   const frameMs = 1000 / settings.fps;
-  const animating = world.state.marker !== null || world.state.drops.length > 0;
+  const animating = selfAnimating || world.state.marker !== null || world.state.drops.length > 0;
   if (!(dirty || animating) || now - lastRender < frameMs - 2) return;
   lastRender = now;
   dirty = speed > 0 && !menuOpen && world.state.phase === 'play';
-  renderer.draw(world, camera.cam, speed > 0 ? Math.min(acc / TICK_MS, 1) : 1, {
+  selfAnimating = renderer.draw(world, camera.cam, speed > 0 ? Math.min(acc / TICK_MS, 1) : 1, {
     selected: selectedId,
     debug: settings.debug,
     now,
+    dark: settings.dark,
+    weather: settings.weather,
   });
 }
 
@@ -749,6 +767,26 @@ function openMenu() {
           },
         },
         {
+          label: `夜色：${settings.dark >= 0.85 ? '深' : settings.dark >= 0.65 ? '中' : '淺'}`,
+          onClick: () => {
+            settings.dark = settings.dark >= 0.85 ? 0.7 : settings.dark >= 0.65 ? 0.5 : 0.88;
+            void saveSettings(settings);
+            dirty = true;
+            hud.toast(settings.dark >= 0.85 ? '夜晚好黑，只有燈光照到嘅地方睇得清' : settings.dark >= 0.65 ? '夜晚中度黑' : '夜晚淺色，易睇啲');
+            openMenuAfter(resume);
+          },
+        },
+        {
+          label: `天氣效果：${settings.weather ? '開' : '關'}`,
+          onClick: () => {
+            settings.weather = !settings.weather;
+            void saveSettings(settings);
+            dirty = true;
+            hud.toast(settings.weather ? '會落雨同行雷' : '天氣效果已關（慳電）');
+            openMenuAfter(resume);
+          },
+        },
+        {
           label: `🤖 自動指揮：${settings.auto ? '開' : '關'}`,
           onClick: () => {
             settings.auto = !settings.auto;
@@ -903,6 +941,8 @@ registerSW({
 // ── boot ──
 (async () => {
   settings = await loadSettings();
+  camera.setMode(settings.view, true);
+  hud.setView(VIEW_PRESETS[settings.view].label);
   meta = await loadMeta();
   void requestPersistence();
   resize();

@@ -16,6 +16,8 @@ export interface HudHandlers {
   onMenu: () => void;
   onLog: () => void;
   onPriority: () => void;
+  onView: () => void;
+  onRotate: (dir: 1 | -1) => void;
 }
 
 export interface SheetButton {
@@ -39,6 +41,7 @@ export class Hud {
   private ticker = el('div', 'ticker');
   private toastEl = el('div', 'toast');
   private priorityBtn = el('button', 'btn wide', PRIORITY_LABEL.balanced);
+  private viewBtn = el('button', 'btn view', '3D 航拍');
   private speedBtns = new Map<Speed, HTMLButtonElement>();
   private toastTimer = 0;
   private tickerTimer = 0;
@@ -60,6 +63,17 @@ export class Hud {
     this.priorityBtn.onclick = h.onPriority;
     row1.append(menu, logBtn, this.priorityBtn);
 
+    // camera: view preset + rotate, floating at the right edge
+    const camBar = el('div', 'cambar');
+    const rotL = el('button', 'btn icon', '⟲');
+    rotL.setAttribute('aria-label', '向左轉');
+    rotL.onclick = () => h.onRotate(-1);
+    const rotR = el('button', 'btn icon', '⟳');
+    rotR.setAttribute('aria-label', '向右轉');
+    rotR.onclick = () => h.onRotate(1);
+    this.viewBtn.onclick = h.onView;
+    camBar.append(this.viewBtn, rotL, rotR);
+
     const row2 = el('div', 'row');
     const labels: [Speed, string][] = [
       [0, '❚❚'],
@@ -76,8 +90,12 @@ export class Hud {
     }
     bottom.append(row1, row2);
 
-    root.append(top, this.ticker, this.panel, bottom, this.toastEl);
+    root.append(top, camBar, this.ticker, this.panel, bottom, this.toastEl);
   }
+  setView(label: string) {
+    this.viewBtn.textContent = label;
+  }
+
 
   setClock(text: string) {
     if (this.clock.textContent !== text) this.clock.textContent = text;

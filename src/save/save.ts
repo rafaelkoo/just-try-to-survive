@@ -83,9 +83,12 @@ export interface Settings {
   fps: 30 | 60;
   debug: boolean; // show AI scores + debug log lines
   auto: boolean; // auto commander spends the money for you
+  view: 'top2d' | 'iso25d' | 'drone3d'; // camera tilt preset
+  dark: number; // night darkness 0–1
+  weather: boolean; // rain, storms and lightning
 }
 
-export const DEFAULT_SETTINGS: Settings = { fps: 30, debug: false, auto: true };
+export const DEFAULT_SETTINGS: Settings = { fps: 30, debug: false, auto: true, view: 'drone3d', dark: 0.88, weather: true };
 export const saveSettings = (s: Settings) => put('settings', s);
 export const loadSettings = async (): Promise<Settings> => ({ ...DEFAULT_SETTINGS, ...(await get<Settings>('settings')) });
 

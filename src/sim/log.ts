@@ -36,6 +36,8 @@ export type LogType =
   | 'scrap' // spare materials sold
   | 'tower' // soldier sent up a tower
   | 'auto' // auto commander ordered an airdrop
+  | 'wallbuilt' // debug: one wall piece finished
+  | 'closed' // the whole wall line is up
   | 'nosoldier' // last soldier died: airdrop one soon or lose
   | 'over';
 

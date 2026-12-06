@@ -7,7 +7,8 @@ import { decideSoldier, actSoldier } from './ai';
 import { autoCommand } from './commander';
 import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads';
 import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedStats } from './classes';
-import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, spotInBase, towerAt, replaceTowers } from './base';
+import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, towerAt } from './base';
+import { Blueprint, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage } from './territory';
 
 // ── tuning ──────────────────────────────────────────────────────────────
 export const TICKS_PER_SECOND = 10; // sim ticks per real second at 1x
@@ -37,10 +38,8 @@ export const ARRIVAL_REWARD = 20; // a survivor who finds the base on their own
 export const ZOMBIES_AT_START = 20;
 export const NO_SOLDIER_GRACE = 180; // ticks (3 game hours) to airdrop a new soldier
 export const BARRICADE_HP = 30; // level 1; see WALL_HP in base.ts
-export const BASE_RING = 3; // barricades sit this many tiles from each owned building's door
-export const MAX_BASE_SIZE = 4; // buildings a base can own
-/** Wall ring radius (same for every yard). */
-export const baseRing = (_world: World) => BASE_RING;
+export const MAX_BASE_SIZE = 6; // city blocks a base can own
+export const START_MATERIALS = 12; // a new base starts with this much to build its first walls
 export const BASE_PICK_RANGE = 2 * TILE; // how close to a building you must tap to fortify it
 
 // ── state (everything here is saved) ────────────────────────────────────
@@ -163,7 +162,11 @@ export interface Base {
   work?: Record<Job, number>; // work done towards the next unit of each product
   places?: number[]; // every building the base owns (first = the main one, holds the store)
   size?: number; // = places.length: worker places, storage and towers grow with it
-  annexTarget?: number; // building the base is saving up to buy
+  annexTarget?: number; // block the base is saving up to buy
+  blueprints?: Blueprint[]; // walls / towers waiting for builders
+  orders?: Project[]; // player's build orders, done before the AI's own plan
+  fromPlayer?: boolean; // current project came from the player
+  repairDebt?: number; // fraction of a material owed for repairs
   towers?: { tile: number; guard: number }[]; // guard = soldier id or -1
   hunger?: number; // meals owed by the civilians
   fed?: boolean; // false when the last meal found an empty larder
@@ -220,7 +223,7 @@ export interface WorldState {
 
 /** Things that only exist for drawing (not saved). */
 export interface Fx {
-  shots: { x1: number; y1: number; x2: number; y2: number; t: number }[];
+  shots: { x1: number; y1: number; x2: number; y2: number; t: number; sniper?: boolean }[];
   blasts: { x: number; y: number; t: number }[];
 }
 
@@ -232,6 +235,8 @@ export interface World {
   fx: Fx;
   /** barricade lookup by tile, rebuilt every tick (not saved) */
   walls: Map<number, Barricade>;
+  /** base land mask (1 = inside), rebuilt when the land changes (not saved) */
+  territory: Uint8Array;
 }
 
 export interface NewRunOptions {
@@ -280,7 +285,7 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     stats: { kills: 0, rescued: 0, soldiersLost: 0, civiliansLost: 0, peakZombies: 0, spent: 0, brutes: 0 },
     log: [],
   };
-  const world: World = { state, map, rng, flow: new FlowField(map), fx: emptyFx(), walls: new Map() };
+  const world: World = { state, map, rng, flow: new FlowField(map), fx: emptyFx(), walls: new Map(), territory: new Uint8Array(map.w * map.h) };
   const civilians = CIVILIANS_AT_START + (mapKind === 'suburb' ? 6 : 0);
   for (let i = 0; i < civilians; i++) {
     const p = randomWalkablePoint(world);
@@ -296,7 +301,8 @@ export function loadWorld(state: WorldState): World {
   state.squads ??= [];
   state.base ??= null;
   if (state.base) normaliseBase(state.base);
-  const needsWalls = !!state.base && state.base.size !== state.base.places!.length; // saves from the ring-expansion version
+  const needsBlueprints = !!state.base && state.base.blueprints === undefined; // saves from before territories
+  if (state.base) state.base.blueprints ??= [];
   state.founding ??= null;
   state.barricades ??= [];
   state.roster ??= state.humans
@@ -310,14 +316,21 @@ export function loadWorld(state: WorldState): World {
     e.y = e.py = c.y;
     if ('path' in e) e.path = [];
   }
-  const world: World = { state, map, rng: new Rng(state.rng), flow: new FlowField(map), fx: emptyFx(), walls: new Map() };
-  rebuildWalls(world);
-  if (needsWalls) {
-    state.base!.size = state.base!.places!.length;
-    state.barricades = [];
-    placeWalls(world);
-    replaceTowers(world);
+  const world: World = {
+    state,
+    map,
+    rng: new Rng(state.rng),
+    flow: new FlowField(map),
+    fx: emptyFx(),
+    walls: new Map(),
+    territory: new Uint8Array(map.w * map.h),
+  };
+  if (state.base) {
+    state.base.size = state.base.places!.length;
+    if (needsBlueprints) replanWalls(world, true); // saves from before territories: walls go up on the new line
+    else rebuildTerritory(world);
   }
+  rebuildWalls(world);
   return world;
 }
 
@@ -495,22 +508,8 @@ export function baseDoors(world: World): number[] {
   return (b.places ?? [b.place]).map((i) => world.map.places[i].door);
 }
 
-function tileDistanceToDoors(world: World, tile: number, doors: number[]): number {
-  const { map } = world;
-  const x = tile % map.w;
-  const y = Math.floor(tile / map.w);
-  let best = Infinity;
-  for (const d of doors) best = Math.min(best, Math.max(Math.abs(x - (d % map.w)), Math.abs(y - Math.floor(d / map.w))));
-  return best;
-}
-
-/** Tiles to the nearest owned door (Chebyshev). Infinity when there's no base. */
-export function baseDistance(world: World, x: number, y: number): number {
-  if (!world.state.base) return Infinity;
-  return tileDistanceToDoors(world, tileIndex(world.map, x, y), baseDoors(world));
-}
-
-export const insideBase = (world: World, x: number, y: number) => baseDistance(world, x, y) < baseRing(world);
+/** Inside the base's land (owned blocks + their streets). */
+export const insideBase = (world: World, x: number, y: number) => insideTerritory(world, x, y);
 
 /** The building under (or closest to) a tap, if near enough to fortify. */
 export function baseCandidate(world: World, x: number, y: number): number {
@@ -529,43 +528,42 @@ export function baseCandidate(world: World, x: number, y: number): number {
   return best;
 }
 
-/**
- * (Re)build the walls around every owned building's yard: a wall on each walkable tile
- * exactly BASE_RING from the nearest owned door. Walls that already stood keep their damage.
- */
-export function placeWalls(world: World) {
-  const { state, map } = world;
-  const doors = baseDoors(world);
-  const r = BASE_RING;
-  const old = new Map(state.barricades.map((b) => [b.tile, b.hp]));
-  const seen = new Set<number>();
-  state.barricades = [];
-  for (const door of doors) {
-    const dx = door % map.w;
-    const dy = Math.floor(door / map.w);
-    for (let y = dy - r; y <= dy + r; y++) {
-      for (let x = dx - r; x <= dx + r; x++) {
-        if (x < 0 || y < 0 || x >= map.w || y >= map.h) continue;
-        const tile = y * map.w + x;
-        if (seen.has(tile)) continue;
-        seen.add(tile);
-        if (!walkableTile(map, tile) || tileDistanceToDoors(world, tile, doors) !== r) continue;
-        state.barricades.push({ tile, hp: old.get(tile) ?? wallMax(world) });
-      }
-    }
-  }
+/** Re-plan the wall line after the land changed (new base, bought a block). */
+export function replanWalls(world: World, prebuilt = false) {
+  rebuildTerritory(world);
+  const r = planWalls(world, wallMax(world), prebuilt);
   rebuildWalls(world);
+  // towers that ended up off the land (old saves) are dropped
+  const base = world.state.base!;
+  base.towers = (base.towers ?? []).filter((t) => world.territory[t.tile] === 1);
+  return r;
 }
 
-export function buildBase(world: World, placeIdx: number, by?: string) {
+/** Log a finished piece; announce when the whole wall line is closed. */
+export function builtLog(world: World, kind: 'wall' | 'tower', tile: number, by: string) {
+  const c = tileCenter(world.map, tile);
+  if (kind === 'tower') {
+    log(world, { type: 'built', level: 'major', who: by, x: c.x, y: c.y, data: { project: 'tower', n: world.state.base?.towers?.length ?? 0 } });
+    return;
+  }
+  log(world, { type: 'wallbuilt', level: 'debug', who: by, x: c.x, y: c.y });
+  const left = (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'wall').length;
+  if (left === 0) log(world, { type: 'closed', level: 'major', x: c.x, y: c.y, data: { walls: world.state.barricades.length } });
+}
+
+/** Start a base at a building. Soldiers found it with bare hands: the walls are blueprints
+ *  for the builders. An airdropped base (`prebuilt`) arrives with its walls up. */
+export function buildBase(world: World, placeIdx: number, by?: string, prebuilt = false) {
   const { state, map } = world;
   const place = map.places[placeIdx];
   state.base = { place: placeIdx, door: place.door, built: state.tick, places: [placeIdx] };
   normaliseBase(state.base);
+  state.base.materials = START_MATERIALS; // furniture and planks from the building itself
   state.founding = null;
-  placeWalls(world);
+  state.barricades = [];
+  const { added } = replanWalls(world, prebuilt);
   const c = tileCenter(map, place.door);
-  log(world, { type: 'base', level: 'major', who: by, x: c.x, y: c.y, data: { place: place.name, walls: state.barricades.length } });
+  log(world, { type: 'base', level: 'major', who: by, x: c.x, y: c.y, data: { place: place.name, walls: added, prebuilt: prebuilt ? 1 : 0 } });
 }
 
 // ── player commands ─────────────────────────────────────────────────────
@@ -791,7 +789,7 @@ function landDrops(world: World) {
   state.drops = state.drops.filter((d) => d.at > state.tick);
   for (const d of landing) {
     if (d.what === 'soldier') addSoldier(world, d.x, d.y, d.cls ?? 'rifle');
-    else if (d.what === 'base') buildBase(world, d.place!);
+    else if (d.what === 'base') buildBase(world, d.place!, undefined, true);
     else {
       state.crates.push({ id: state.nextId++, x: d.x, y: d.y, need: d.what, units: CRATE_UNITS });
       log(world, { type: 'airdrop', level: 'minor', x: d.x, y: d.y, data: { need: d.what } });
@@ -828,7 +826,12 @@ export function recruit(world: World, civ: Human, by: Human) {
 
 function actCivilian(world: World, h: Human) {
   const { state, rng, map } = world;
-  const { z, d } = nearestZombie(world, h.x, h.y);
+  let { z, d } = nearestZombie(world, h.x, h.y);
+  // behind standing walls, zombies outside them aren't scary unless they're right there
+  if (z && h.recruited && insideBase(world, h.x, h.y) && !insideBase(world, z.x, z.y) && wallCoverage(world) >= 0.6 && d > 1.5 * TILE) {
+    z = null;
+    d = Infinity;
+  }
   const sols = soldiers(state);
 
   if (!h.recruited) {
@@ -868,11 +871,36 @@ function actCivilian(world: World, h: Human) {
   }
 
   if (h.recruited) {
+    // builders: walk to the next blueprint or damaged wall and work on it (AoE villagers)
+    if (state.base && h.job === 'build') {
+      if (h.targetId < 0 || (state.tick + h.id) % 20 === 0) {
+        const job = nextJobFor(world, h.x, h.y, wallMax(world));
+        if (job && job.tile !== h.targetId) {
+          h.targetId = job.tile;
+          pathTo(world, h, job.tile);
+        } else if (!job) h.targetId = -1;
+      }
+      if (h.targetId >= 0) {
+        const c = tileCenter(map, h.targetId);
+        if (Math.hypot(c.x - h.x, c.y - h.y) > 1.3 * TILE) {
+          if (h.path.length === 0) pathTo(world, h, h.targetId);
+          followPath(world, h, SPEED.civilian * 1.2);
+          return;
+        }
+        const r = workOn(world, h.targetId, state.base.fed === false ? 0.5 : 1, wallMax(world));
+        if (r !== 'working') {
+          if (r === 'wall' || r === 'tower') builtLog(world, r, h.targetId, h.name);
+          h.targetId = -1;
+        }
+        return;
+      }
+    } else if (h.targetId >= 0 && h.kind === 'civilian') h.targetId = -1;
+
     // with a stronghold, followers shelter inside it and work
     if (state.base) {
       if (h.path.length) followPath(world, h, SPEED.civilian * (insideBase(world, h.x, h.y) ? 0.6 : 1.3));
       else if (!insideBase(world, h.x, h.y)) pathTo(world, h, nearestDoor(world, h));
-      else if (rng.next() < 0.01) pathTo(world, h, spotInBase(world)); // move between work spots
+      else if (rng.next() < 0.01) pathTo(world, h, spotInTerritory(world)); // move between work spots
       return;
     }
     let leader = sols.find((s) => s.id === h.leader);

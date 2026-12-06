@@ -10,13 +10,12 @@ import {
   Action,
   Priority,
   SEARCH_TICKS,
-  baseRing,
   statsOf,
   insideBase,
   isNight,
   nearestDoor,
   buildBase,
-  baseDistance,
+  builtLog,
   SPEED,
   alertZombies,
   followPath,
@@ -26,6 +25,7 @@ import {
 } from './world';
 import { writeBoard, squadOf, knownThreatNear } from './squads';
 import { pickBaseSite, wallMax, towerBonus, towerAt, FOUND_WORK } from './base';
+import { nextJobFor, workOn, wallCoverage } from './territory';
 
 type Weights = Record<'fight' | 'flee' | 'scavenge' | 'rescue' | 'order', number>;
 
@@ -43,10 +43,7 @@ const RESCUE_GIVE_UP = 200; // ticks chasing one civilian before giving up for a
 const pct = (v: number) => `${Math.round(Math.max(0, v) * 100)}%`;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 /** Is most of the base's wall still standing? */
-const wallsUp = (world: World) => {
-  const b = world.state.barricades;
-  return b.length > 0 && b.filter((w) => w.hp > 0).length >= b.length * 0.6;
-};
+const wallsUp = (world: World) => wallCoverage(world) >= 0.6;
 
 function threat(world: World, h: Human) {
   let near = 0;
@@ -56,7 +53,7 @@ function threat(world: World, h: Human) {
   for (const z of world.state.zombies) {
     const d = Math.hypot(z.x - h.x, z.y - h.y);
     // behind standing walls a zombie outside only counts for a third
-    if (d < 6 * TILE) near += sheltered && baseDistance(world, z.x, z.y) > baseRing(world) && wallsUp(world) ? 0.34 : 1;
+    if (d < 6 * TILE) near += sheltered && !insideBase(world, z.x, z.y) && wallsUp(world) ? 0.34 : 1;
     if (d < nd) {
       nd = d;
       nearest = z;
@@ -140,14 +137,18 @@ export function decideSoldier(world: World, h: Human) {
     if (patient) s.treat = 0.4 + 0.6 * (1 - patient.hp);
   }
 
-  // repair: a damaged barricade at the base
-  let wall: { tile: number; hp: number } | undefined;
-  if (state.base && baseDistance(world, h.x, h.y) < 15) {
-    const max = wallMax(world);
-    for (const b of state.barricades) if (b.hp < max * 0.7 && (!wall || b.hp < wall.hp)) wall = b;
-    if (wall) {
+  // build / repair: lend a hand with the base's blueprints and damaged walls
+  // (civilians do most of it; engineers love it)
+  let job: { tile: number; kind: 'build' | 'repair' } | null = null;
+  if (state.base) {
+    job = nextJobFor(world, h.x, h.y, wallMax(world));
+    if (job) {
+      const c = tileCenter(world.map, job.tile);
+      const far = Math.hypot(c.x - h.x, c.y - h.y) > 20 * TILE ? 0.3 : 1;
+      const wall = job.kind === 'repair' ? state.barricades.find((b) => b.tile === job!.tile) : undefined;
+      const urgency = job.kind === 'build' ? 0.55 : 1 - (wall?.hp ?? 0) / wallMax(world);
       s.repair =
-        (1 - wall.hp / max) * (h.cls === 'engineer' ? 0.9 : 0.45) * (0.5 + 0.5 * t.safety) * (state.priority === 'defend' ? 1.3 : 1);
+        urgency * (h.cls === 'engineer' ? 0.9 : 0.4) * (0.5 + 0.5 * t.safety) * (state.priority === 'defend' ? 1.3 : 1) * far;
     }
   }
 
@@ -309,10 +310,10 @@ export function decideSoldier(world: World, h: Human) {
       break;
     }
     case 'repair':
-      h.reason = `路障穿咗（${pct(wall!.hp / wallMax(world))}）`;
-      if (prev !== 'repair' || h.targetId !== wall!.tile) {
-        h.targetId = wall!.tile;
-        pathTo(world, h, wall!.tile);
+      h.reason = job!.kind === 'build' ? '幫手起路障 / 哨塔' : '修路障';
+      if (prev !== 'repair' || h.targetId !== job!.tile) {
+        h.targetId = job!.tile;
+        pathTo(world, h, job!.tile);
       }
       break;
     case 'man':
@@ -375,7 +376,7 @@ function shoot(world: World, h: Human, z: Zombie) {
   const { state, rng } = world;
   h.shootCd = cls.cooldown;
   h.ammo -= cls.ammoPerShot;
-  world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick });
+  world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, sniper: h.cls === 'sniper' });
   if (rng.next() < cls.hit + (towerAt(world, h) ? 0.15 : 0)) {
     z.hp -= cls.damage;
     z.lastHitBy = h.id;
@@ -445,17 +446,16 @@ export function actSoldier(world: World, h: Human) {
     }
 
     case 'repair': {
-      const done = followPath(world, h, SPEED.soldier);
+      followPath(world, h, SPEED.soldier);
       snapShot();
-      const wall = state.barricades.find((b) => b.tile === h.targetId);
-      if (!wall) {
+      const c = tileCenter(map, h.targetId);
+      if (h.targetId < 0 || Math.hypot(c.x - h.x, c.y - h.y) > 1.3 * TILE) break;
+      // rifle 0.65 · engineer ~2 (a civilian is 1)
+      const r = workOn(world, h.targetId, statsOf(world, h).repair * 2.6, wallMax(world));
+      if (r !== 'working') {
+        if (r === 'wall' || r === 'tower') builtLog(world, r, h.targetId, h.name);
         h.action = 'idle';
-        break;
-      }
-      if (done) {
-        const max = wallMax(world);
-        wall.hp = Math.min(max, wall.hp + statsOf(world, h).repair);
-        if (wall.hp >= max) h.action = 'idle';
+        h.targetId = -1;
       }
       break;
     }

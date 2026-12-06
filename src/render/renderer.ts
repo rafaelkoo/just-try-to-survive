@@ -1,57 +1,113 @@
-import { GameMap, PlaceKind, TILE, T } from '../sim/map';
+// Neon 3D tactical renderer, ported from Rafael's Gemini demo (demo.js, render3DNeonWorld):
+//   a tilted, rotatable camera (Projector), extruded buildings with lit windows and roof
+//   stencils, a sunken river with cyan shoreline, painter-sorted units, additive neon glow,
+//   a night darkness mask that only base lamps, flashlights, searchlights, muzzle flashes,
+//   fires and lightning cut through, plus rain and storms. No emoji on the map.
+import { GameMap, TILE, T } from '../sim/map';
 import { tileCenter } from '../sim/nav';
-import { World, Human } from '../sim/world';
-import { wallMax, FOUND_WORK } from '../sim/base';
-import { ZOMBIES } from '../sim/classes';
+import { Rng } from '../sim/rng';
+import { World, Human, TICKS_PER_DAY } from '../sim/world';
+import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
+import { BUILD_WORK } from '../sim/territory';
 import { Camera } from '../ui/camera';
-
-const COLORS = {
-  road: '#23282b',
-  building: '#3a3f3c',
-  buildingEdge: '#4a504c',
-  park: '#2c3a2e',
-  soldier: '#d9a441',
-  civilian: '#cfd3cf',
-  follower: '#8fd19e',
-  walker: '#b8483a',
-  runner: '#ff6a4d',
-  brute: '#7a1f1f',
-  bomber: '#c9d43a',
-  water: '#1b3442',
-  wall: '#a0773f',
-  crate: '#e8c25a',
-  marker: '#5b9bd5',
-  shot: 'rgba(255, 230, 150, 0.85)',
-};
-
-const PLACE_COLOR: Record<PlaceKind, string> = {
-  supermarket: '#6fa37a',
-  police: '#5b84b1',
-  hospital: '#c4553f',
-  house: '#4a504c',
-};
-
-const PLACE_ICON: Record<PlaceKind, string> = {
-  supermarket: '🥫',
-  police: '🔫',
-  hospital: '✚',
-  house: '',
-};
-
-const CLASS_COLOR = { rifle: '#d9a441', sniper: '#b58ce0', medic: '#f2f2f2', engineer: '#5fc9b8' } as const;
-const JOB_COLOR = { farm: '#6fa37a', ammo: '#b0b6bb', build: '#a0773f', med: '#ff8080' } as const;
-const CLASS_LETTER = { rifle: '', sniper: '狙', medic: '醫', engineer: '工' } as const;
+import { Projector, Pt } from './projection';
 
 export interface DrawOptions {
   selected: number; // human id or -1
   debug: boolean;
-  now: number; // ms, for pulsing effects
+  now: number; // ms
+  /** night darkness 0–1 (demo default 0.93) */
+  dark?: number;
+  /** rain / storms on or off */
+  weather?: boolean;
+}
+
+type Phase = 'day' | 'dusk' | 'night';
+type Weather = 'clear' | 'rain' | 'storm';
+
+const BLOCK = 9;
+const ROAD = 2;
+const TOWER_Z = 30;
+const BRIDGE_Z = 5;
+const WATER_Z = -11;
+
+const CLASS_CORE: Record<string, string> = { rifle: '#ffffff', sniper: '#7ceeff', medic: '#ff9eb8', engineer: '#ffd27a' };
+const JOB_COLOR: Record<string, string> = { farm: '#6fe38a', ammo: '#cfd6dd', build: '#f5b841', med: '#ff8fae' };
+const WALL_TOP = ['#b47a44', '#b47a44', '#d99a3a', '#65b7d9'];
+const WALL_SIDE = ['#6e4926', '#6e4926', '#805a21', '#2a4559'];
+const WALL_H = [8, 8, 12, 16];
+const KIND_TAG: Record<string, string> = { police: '#cfefff', hospital: '#ffd4e3', supermarket: '#ffe4a8' };
+
+// ── glow sprites ──
+function glow(size: number, stops: [number, string][]) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  const r = size / 2;
+  const grad = g.createRadialGradient(r, r, 0, r, r, r);
+  for (const [o, col] of stops) grad.addColorStop(o, col);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  return c;
+}
+const SPR = {
+  green: glow(96, [[0, 'rgba(175,255,135,0.92)'], [0.2, 'rgba(76,255,80,0.56)'], [0.52, 'rgba(42,210,62,0.16)'], [1, 'rgba(20,140,40,0)']]),
+  purple: glow(128, [[0, 'rgba(235,175,255,0.96)'], [0.24, 'rgba(176,38,255,0.68)'], [0.56, 'rgba(128,20,220,0.22)'], [1, 'rgba(80,0,160,0)']]),
+  crimson: glow(112, [[0, 'rgba(255,210,195,0.96)'], [0.25, 'rgba(255,62,92,0.66)'], [0.58, 'rgba(220,35,60,0.2)'], [1, 'rgba(160,10,30,0)']]),
+  white: glow(80, [[0, 'rgba(255,255,255,0.92)'], [0.3, 'rgba(215,240,255,0.36)'], [1, 'rgba(180,220,255,0)']]),
+  cyan: glow(96, [[0, 'rgba(180,248,255,0.88)'], [0.3, 'rgba(56,214,245,0.4)'], [1, 'rgba(56,214,245,0)']]),
+  amber: glow(96, [[0, 'rgba(255,238,175,0.96)'], [0.3, 'rgba(245,184,65,0.46)'], [1, 'rgba(245,160,30,0)']]),
+  fire: glow(128, [[0, 'rgba(255,245,190,0.98)'], [0.2, 'rgba(255,138,36,0.68)'], [0.52, 'rgba(225,58,14,0.24)'], [1, 'rgba(150,20,0,0)']]),
+};
+
+interface Bld { i: number; x: number; y: number; w: number; h: number; height: number; seed: number; kind: string }
+interface Rect { x: number; y: number; w: number; h: number }
+interface Park extends Rect { trees: [number, number, number][] }
+interface Fire { x: number; y: number; r: number; born: number; life: number; seed: number }
+interface Ripple { x: number; y: number; born: number; life: number; maxR: number; color: string }
+interface Light { x: number; y: number; z: number; r: number }
+
+/** Day 06–17, dusk 17–20 and 05–06, night 20–05 (game clock starts 08:00). */
+export function phaseAt(tick: number): Phase {
+  const h = ((tick + 8 * 60) % TICKS_PER_DAY) / 60;
+  if (h >= 6 && h < 17) return 'day';
+  if ((h >= 17 && h < 20) || (h >= 5 && h < 6)) return 'dusk';
+  return 'night';
+}
+
+export function weatherAt(seed: number, tick: number): Weather {
+  const day = Math.floor((tick + 8 * 60) / TICKS_PER_DAY);
+  const r = new Rng((seed ^ (day * 2654435761)) >>> 0).next();
+  return r < 0.55 ? 'clear' : r < 0.85 ? 'rain' : 'storm';
 }
 
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
-  private mapLayer: HTMLCanvasElement | null = null;
   private dpr = 1;
+  private W = 1;
+  private H = 1;
+  private P = new Projector();
+  private light = document.createElement('canvas');
+  private lctx = this.light.getContext('2d')!;
+
+  private map: GameMap | null = null;
+  private blds: Bld[] = [];
+  private parks: Park[] = [];
+  private water: Rect[] = [];
+  private bridges: Rect[] = [];
+  private bridgeTile = new Uint8Array(0);
+  private lanes: { v: number[]; h: number[] } = { v: [], h: [] };
+
+  // renderer-side effects
+  private angles = new Map<number, number>();
+  private fires: Fire[] = [];
+  private ripples: Ripple[] = [];
+  private seenBlasts = new Set<number>();
+  private rain: { x: number; y: number; len: number; spd: number; a: number }[] = [];
+  private bolt: { segs: { x: number; y: number; z: number }[]; fork: { x: number; y: number; z: number }[]; x: number; y: number } | null = null;
+  private lightning = 0;
+  private nextBolt = 4000;
+  private lastNow = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d', { alpha: false });
@@ -60,351 +116,1265 @@ export class Renderer {
   }
 
   resize(): { w: number; h: number } {
-    // cap DPR at 2: sharper than 1, much cheaper than 3 on phones
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    this.canvas.width = Math.round(w * this.dpr);
-    this.canvas.height = Math.round(h * this.dpr);
-    return { w, h };
+    this.W = window.innerWidth;
+    this.H = window.innerHeight;
+    this.canvas.width = Math.round(this.W * this.dpr);
+    this.canvas.height = Math.round(this.H * this.dpr);
+    return { w: this.W, h: this.H };
   }
 
-  /** The map never changes shape, so draw it once into an offscreen canvas. */
+  /** Pre-compute the city geometry once per map. */
   buildMapLayer(map: GameMap) {
-    const c = document.createElement('canvas');
-    c.width = map.w * TILE;
-    c.height = map.h * TILE;
-    const g = c.getContext('2d')!;
-    g.fillStyle = COLORS.road;
-    g.fillRect(0, 0, c.width, c.height);
+    this.map = map;
+    const rng = new Rng(map.w * 7919 + map.h * 31 + map.places.length);
+    const KEY_H: Record<string, number> = { police: 52, hospital: 74, supermarket: 34 };
+    this.blds = map.places.map((p, i) => ({
+      i,
+      x: p.x * TILE + 4,
+      y: p.y * TILE + 4,
+      w: p.w * TILE - 8,
+      h: p.h * TILE - 8,
+      height: KEY_H[p.kind] ?? Math.round(28 + rng.next() * 54),
+      seed: i * 13 + 7,
+      kind: p.kind,
+    }));
+    // parks: whole blocks of park tiles
+    this.parks = [];
+    for (let y0 = ROAD; y0 < map.h; y0 += BLOCK) {
+      for (let x0 = ROAD; x0 < map.w; x0 += BLOCK) {
+        if (map.tiles[y0 * map.w + x0] !== T.Park) continue;
+        const s = BLOCK - ROAD;
+        const r: Park = { x: x0 * TILE, y: y0 * TILE, w: s * TILE, h: s * TILE, trees: [] };
+        const n = 5 + Math.floor(rng.next() * 5);
+        for (let k = 0; k < n; k++) r.trees.push([r.x + 10 + rng.next() * (r.w - 20), r.y + 10 + rng.next() * (r.h - 20), 6 + rng.next() * 6]);
+        this.parks.push(r);
+      }
+    }
+    // water and bridges, as merged rectangles
+    const rowsWithWater = new Set<number>();
+    for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) if (map.tiles[y * map.w + x] === T.Water) rowsWithWater.add(y);
+    this.bridgeTile = new Uint8Array(map.w * map.h);
+    const runs = (want: (x: number, y: number) => boolean) => {
+      const out: Rect[] = [];
+      const open = new Map<string, Rect>();
+      for (let y = 0; y < map.h; y++) {
+        const seen = new Set<string>();
+        let x = 0;
+        while (x < map.w) {
+          if (!want(x, y)) {
+            x++;
+            continue;
+          }
+          let e = x;
+          while (e < map.w && want(e, y)) e++;
+          const key = `${x}:${e}`;
+          const r = open.get(key);
+          if (r && r.y + r.h === y * TILE) r.h += TILE;
+          else {
+            const nr = { x: x * TILE, y: y * TILE, w: (e - x) * TILE, h: TILE };
+            out.push(nr);
+            open.set(key, nr);
+          }
+          seen.add(key);
+          x = e;
+        }
+        for (const k of [...open.keys()]) if (!seen.has(k)) open.delete(k);
+      }
+      return out;
+    };
+    this.water = runs((x, y) => map.tiles[y * map.w + x] === T.Water);
+    this.bridges = runs((x, y) => rowsWithWater.has(y) && map.tiles[y * map.w + x] === T.Road);
+    for (const y of rowsWithWater) for (let x = 0; x < map.w; x++) if (map.tiles[y * map.w + x] === T.Road) this.bridgeTile[y * map.w + x] = 1;
+    // dashed centre line down every street
+    this.lanes = { v: [], h: [] };
+    for (let k = 0; k * BLOCK < map.w; k++) this.lanes.v.push((k * BLOCK + 1) * TILE);
+    for (let k = 0; k * BLOCK < map.h; k++) this.lanes.h.push((k * BLOCK + 1) * TILE);
+    this.fires = [];
+    this.ripples = [];
+    this.seenBlasts.clear();
+    this.angles.clear();
+  }
 
-    for (let y = 0; y < map.h; y++) {
-      for (let x = 0; x < map.w; x++) {
-        const t = map.tiles[y * map.w + x];
-        if (t === T.Park || t === T.Water) {
-          g.fillStyle = t === T.Park ? COLORS.park : COLORS.water;
-          g.fillRect(x * TILE, y * TILE, TILE, TILE);
+  private gz(x: number, y: number) {
+    const m = this.map!;
+    const tx = Math.floor(x / TILE);
+    const ty = Math.floor(y / TILE);
+    if (tx < 0 || ty < 0 || tx >= m.w || ty >= m.h) return 0;
+    return this.bridgeTile[ty * m.w + tx] ? BRIDGE_Z : 0;
+  }
+
+  // ── polygon helpers ──
+  private poly(pts: Pt[] | { x: number; y: number }[], fill?: string | CanvasGradient, stroke?: string, lw = 1) {
+    const { ctx } = this;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw;
+      ctx.stroke();
+    }
+  }
+  private rect(x: number, y: number, w: number, h: number, z: number, fill?: string, stroke?: string, lw = 1) {
+    const p = this.P;
+    const q = [p.project(x, y, z), p.project(x + w, y, z), p.project(x + w, y + h, z), p.project(x, y + h, z)];
+    this.poly(q, fill, stroke, lw);
+    return q;
+  }
+  private box(x: number, y: number, w: number, h: number, z0: number, z1: number, top: string, side: string, rim = 'rgba(220,235,255,0.16)') {
+    const p = this.P;
+    const g0 = p.project(x, y, z0), g1 = p.project(x + w, y, z0), g2 = p.project(x + w, y + h, z0), g3 = p.project(x, y + h, z0);
+    const r0 = p.project(x, y, z1), r1 = p.project(x + w, y, z1), r2 = p.project(x + w, y + h, z1), r3 = p.project(x, y + h, z1);
+    if (p.cosY < 0) this.poly([r0, r1, g1, g0], side);
+    if (p.cosY > 0) this.poly([r3, r2, g2, g3], side);
+    if (p.sinY < 0) this.poly([r0, r3, g3, g0], side);
+    if (p.sinY > 0) this.poly([r1, r2, g2, g1], side);
+    this.poly([r0, r1, r2, r3], top, rim, 0.8);
+  }
+  private ellipse(pt: Pt, r: number) {
+    const { ctx } = this;
+    ctx.beginPath();
+    ctx.ellipse(pt.x, pt.y, r * pt.s, r * pt.s * Math.max(0.36, this.P.cosP), 0, 0, Math.PI * 2);
+  }
+  private onScreen(pt: Pt, pad = 60) {
+    return pt.x > -pad && pt.y > -pad && pt.x < this.W + pad && pt.y < this.H + pad;
+  }
+
+  // ── per frame ──
+  /** Draws a frame. Returns true when something is animating on its own (rain, fire, lightning). */
+  draw(world: World, cam: Camera, alpha: number, opt: DrawOptions): boolean {
+    if (!this.map || this.map !== world.map) this.buildMapLayer(world.map);
+    const { ctx, P, W, H } = this;
+    const { state, map } = world;
+    const now = opt.now;
+    const dt = Math.min(100, Math.max(0, now - (this.lastNow || now)));
+    this.lastNow = now;
+    const phase = phaseAt(state.tick);
+    const isNight = phase === 'night';
+    const isDusk = phase === 'dusk';
+    const weather: Weather = opt.weather === false ? 'clear' : weatherAt(state.seed, state.tick);
+    const darkness = opt.dark ?? 0.9;
+
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    P.set(cam, W, H);
+    const pos = (e: { x: number; y: number; px: number; py: number }) => ({ x: e.px + (e.x - e.px) * alpha, y: e.py + (e.y - e.py) * alpha });
+
+    this.updateEffects(world, now, dt, weather);
+
+    // sky / void
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, isNight ? '#090d14' : isDusk ? '#181421' : '#18212d');
+    bg.addColorStop(1, isNight ? '#111620' : isDusk ? '#141822' : '#1a2028');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const MW = map.w * TILE;
+    const MH = map.h * TILE;
+
+    // 1. ground slab with a thin skirt
+    const [g0, g1, g2, g3] = this.rect(0, 0, MW, MH, 0, isNight ? '#171b22' : isDusk ? '#1f232b' : '#262c35', 'rgba(56,214,245,0.14)', 1.5);
+    if (cam.pitch > 0.08) {
+      const b0 = P.project(0, 0, -18), b1 = P.project(MW, 0, -18), b2 = P.project(MW, MH, -18), b3 = P.project(0, MH, -18);
+      if (P.cosY > 0) this.poly([g3, g2, b2, b3], '#0d1016');
+      if (P.cosY < 0) this.poly([g0, g1, b1, b0], '#0d1016');
+      if (P.sinY > 0) this.poly([g1, g2, b2, b1], '#0a0d12');
+      if (P.sinY < 0) this.poly([g0, g3, b3, b0], '#0a0d12');
+    }
+
+    // 2. curbs under every block
+    const curb = isNight ? '#1d222b' : isDusk ? '#252a34' : '#2e3540';
+    for (const b of this.blds) this.rect(b.x - 6, b.y - 6, b.w + 12, b.h + 12, 0, curb);
+
+    // 3. parks
+    for (const p of this.parks) {
+      const [p0, p1, p2, p3] = this.rect(p.x, p.y, p.w, p.h, 0, isNight ? '#222e22' : isDusk ? '#2b3929' : '#334530', 'rgba(130,165,120,0.15)', 1.2);
+      ctx.strokeStyle = 'rgba(165,180,165,0.11)';
+      ctx.lineWidth = Math.max(2, 5 * cam.zoom);
+      ctx.beginPath();
+      ctx.moveTo((p0.x + p1.x) / 2, (p0.y + p1.y) / 2);
+      ctx.lineTo((p3.x + p2.x) / 2, (p3.y + p2.y) / 2);
+      ctx.moveTo((p0.x + p3.x) / 2, (p0.y + p3.y) / 2);
+      ctx.lineTo((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+      ctx.stroke();
+    }
+
+    // 4. lane markings
+    ctx.save();
+    ctx.strokeStyle = isNight ? 'rgba(128,144,168,0.15)' : 'rgba(160,175,195,0.22)';
+    ctx.lineWidth = Math.max(1, 1.4 * cam.zoom);
+    ctx.setLineDash([10 * cam.zoom, 12 * cam.zoom]);
+    for (const y of this.lanes.h) {
+      const a = P.project(0, y), b = P.project(MW, y);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    for (const x of this.lanes.v) {
+      const a = P.project(x, 0), b = P.project(x, MH);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    ctx.restore();
+
+    // 5. sunken river
+    this.drawWater(isNight);
+
+    // 6. base land: faint cyan tint on owned ground
+    const base = state.base;
+    if (base) {
+      ctx.fillStyle = 'rgba(56,214,245,0.06)';
+      for (let y = 0; y < map.h; y++) {
+        let x = 0;
+        while (x < map.w) {
+          if (!world.territory[y * map.w + x]) {
+            x++;
+            continue;
+          }
+          let e = x;
+          while (e < map.w && world.territory[y * map.w + e]) e++;
+          this.rect(x * TILE, y * TILE, (e - x) * TILE, TILE, 0.2, 'rgba(56,214,245,0.06)');
+          x = e;
         }
       }
     }
 
-    for (const p of map.places) {
-      const px = p.x * TILE;
-      const py = p.y * TILE;
-      const pw = p.w * TILE;
-      const ph = p.h * TILE;
-      g.fillStyle = COLORS.building;
-      g.fillRect(px + 4, py + 4, pw - 8, ph - 8);
-      g.strokeStyle = p.kind === 'house' ? COLORS.buildingEdge : PLACE_COLOR[p.kind];
-      g.lineWidth = p.kind === 'house' ? 2 : 4;
-      g.strokeRect(px + 5, py + 5, pw - 10, ph - 10);
-      // door
-      const d = tileCenter(map, p.door);
-      g.fillStyle = p.kind === 'house' ? COLORS.buildingEdge : PLACE_COLOR[p.kind];
-      g.fillRect(d.x - 6, d.y - TILE / 2 - 4, 12, 6);
-      if (p.kind !== 'house') {
-        g.font = '28px system-ui, sans-serif';
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillStyle = PLACE_COLOR[p.kind];
-        g.fillText(PLACE_ICON[p.kind], px + pw / 2, py + ph / 2 - 12);
-        g.font = '600 13px system-ui, sans-serif';
-        g.fillStyle = '#e6e2d8';
-        g.fillText(p.name, px + pw / 2, py + ph / 2 + 16);
-      }
+    // 7. building shadows (light from the north-west)
+    const shF = isNight ? 0.55 : isDusk ? 0.78 : 0.48;
+    const shCol = isNight ? 'rgba(3,5,9,0.62)' : isDusk ? 'rgba(5,7,13,0.52)' : 'rgba(6,9,14,0.36)';
+    for (const b of this.blds) {
+      const d = b.height * shF;
+      this.poly(
+        [P.project(b.x + b.w, b.y), P.project(b.x + b.w + d, b.y + d), P.project(b.x + b.w + d, b.y + b.h + d), P.project(b.x + d, b.y + b.h + d), P.project(b.x, b.y + b.h), P.project(b.x + b.w, b.y + b.h)],
+        shCol,
+      );
     }
-    this.mapLayer = c;
-  }
 
-  draw(world: World, cam: Camera, alpha: number, opt: DrawOptions) {
-    const { ctx, dpr } = this;
-    const { state, map } = world;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#0e1113';
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    // 8. bridges
+    this.drawBridges(isNight);
 
-    const s = cam.zoom * dpr;
-    ctx.setTransform(s, 0, 0, s, this.canvas.width / 2 - cam.x * s, this.canvas.height / 2 - cam.y * s);
-    ctx.imageSmoothingEnabled = cam.zoom < 1;
-    if (this.mapLayer) ctx.drawImage(this.mapLayer, 0, 0);
-
-    const lerp = (a: number, b: number) => a + (b - a) * alpha;
-
-    // supply left in each key place (pips under the name)
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    map.places.forEach((p, i) => {
-      if (p.kind === 'house') return;
-      const st = state.stock[i];
-      const n = p.kind === 'supermarket' ? st.food : p.kind === 'police' ? st.ammo : st.med;
-      const cx = (p.x + p.w / 2) * TILE;
-      const cy = (p.y + p.h / 2) * TILE + 34;
-      for (let k = 0; k < 5; k++) {
-        ctx.fillStyle = k < n ? PLACE_COLOR[p.kind] : 'rgba(255,255,255,0.08)';
-        ctx.fillRect(cx - 24 + k * 10, cy, 7, 7);
-      }
-    });
-
-    // stronghold: gold outline on the building, barricades on the ring
-    if (state.base) {
-      // every owned building gets the gold outline; the main one carries the icons
-      for (const i of state.base.places ?? [state.base.place]) {
-        const q = map.places[i];
-        ctx.strokeStyle = '#d9a441';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(q.x * TILE + 2, q.y * TILE + 2, q.w * TILE - 4, q.h * TILE - 4);
-      }
-      // building the base is saving up to buy: dashed outline
-      if (state.base.project === 'annex' && state.base.annexTarget !== undefined && state.base.annexTarget >= 0) {
-        const q = map.places[state.base.annexTarget];
-        ctx.strokeStyle = 'rgba(217,164,65,0.6)';
-        ctx.setLineDash([6, 5]);
-        ctx.lineWidth = 2;
-        ctx.strokeRect(q.x * TILE + 2, q.y * TILE + 2, q.w * TILE - 4, q.h * TILE - 4);
-        ctx.setLineDash([]);
-      }
-      const p = map.places[state.base.place];
-      ctx.font = '20px system-ui, sans-serif';
-      ctx.fillText('🏠', (p.x + p.w - 1) * TILE, (p.y + 1) * TILE);
-      // facilities along the top of the building, level stars at the bottom
-      const icons: Record<string, string> = { farm: '🌱', workshop: '🔧', clinic: '⛑', walls3: '🔩' };
-      const fac = (state.base.facilities ?? []).filter((f) => icons[f]);
-      ctx.font = '14px system-ui, sans-serif';
-      fac.forEach((f, i) => ctx.fillText(icons[f], (p.x + 1 + i * 1.4) * TILE, (p.y + 1) * TILE));
-      ctx.fillStyle = '#d9a441';
-      ctx.font = '700 11px system-ui, sans-serif';
-      ctx.fillText('★'.repeat(state.base.level ?? 1), (p.x + p.w / 2) * TILE, (p.y + p.h - 0.6) * TILE);
-    }
-    // towers: wooden platform just inside the walls
-    for (const t of state.base?.towers ?? []) {
-      const c = tileCenter(map, t.tile);
-      ctx.fillStyle = '#5a4423';
-      ctx.fillRect(c.x - 8, c.y - 8, 16, 16);
-      ctx.strokeStyle = t.guard >= 0 ? '#d9a441' : '#a0773f';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(c.x - 8, c.y - 8, 16, 16);
-      ctx.font = '11px system-ui, sans-serif';
-      ctx.fillText('🗼', c.x, c.y - 13);
-    }
-    // a base being founded: dashed outline + progress
-    if (state.founding && !state.base) {
-      const p = map.places[state.founding.place];
-      ctx.strokeStyle = '#d9a441';
+    // 9. ground markers: founding / annex outlines, dead walls, blueprints' footprints, rally point
+    const dashedPlace = (i: number) => {
+      const p = map.places[i];
+      ctx.save();
       ctx.setLineDash([6, 5]);
-      ctx.lineWidth = 2;
-      ctx.strokeRect(p.x * TILE + 2, p.y * TILE + 2, p.w * TILE - 4, p.h * TILE - 4);
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#d9a441';
-      ctx.font = '700 12px system-ui, sans-serif';
-      ctx.fillText(`🔨 ${Math.round((state.founding.progress / FOUND_WORK) * 100)}%`, (p.x + p.w / 2) * TILE, (p.y + 1) * TILE);
+      this.rect(p.x * TILE - 2, p.y * TILE - 2, p.w * TILE + 4, p.h * TILE + 4, 0.5, undefined, 'rgba(240,180,67,0.85)', 2);
+      ctx.restore();
+    };
+    if (state.founding && !base) {
+      dashedPlace(state.founding.place);
     }
-    for (const b of state.barricades) {
-      const c = tileCenter(map, b.tile);
-      const f = b.hp / wallMax(world);
-      if (f <= 0) {
-        ctx.strokeStyle = 'rgba(160,119,63,0.35)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(c.x - 6, c.y - 6, 12, 12);
+    if (base?.project === 'annex' && base.annexTarget !== undefined && base.annexTarget >= 0) dashedPlace(base.annexTarget);
+    for (const w of state.barricades) {
+      if (w.hp > 0) continue;
+      const c = tileCenter(map, w.tile);
+      this.rect(c.x - 6, c.y - 6, 12, 12, 0.5, undefined, 'rgba(255,79,109,0.5)', 1);
+    }
+    if (state.marker) this.drawRally(state.marker.x, state.marker.y, now, cam.pitch);
+
+    // 10. lights for the darkness mask
+    const lights: Light[] = [];
+    const owned = base ? base.places ?? [base.place] : [];
+    const lvl = base?.level ?? 1;
+    for (const i of owned) {
+      const b = this.blds[i];
+      lights.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, z: 18, r: 150 + lvl * 30 });
+      for (const [lx, ly] of [[b.x - 14, b.y - 14], [b.x + b.w + 14, b.y - 14], [b.x - 14, b.y + b.h + 14], [b.x + b.w + 14, b.y + b.h + 14]]) {
+        lights.push({ x: lx, y: ly, z: 18, r: 70 + lvl * 16 });
+      }
+    }
+
+    // 11. painter-sorted scene
+    type Item = { d: number; f: () => void };
+    const q: Item[] = [];
+    const push = (x: number, y: number, f: () => void, bias = 0) => q.push({ d: P.depth(x, y) + bias, f });
+    const isOwned = new Set(owned);
+    const mainBase = base?.place ?? -1;
+    for (const b of this.blds) push(b.x + b.w / 2, b.y + b.h / 2, () => this.drawBuilding(world, b, phase, isOwned.has(b.i), b.i === mainBase));
+    for (const p of this.parks) for (const t of p.trees) push(t[0], t[1], () => this.drawTree(t, isNight, cam.pitch));
+    const wallI = Math.min(3, lvl);
+    for (const w of state.barricades) {
+      if (w.hp <= 0) continue;
+      const c = tileCenter(map, w.tile);
+      const f = Math.min(1, w.hp / Math.max(1, wallMax(world)));
+      push(c.x, c.y, () => {
+        ctx.globalAlpha = 0.5 + 0.5 * f;
+        this.box(c.x - 7, c.y - 7, 14, 14, 0, WALL_H[wallI], WALL_TOP[wallI], WALL_SIDE[wallI], wallI >= 3 ? 'rgba(56,214,245,0.55)' : 'rgba(30,20,8,0.6)');
+        ctx.globalAlpha = 1;
+      });
+    }
+    for (const bp of base?.blueprints ?? []) {
+      const c = tileCenter(map, bp.tile);
+      push(c.x, c.y, () => this.drawBlueprint(c.x, c.y, bp.kind, bp.work / BUILD_WORK[bp.kind], !!bp.queued, wallI));
+    }
+    const towers = base?.towers ?? [];
+    towers.forEach((t, k) => {
+      const c = tileCenter(map, t.tile);
+      push(c.x, c.y, () => this.drawTower(c.x, c.y), 4);
+      if (t.guard >= 0) lights.push({ x: c.x, y: c.y, z: TOWER_Z, r: 65 });
+      void k;
+    });
+    for (const cr of state.crates) {
+      push(cr.x, cr.y, () => this.drawCrate(cr.x, cr.y, 0, cr.need));
+      lights.push({ x: cr.x, y: cr.y, z: 6, r: 32 });
+    }
+    for (const d of state.drops) {
+      const left = Math.max(0, d.at - state.tick + (1 - alpha));
+      const z = left * 8;
+      push(d.x, d.y, () => (d.what === 'soldier' ? this.drawParaSoldier(d.x, d.y, z) : this.drawCrate(d.x, d.y, z, typeof d.what === 'string' && d.what !== 'base' ? d.what : 'food')));
+    }
+    for (const f of this.fires) push(f.x, f.y, () => this.drawFire(f, now));
+
+    const gScale = isNight ? 1.1 : isDusk ? 0.92 : 0.72;
+    const leaders = new Set(state.squads.filter((sq) => sq.members.length > 1).map((sq) => sq.leader));
+    let selected: Human | null = null;
+    const soldierPos: { h: Human; x: number; y: number; z: number; ang: number }[] = [];
+    for (const h of state.humans) {
+      if (h.id === opt.selected) selected = h;
+      const p = pos(h);
+      if (h.kind === 'civilian') {
+        push(p.x, p.y, () => this.drawCivilian(p.x, p.y, h));
         continue;
       }
-      ctx.fillStyle = COLORS.wall;
-      ctx.globalAlpha = 0.45 + 0.55 * f;
-      ctx.fillRect(c.x - 7, c.y - 7, 14, 14);
+      const tw = towerAt(world, h);
+      const z = tw ? TOWER_Z : 0;
+      const ang = this.aimOf(world, h, now);
+      soldierPos.push({ h, x: p.x, y: p.y, z, ang });
+      push(p.x, p.y, () => this.drawSoldier(p.x, p.y, z, h, leaders.has(h.id), gScale, cam.pitch), z ? 5 : 0);
+    }
+    for (const z of state.zombies) {
+      const p = pos(z);
+      push(p.x, p.y, () => this.drawZombie(p.x, p.y, z.kind, z.id, gScale, now));
+    }
+    q.sort((a, b) => a.d - b.d);
+    for (const it of q) it.f();
+    if (state.founding && !base) {
+      const b = this.blds[state.founding.place];
+      this.tag(b.x + b.w / 2, b.y + b.h / 2, b.height + 10, `建設中 ${Math.round((state.founding.progress / FOUND_WORK) * 100)}%`, '#f0b443');
+    }
+
+    // rain splashes on the ground
+    // (cheap: a handful of ripples spawned in updateEffects)
+
+    // 12. darkness mask
+    const shots = world.fx.shots;
+    const shotAge = (t: number) => Math.min(1, (state.tick - t + alpha) / 3);
+    if (isNight || isDusk) this.drawDarkness(isNight, darkness, lights, soldierPos, towers.filter((t) => t.guard >= 0).map((t) => tileCenter(map, t.tile)), shots, shotAge, now, state.marker);
+
+    // 13. emissive pass
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const coneBoost = isNight ? 0.95 : isDusk ? 0.65 : 0.35;
+    for (const s of soldierPos) {
+      if (s.z > 0) continue;
+      const sn = s.h.cls === 'sniper';
+      this.cone(s.x, s.y, this.gz(s.x, s.y) + 6, s.ang, sn ? 275 : 195, sn ? 0.18 : 0.36, 0.22 * coneBoost, '225,244,255');
+    }
+    for (const t of towers) {
+      if (t.guard < 0) continue;
+      const c = tileCenter(map, t.tile);
+      this.cone(c.x, c.y, TOWER_Z, this.towerAngle(t.tile, now), 355, 0.23, 0.28 * coneBoost, '200,238,255', true);
+    }
+    if (isNight || isDusk) {
+      ctx.globalAlpha = isNight ? 0.6 : 0.3;
+      for (const l of lights) {
+        if (l.r < 100) continue;
+        const lp = P.project(l.x, l.y, l.z);
+        const sz = l.r * 1.1 * lp.s;
+        ctx.drawImage(SPR.amber, lp.x - sz / 2, lp.y - sz / 2, sz, sz);
+      }
+      for (const l of lights) {
+        if (l.r < 60 || l.r >= 100) continue;
+        const lp = P.project(l.x, l.y, l.z);
+        const sz = l.r * 0.8 * lp.s;
+        ctx.drawImage(SPR.amber, lp.x - sz / 2, lp.y - sz / 2, sz, sz);
+      }
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = '#3b2a14';
-      ctx.lineWidth = 1.5;
+      // zombies only glow where light reaches them
+      for (const z of state.zombies) {
+        const p = pos(z);
+        const lit = isNight ? this.illum(p.x, p.y, lights, soldierPos, towers, map, shots, shotAge, now) : Math.max(0.45, this.illum(p.x, p.y, lights, soldierPos, towers, map, shots, shotAge, now));
+        if (lit <= 0.04) continue;
+        const pt = P.project(p.x, p.y, this.gz(p.x, p.y) + 5);
+        if (!this.onScreen(pt)) continue;
+        ctx.globalAlpha = Math.min(0.85, lit * 0.68);
+        const [spr, base] = z.kind === 'brute' ? [SPR.purple, 56] : z.kind === 'bomber' ? [SPR.crimson, 44] : [SPR.green, 30];
+        const sz = base * gScale * pt.s;
+        ctx.drawImage(spr, pt.x - sz / 2, pt.y - sz / 2, sz, sz);
+      }
+      ctx.globalAlpha = 1;
+    }
+    for (const f of this.fires) {
+      const fl = this.flick(f, now);
+      const pt = P.project(f.x, f.y, this.gz(f.x, f.y) + 10);
+      const sz = f.r * 5.2 * fl * pt.s;
+      ctx.globalAlpha = 0.78 * fl;
+      ctx.drawImage(SPR.fire, pt.x - sz / 2, pt.y - sz / 2, sz, sz);
+    }
+    ctx.globalAlpha = 1;
+    // lightning bolt
+    if (this.lightning > 0.02 && this.bolt) {
+      const li = this.lightning;
+      const path = (pts: { x: number; y: number; z: number }[]) => {
+        ctx.beginPath();
+        pts.forEach((p, i) => {
+          const pr = P.project(p.x, p.y, p.z);
+          if (i) ctx.lineTo(pr.x, pr.y);
+          else ctx.moveTo(pr.x, pr.y);
+        });
+      };
+      path(this.bolt.segs);
+      ctx.strokeStyle = `rgba(115,200,255,${li * 0.85})`;
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(245,252,255,${li})`;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      path(this.bolt.fork);
+      ctx.strokeStyle = `rgba(175,228,255,${li * 0.78})`;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      const imp = P.project(this.bolt.x, this.bolt.y, 6);
+      const bsz = 190 * li * imp.s;
+      ctx.globalAlpha = li * 0.9;
+      ctx.drawImage(SPR.cyan, imp.x - bsz / 2, imp.y - bsz / 2, bsz, bsz);
+      ctx.globalAlpha = 1;
+    }
+    // tracers + muzzle flashes
+    for (const sh of shots) {
+      const a = 1 - shotAge(sh.t);
+      if (a <= 0) continue;
+      const p1 = P.project(sh.x1, sh.y1, this.gz(sh.x1, sh.y1) + 8);
+      const p2 = P.project(sh.x2, sh.y2, this.gz(sh.x2, sh.y2) + 5);
+      ctx.strokeStyle = sh.sniper ? `rgba(120,240,255,${a * 0.98})` : `rgba(255,242,196,${a * 0.95})`;
+      ctx.lineWidth = (sh.sniper ? 2.5 : 1.6) * Math.min(1.5, p1.s);
       ctx.beginPath();
-      ctx.moveTo(c.x - 7, c.y - 7);
-      ctx.lineTo(c.x + 7, c.y + 7);
-      ctx.moveTo(c.x + 7, c.y - 7);
-      ctx.lineTo(c.x - 7, c.y + 7);
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+      ctx.globalAlpha = a;
+      const sz = 22 * p1.s;
+      ctx.drawImage(SPR.amber, p1.x - sz / 2, p1.y - sz / 2, sz, sz);
+      ctx.globalAlpha = 1;
+    }
+    // ground ripples (blasts, landings)
+    for (const r of this.ripples) {
+      const t = (now - r.born) / r.life;
+      if (t >= 1) continue;
+      const pt = P.project(r.x, r.y, this.gz(r.x, r.y) + 1);
+      ctx.strokeStyle = r.color;
+      ctx.globalAlpha = (1 - t) * 0.9;
+      ctx.lineWidth = 2.2 * (1 - t * 0.45);
+      this.ellipse(pt, 6 + r.maxR * (1 - (1 - t) ** 2));
       ctx.stroke();
     }
+    ctx.globalAlpha = 1;
+    ctx.restore();
 
-    // rally marker
-    if (state.marker) {
-      const { x, y } = state.marker;
-      ctx.strokeStyle = COLORS.marker;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(x, y, 12 + Math.sin(opt.now / 300) * 2, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.font = '18px system-ui, sans-serif';
-      ctx.fillText('🚩', x + 2, y - 14);
+    // soldiers stay readable above the darkness
+    if (isNight || isDusk) {
+      for (const s of soldierPos) {
+        const head = P.project(s.x, s.y, this.gz(s.x, s.y) + s.z + 8);
+        ctx.fillStyle = CLASS_CORE[s.h.cls ?? 'rifle'];
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, 3.2 * head.s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#fff1c2';
+      for (const l of lights) {
+        if (l.r >= 100 || l.r < 60) continue;
+        const lp = P.project(l.x, l.y, l.z);
+        ctx.beginPath();
+        ctx.arc(lp.x, lp.y, 2.4 * lp.s, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    // incoming airdrops: shrinking circle where it will land
+    // selection
+    if (selected) this.drawSelection(world, selected, pos(selected), opt.debug, cam.zoom);
+
+    // 14. rain + lightning sheen (screen space)
+    if (weather !== 'clear') {
+      const n = weather === 'storm' ? 185 : 80;
+      const dx = weather === 'storm' ? -5.5 : -2.4;
+      const boost = 1 + this.lightning * 1.4;
+      ctx.lineWidth = weather === 'storm' ? 1.15 : 0.9;
+      for (let i = 0; i < n && i < this.rain.length; i++) {
+        const d = this.rain[i];
+        ctx.strokeStyle = `rgba(182,222,250,${Math.min(0.65, d.a * (isNight ? 0.85 : 0.65) * boost)})`;
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x + dx, d.y + d.len);
+        ctx.stroke();
+      }
+    }
+    if (this.lightning > 0.03) {
+      ctx.fillStyle = `rgba(180,220,255,${this.lightning * 0.14})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // vignette
+    const vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.34, W / 2, H / 2, Math.max(W, H) * 0.74);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, isNight ? 'rgba(3,6,11,0.52)' : 'rgba(3,6,11,0.2)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+
+    return weather !== 'clear' || this.fires.length > 0 || this.lightning > 0 || this.ripples.length > 0 || state.marker !== null;
+  }
+
+  // ── effects bookkeeping ──
+  private updateEffects(world: World, now: number, dt: number, weather: Weather) {
+    const { state } = world;
+    for (const b of world.fx.blasts) {
+      const key = b.t * 100003 + Math.round(b.x) * 7 + Math.round(b.y);
+      if (this.seenBlasts.has(key)) continue;
+      this.seenBlasts.add(key);
+      this.ripples.push({ x: b.x, y: b.y, born: now, life: 700, maxR: 46, color: 'rgba(255,90,110,1)' });
+      this.fires.push({ x: b.x, y: b.y, r: 18 + Math.random() * 8, born: now, life: 6000 + Math.random() * 4000, seed: Math.random() * 10 });
+    }
+    if (this.seenBlasts.size > 200) this.seenBlasts.clear();
     for (const d of state.drops) {
-      const left = Math.max(0, d.at - state.tick);
-      ctx.strokeStyle = d.what === 'soldier' ? COLORS.soldier : d.what === 'base' ? COLORS.wall : COLORS.crate;
-      ctx.setLineDash([4, 4]);
-      ctx.lineWidth = 2;
+      if (d.at - state.tick <= 0) this.ripples.push({ x: d.x, y: d.y, born: now, life: 600, maxR: 30, color: 'rgba(245,184,65,1)' });
+    }
+    this.fires = this.fires.filter((f) => now - f.born < f.life);
+    this.ripples = this.ripples.filter((r) => now - r.born < r.life);
+
+    // rain drops live in screen space
+    const want = weather === 'clear' ? 0 : 185;
+    while (this.rain.length < want) this.rain.push(this.newDrop(true));
+    if (want === 0) this.rain.length = 0;
+    const fall = weather === 'storm' ? 1.5 : 1;
+    for (const d of this.rain) {
+      d.y += d.spd * fall * dt;
+      d.x += (weather === 'storm' ? -0.3 : -0.12) * dt;
+      if (d.y > this.H || d.x < -10) Object.assign(d, this.newDrop(false));
+    }
+
+    // lightning in storms
+    this.lightning = Math.max(0, this.lightning - dt / 620);
+    if (weather === 'storm') {
+      this.nextBolt -= dt;
+      if (this.nextBolt <= 0) {
+        this.nextBolt = 5000 + Math.random() * 9000;
+        const c = this.P.toWorld(this.W * (0.2 + Math.random() * 0.6), this.H * (0.2 + Math.random() * 0.5));
+        const segs = [];
+        let x = c.x + (Math.random() - 0.5) * 60;
+        let y = c.y - 40;
+        for (let z = 420; z > 0; z -= 42) {
+          segs.push({ x, y, z });
+          x += (Math.random() - 0.5) * 34;
+          y += (Math.random() - 0.5) * 20 + 4;
+        }
+        segs.push({ x: c.x, y: c.y, z: 0 });
+        const k = 3 + Math.floor(Math.random() * 3);
+        const fork = [segs[k]];
+        let fx = segs[k].x, fy = segs[k].y;
+        for (let z = segs[k].z; z > segs[k].z - 160 && z > 0; z -= 40) {
+          fx += 14 + Math.random() * 16;
+          fy += (Math.random() - 0.5) * 18;
+          fork.push({ x: fx, y: fy, z });
+        }
+        this.bolt = { segs, fork, x: c.x, y: c.y };
+        this.lightning = 1;
+      }
+    } else this.bolt = this.lightning > 0 ? this.bolt : null;
+  }
+
+  private newDrop(anywhere: boolean) {
+    return {
+      x: Math.random() * (this.W + 120),
+      y: anywhere ? Math.random() * this.H : -20 - Math.random() * 60,
+      len: 10 + Math.random() * 14,
+      spd: 0.9 + Math.random() * 0.7,
+      a: 0.25 + Math.random() * 0.45,
+    };
+  }
+
+  private flick(f: Fire, now: number) {
+    const life = Math.min(1, (f.life - (now - f.born)) / 3000);
+    const t = now / 1000;
+    return (0.85 + Math.sin(t * 16 + f.seed) * 0.1 + Math.sin(t * 29 + f.seed * 1.7) * 0.07) * Math.max(0, life);
+  }
+
+  /** Where a soldier's flashlight points: the nearest zombie, else where they walk. Smoothed. */
+  private aimOf(world: World, h: Human, now: number) {
+    let target: number | null = null;
+    let best = 9 * TILE;
+    for (const z of world.state.zombies) {
+      const d = Math.abs(z.x - h.x) + Math.abs(z.y - h.y);
+      if (d < best) {
+        best = d;
+        target = Math.atan2(z.y - h.y, z.x - h.x);
+      }
+    }
+    if (target === null && (h.x !== h.px || h.y !== h.py)) target = Math.atan2(h.y - h.py, h.x - h.px);
+    const prev = this.angles.get(h.id) ?? (target ?? ((h.id * 1.7) % 6.28));
+    if (target === null) target = prev + Math.sin(now / 1700 + h.id) * 0.004;
+    let d = target - prev;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    const a = prev + d * 0.18;
+    this.angles.set(h.id, a);
+    return a;
+  }
+
+  private towerAngle(tile: number, now: number) {
+    return now / 1800 + tile * 0.37;
+  }
+
+  // ── lighting ──
+  private illum(
+    wx: number,
+    wy: number,
+    lights: Light[],
+    soldiers: { h: Human; x: number; y: number; z: number; ang: number }[],
+    towers: { tile: number; guard: number }[],
+    map: GameMap,
+    shots: { x1: number; y1: number; t: number }[],
+    shotAge: (t: number) => number,
+    now: number,
+  ) {
+    let lit = 0;
+    for (const l of lights) {
+      const d = Math.hypot(wx - l.x, wy - l.y);
+      if (d < l.r) lit = Math.max(lit, (1 - d / l.r) * 1.15);
+    }
+    for (const s of soldiers) {
+      const dx = wx - s.x;
+      const dy = wy - s.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 56) lit = Math.max(lit, 1 - d / 56);
+      if (s.z > 0) continue;
+      const sn = s.h.cls === 'sniper';
+      const len = sn ? 280 : 200;
+      const half = sn ? 0.24 : 0.42;
+      if (d < len && d > 1) {
+        const diff = Math.abs(((Math.atan2(dy, dx) - s.ang + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        if (diff < half) lit = Math.max(lit, (1 - d / len) * (1 - diff / half) * 1.45);
+      }
+    }
+    for (const t of towers) {
+      if (t.guard < 0) continue;
+      const c = tileCenter(map, t.tile);
+      const dx = wx - c.x;
+      const dy = wy - c.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 365 && d > 1) {
+        const diff = Math.abs(((Math.atan2(dy, dx) - this.towerAngle(t.tile, now) + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        if (diff < 0.28) lit = Math.max(lit, (1 - d / 365) * (1 - diff / 0.28) * 1.6);
+      }
+    }
+    for (const sh of shots) {
+      const a = 1 - shotAge(sh.t);
+      const d = Math.hypot(wx - sh.x1, wy - sh.y1);
+      if (a > 0 && d < 110) lit = Math.max(lit, (1 - d / 110) * a);
+    }
+    for (const f of this.fires) {
+      const r = f.r * 4.4 * this.flick(f, now);
+      const d = Math.hypot(wx - f.x, wy - f.y);
+      if (d < r) lit = Math.max(lit, (1 - d / r) * 1.15);
+    }
+    if (this.lightning > 0.02) lit = Math.max(lit, this.lightning * 0.95);
+    return Math.min(1, lit);
+  }
+
+  private punch(x: number, y: number, r: number, k: number) {
+    if (r <= 1) return;
+    const l = this.lctx;
+    const g = l.createRadialGradient(x, y, r * 0.08, x, y, r);
+    g.addColorStop(0, `rgba(0,0,0,${Math.min(1, k)})`);
+    g.addColorStop(0.52, `rgba(0,0,0,${Math.min(1, k * 0.65)})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    l.fillStyle = g;
+    l.beginPath();
+    l.arc(x, y, r, 0, Math.PI * 2);
+    l.fill();
+  }
+
+  private punchCone(sc: number, wx: number, wy: number, z0: number, ang: number, len: number, half: number, k: number, toGround: boolean) {
+    const P = this.P;
+    const o = P.project(wx, wy, z0);
+    const z1 = toGround ? 0 : z0;
+    const pL = P.project(wx + Math.cos(ang - half) * len, wy + Math.sin(ang - half) * len, z1);
+    const pM = P.project(wx + Math.cos(ang) * len, wy + Math.sin(ang) * len, z1);
+    const pR = P.project(wx + Math.cos(ang + half) * len, wy + Math.sin(ang + half) * len, z1);
+    const l = this.lctx;
+    const g = l.createLinearGradient(o.x * sc, o.y * sc, pM.x * sc, pM.y * sc);
+    g.addColorStop(0, `rgba(0,0,0,${Math.min(1, k)})`);
+    g.addColorStop(0.6, `rgba(0,0,0,${Math.min(1, k * 0.78)})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    l.fillStyle = g;
+    l.beginPath();
+    l.moveTo(o.x * sc, o.y * sc);
+    l.lineTo(pL.x * sc, pL.y * sc);
+    l.lineTo(pM.x * sc, pM.y * sc);
+    l.lineTo(pR.x * sc, pR.y * sc);
+    l.closePath();
+    l.fill();
+    this.punch(pM.x * sc, pM.y * sc, len * Math.sin(half) * o.s * sc * 0.95, k * 0.68);
+  }
+
+  private drawDarkness(
+    isNight: boolean,
+    darkness: number,
+    lights: Light[],
+    soldiers: { h: Human; x: number; y: number; z: number; ang: number }[],
+    towers: { x: number; y: number }[],
+    shots: { x1: number; y1: number; t: number }[],
+    shotAge: (t: number) => number,
+    now: number,
+    marker: { x: number; y: number } | null,
+  ) {
+    const P = this.P;
+    const sc = 0.5;
+    const lw = Math.max(1, Math.ceil(this.W * sc));
+    const lh = Math.max(1, Math.ceil(this.H * sc));
+    if (this.light.width !== lw || this.light.height !== lh) {
+      this.light.width = lw;
+      this.light.height = lh;
+    }
+    const l = this.lctx;
+    l.globalCompositeOperation = 'source-over';
+    l.clearRect(0, 0, lw, lh);
+    const base = isNight ? darkness : Math.min(0.46, darkness * 0.45);
+    const a = Math.max(0.06, base * (1 - this.lightning * 0.88));
+    l.fillStyle = isNight ? `rgba(2,4,9,${a})` : `rgba(14,10,22,${a})`;
+    l.fillRect(0, 0, lw, lh);
+    l.globalCompositeOperation = 'destination-out';
+    for (const li of lights) {
+      const p = P.project(li.x, li.y, li.z);
+      this.punch(p.x * sc, p.y * sc, li.r * p.s * sc, li.r >= 100 ? 0.98 : 0.88);
+    }
+    for (const s of soldiers) {
+      const sp = P.project(s.x, s.y, this.gz(s.x, s.y) + s.z + 6);
+      this.punch(sp.x * sc, sp.y * sc, 56 * sp.s * sc, 0.92);
+      if (s.z === 0) {
+        const sn = s.h.cls === 'sniper';
+        this.punchCone(sc, s.x, s.y, this.gz(s.x, s.y) + 6, s.ang, sn ? 285 : 205, sn ? 0.22 : 0.42, 0.95, false);
+      }
+    }
+    towers.forEach((t) => {
+      const tile = Math.floor(t.y / TILE) * this.map!.w + Math.floor(t.x / TILE);
+      this.punchCone(sc, t.x, t.y, TOWER_Z, this.towerAngle(tile, now), 370, 0.27, 0.98, true);
+    });
+    for (const sh of shots) {
+      const k = 1 - shotAge(sh.t);
+      if (k <= 0) continue;
+      const fp = P.project(sh.x1, sh.y1, 8);
+      this.punch(fp.x * sc, fp.y * sc, 95 * fp.s * sc * k, 0.85 * k);
+    }
+    for (const r of this.ripples) {
+      const k = 1 - (now - r.born) / r.life;
+      const rp = P.project(r.x, r.y, 4);
+      this.punch(rp.x * sc, rp.y * sc, (r.maxR + 30) * rp.s * sc, 0.75 * k);
+    }
+    for (const f of this.fires) {
+      const fl = this.flick(f, now);
+      const fp = P.project(f.x, f.y, this.gz(f.x, f.y) + 8);
+      this.punch(fp.x * sc, fp.y * sc, f.r * 4.5 * fl * fp.s * sc, 0.94 * fl);
+    }
+    if (marker) {
+      const rp = P.project(marker.x, marker.y, 4);
+      this.punch(rp.x * sc, rp.y * sc, 34 * rp.s * sc, 0.65);
+    }
+    this.ctx.save();
+    this.ctx.imageSmoothingEnabled = true;
+    this.ctx.drawImage(this.light, 0, 0, this.W, this.H);
+    this.ctx.restore();
+  }
+
+  private cone(x: number, y: number, z0: number, ang: number, len: number, half: number, a: number, rgb: string, toGround = false) {
+    const P = this.P;
+    const o = P.project(x, y, z0);
+    const z1 = toGround ? 2 : z0;
+    const pL = P.project(x + Math.cos(ang - half) * len, y + Math.sin(ang - half) * len, z1);
+    const pM = P.project(x + Math.cos(ang) * len, y + Math.sin(ang) * len, z1);
+    const pR = P.project(x + Math.cos(ang + half) * len, y + Math.sin(ang + half) * len, z1);
+    const g = this.ctx.createLinearGradient(o.x, o.y, pM.x, pM.y);
+    g.addColorStop(0, `rgba(${rgb},${Math.min(0.6, a * 1.35)})`);
+    g.addColorStop(0.5, `rgba(${rgb},${a * 0.42})`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
+    this.poly([o, pL, pM, pR], g);
+  }
+
+  // ── world pieces ──
+  private drawWater(isNight: boolean) {
+    const { ctx, P } = this;
+    for (const r of this.water) this.rect(r.x, r.y, r.w, r.h, WATER_Z, isNight ? '#0c1b30' : '#132a47');
+    if (P.sinP > 0.05) {
+      // embankments: the north and south banks of every water strip
+      for (const r of this.water) {
+        this.poly([P.project(r.x, r.y, 0), P.project(r.x + r.w, r.y, 0), P.project(r.x + r.w, r.y, WATER_Z), P.project(r.x, r.y, WATER_Z)], '#1c2633');
+        this.poly([P.project(r.x, r.y + r.h, 0), P.project(r.x + r.w, r.y + r.h, 0), P.project(r.x + r.w, r.y + r.h, WATER_Z), P.project(r.x, r.y + r.h, WATER_Z)], '#16202c');
+      }
+    }
+    ctx.save();
+    for (const r of this.water) {
+      for (const yy of [r.y, r.y + r.h]) {
+        const a = P.project(r.x, yy, WATER_Z + 1);
+        const b = P.project(r.x + r.w, yy, WATER_Z + 1);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.strokeStyle = 'rgba(56,214,245,0.25)';
+        ctx.lineWidth = 7 * P.project(r.x, yy).s;
+        ctx.stroke();
+        ctx.strokeStyle = '#38c0e4';
+        ctx.lineWidth = Math.max(1.8, 2.6 * a.s);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawBridges(isNight: boolean) {
+    const { ctx, P } = this;
+    for (const br of this.bridges) {
+      const vertical = br.h > br.w;
+      this.rect(br.x + 8, br.y + 10, br.w, br.h, WATER_Z + 0.5, 'rgba(0,0,0,0.52)');
+      // side thickness facing the camera
+      if (vertical) {
+        const xx = P.sinY > 0 ? br.x + br.w : br.x;
+        this.poly([P.project(xx, br.y, BRIDGE_Z), P.project(xx, br.y + br.h, BRIDGE_Z), P.project(xx, br.y + br.h, WATER_Z + 2), P.project(xx, br.y, WATER_Z + 2)], '#1f252e');
+      } else {
+        const yy = P.cosY >= 0 ? br.y + br.h : br.y;
+        this.poly([P.project(br.x, yy, BRIDGE_Z), P.project(br.x + br.w, yy, BRIDGE_Z), P.project(br.x + br.w, yy, WATER_Z + 2), P.project(br.x, yy, WATER_Z + 2)], '#1f252e');
+      }
+      const [d0, d1, d2, d3] = this.rect(br.x, br.y, br.w, br.h, BRIDGE_Z, isNight ? '#29303b' : '#353e4c', '#4a5568', 1);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(185,200,220,0.28)';
+      ctx.lineWidth = Math.max(1, 1.5 * d0.s);
+      ctx.setLineDash([8 * d0.s, 8 * d0.s]);
       ctx.beginPath();
-      ctx.arc(d.x, d.y, 8 + left * 1.2, 0, Math.PI * 2);
+      if (vertical) {
+        ctx.moveTo((d0.x + d1.x) / 2, (d0.y + d1.y) / 2);
+        ctx.lineTo((d3.x + d2.x) / 2, (d3.y + d2.y) / 2);
+      } else {
+        ctx.moveTo((d0.x + d3.x) / 2, (d0.y + d3.y) / 2);
+        ctx.lineTo((d1.x + d2.x) / 2, (d1.y + d2.y) / 2);
+      }
+      ctx.stroke();
+      ctx.restore();
+      // guard rails
+      const rails: Rect[] = vertical ? [{ x: br.x, y: br.y, w: 3, h: br.h }, { x: br.x + br.w - 3, y: br.y, w: 3, h: br.h }] : [{ x: br.x, y: br.y, w: br.w, h: 3 }, { x: br.x, y: br.y + br.h - 3, w: br.w, h: 3 }];
+      for (const r of rails) this.box(r.x, r.y, r.w, r.h, BRIDGE_Z, BRIDGE_Z + 5, '#5b677a', '#394252', 'rgba(0,0,0,0)');
+    }
+  }
+
+  private drawBuilding(world: World, b: Bld, phase: Phase, owned: boolean, isMain: boolean) {
+    const P = this.P;
+    const isNight = phase === 'night';
+    const H = b.height;
+    const g0 = P.project(b.x, b.y), g1 = P.project(b.x + b.w, b.y), g2 = P.project(b.x + b.w, b.y + b.h), g3 = P.project(b.x, b.y + b.h);
+    const r0 = P.project(b.x, b.y, H), r1 = P.project(b.x + b.w, b.y, H), r2 = P.project(b.x + b.w, b.y + b.h, H), r3 = P.project(b.x, b.y + b.h, H);
+    if (Math.max(g0.x, g1.x, g2.x, g3.x, r0.x, r1.x, r2.x, r3.x) < -20 || Math.min(g0.x, g1.x, g2.x, g3.x, r0.x, r1.x, r2.x, r3.x) > this.W + 20) return;
+    if (Math.max(g0.y, g1.y, g2.y, g3.y) < -20 || Math.min(r0.y, r1.y, r2.y, r3.y) > this.H + 20) return;
+    if (P.sinP > 0.02) {
+      const n = isNight ? '#313742' : '#434b59';
+      const w = isNight ? '#353b47' : '#485160';
+      const s = isNight ? '#262b35' : '#363d4a';
+      const e = isNight ? '#1e222b' : '#2c323e';
+      if (P.cosY < 0) this.facade(r0, r1, g1, g0, b, H, n, 1, isNight, owned);
+      if (P.cosY > 0) this.facade(r3, r2, g2, g3, b, H, s, 2, isNight, owned);
+      if (P.sinY < 0) this.facade(r0, r3, g3, g0, b, H, w, 3, isNight, owned);
+      if (P.sinY > 0) this.facade(r1, r2, g2, g1, b, H, e, 4, isNight, owned);
+    }
+    const dusk = phase === 'dusk';
+    let roof = isNight ? '#3c424d' : dusk ? '#464d59' : '#535b69';
+    let rim = 'rgba(210,224,242,0.2)';
+    if (owned) (roof = isNight ? '#273d50' : '#315069'), (rim = '#f0b443');
+    else if (b.kind === 'hospital') (roof = isNight ? '#492b39' : '#5b3648'), (rim = '#d64e7d');
+    else if (b.kind === 'supermarket') (roof = isNight ? '#493c28' : '#5e4d32'), (rim = '#e0a23b');
+    else if (b.kind === 'police') (roof = isNight ? '#2a3646' : '#34445a'), (rim = '#38b9dd');
+    this.poly([r0, r1, r2, r3], roof, rim, owned || b.kind !== 'house' ? 2 : 1);
+
+    const qp = (u: number, v: number) => quad(r0, r1, r2, r3, u, v);
+    const place = world.map.places[b.i];
+    if (isMain) {
+      this.poly([[0.5, 0.22], [0.6, 0.31], [0.58, 0.56], [0.5, 0.72], [0.42, 0.56], [0.4, 0.31]].map(([u, v]) => qp(u, v)), 'rgba(56,214,245,0.18)', 'rgba(232,248,255,0.9)', 1.8);
+      const star = qp(0.5, 0.45);
+      this.ctx.fillStyle = '#f5b841';
+      this.ctx.beginPath();
+      this.ctx.arc(star.x, star.y, 3.2 * r0.s, 0, Math.PI * 2);
+      this.ctx.fill();
+      const fac = world.state.base?.facilities ?? [];
+      if (fac.includes('farm')) this.poly([qp(0.08, 0.12), qp(0.27, 0.12), qp(0.27, 0.34), qp(0.08, 0.34)], 'rgba(76,195,90,0.28)', 'rgba(115,235,125,0.65)', 1.1);
+      if (fac.includes('clinic')) this.poly([qp(0.78, 0.12), qp(0.92, 0.12), qp(0.92, 0.36), qp(0.78, 0.36)], 'rgba(255,85,120,0.24)', 'rgba(255,120,155,0.7)', 1.1);
+      if (fac.includes('workshop')) this.poly([qp(0.08, 0.66), qp(0.27, 0.66), qp(0.27, 0.88), qp(0.08, 0.88)], 'rgba(245,185,75,0.2)', 'rgba(250,200,105,0.75)', 1.1);
+      this.tag(b.x + b.w / 2, b.y + b.h * 0.85, H + 6, `${place.name} · 據點${'★'.repeat(world.state.base?.level ?? 1)}`, '#dff6ff');
+    } else if (owned) {
+      this.tag(b.x + b.w / 2, b.y + b.h / 2, H + 6, place.name, '#dff6ff');
+    } else if (b.kind === 'hospital') {
+      this.poly([qp(0.45, 0.22), qp(0.55, 0.22), qp(0.55, 0.72), qp(0.45, 0.72)], 'rgba(255,232,240,0.88)');
+      this.poly([qp(0.34, 0.39), qp(0.66, 0.39), qp(0.66, 0.55), qp(0.34, 0.55)], 'rgba(255,232,240,0.88)');
+    } else if (b.kind === 'supermarket') {
+      this.poly([qp(0.36, 0.26), qp(0.64, 0.26), qp(0.64, 0.68), qp(0.36, 0.68)], 'rgba(245,185,75,0.16)', 'rgba(250,200,105,0.88)', 1.8);
+      const l1 = qp(0.36, 0.42), l2 = qp(0.64, 0.42);
+      this.ctx.strokeStyle = 'rgba(250,200,105,0.85)';
+      this.ctx.lineWidth = 1.6;
+      this.ctx.beginPath(); this.ctx.moveTo(l1.x, l1.y); this.ctx.lineTo(l2.x, l2.y); this.ctx.stroke();
+    } else if (b.kind === 'police') {
+      this.poly([[0.5, 0.24], [0.6, 0.32], [0.58, 0.54], [0.5, 0.68], [0.42, 0.54], [0.4, 0.32]].map(([u, v]) => qp(u, v)), 'rgba(56,214,245,0.12)', 'rgba(200,235,255,0.7)', 1.5);
+    } else {
+      this.poly([qp(0.1, 0.1), qp(0.9, 0.1), qp(0.9, 0.9), qp(0.1, 0.9)], 'rgba(10,14,20,0.18)', 'rgba(255,255,255,0.06)', 1);
+      if (H >= 46 && P.sinP > 0.06) this.box(b.x + b.w * 0.22, b.y + b.h * 0.22, b.w * 0.36, b.h * 0.34, H, H + 8, isNight ? '#474f5c' : '#5e6878', isNight ? '#252a33' : '#363d4a');
+    }
+    if (!owned && b.kind !== 'house') {
+      const st = world.state.stock[b.i];
+      const n = b.kind === 'supermarket' ? st.food : b.kind === 'police' ? st.ammo : st.med;
+      this.tag(b.x + b.w / 2, b.y + b.h * 0.86, H + 6, place.name, KIND_TAG[b.kind], n);
+    }
+  }
+
+  private facade(tl: Pt, tr: Pt, br: Pt, bl: Pt, b: Bld, H: number, fill: string, face: number, isNight: boolean, lit: boolean) {
+    this.poly([tl, tr, br, bl], fill, 'rgba(180,200,225,0.12)', 0.8);
+    const floors = Math.max(2, Math.min(7, Math.floor(H / 12)));
+    const span = face === 1 || face === 2 ? b.w : b.h;
+    const cols = Math.max(3, Math.min(8, Math.floor(span / 20)));
+    for (let f = 0; f < floors; f++) {
+      const v0 = 0.12 + (f / floors) * 0.78;
+      const v1 = v0 + 0.46 / floors;
+      for (let c = 0; c < cols; c++) {
+        const u0 = 0.08 + (c / cols) * 0.84;
+        const u1 = u0 + 0.58 / cols;
+        const hsh = Math.sin(b.seed * 19.3 + face * 7.1 + f * 31.7 + c * 13.9) * 43758.5453;
+        const fr = hsh - Math.floor(hsh);
+        let col = 'rgba(15,22,32,0.34)';
+        if (isNight) {
+          col = 'rgba(8,12,18,0.56)';
+          if (lit && fr > 0.48) col = 'rgba(130,232,255,0.52)';
+          else if (lit && fr > 0.34) col = 'rgba(255,215,130,0.42)';
+        }
+        this.poly([quad(tl, tr, br, bl, u0, v0), quad(tl, tr, br, bl, u1, v0), quad(tl, tr, br, bl, u1, v1), quad(tl, tr, br, bl, u0, v1)], col);
+      }
+    }
+  }
+
+  private tag(wx: number, wy: number, wz: number, text: string, color: string, pips = -1) {
+    const pt = this.P.project(wx, wy, wz);
+    if (!this.onScreen(pt, 100)) return;
+    const { ctx } = this;
+    ctx.save();
+    ctx.font = `700 ${Math.max(10, Math.round(11 * Math.min(1.2, pt.s)))}px "PingFang HK","Microsoft JhengHei",system-ui,sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(text).width + 12;
+    const h = pips >= 0 ? 26 : 18;
+    ctx.fillStyle = 'rgba(10,14,21,0.72)';
+    ctx.fillRect(pt.x - w / 2, pt.y - 9, w, h);
+    ctx.fillStyle = color;
+    ctx.fillText(text, pt.x, pt.y + 0.5);
+    if (pips >= 0) {
+      for (let k = 0; k < 5; k++) {
+        ctx.fillStyle = k < pips ? color : 'rgba(255,255,255,0.12)';
+        ctx.fillRect(pt.x - 22 + k * 9, pt.y + 10, 6, 3);
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawBlueprint(x: number, y: number, kind: 'wall' | 'tower', f: number, queued: boolean, lvl: number) {
+    const { ctx } = this;
+    const col = queued ? 'rgba(240,180,67,0.9)' : 'rgba(56,214,245,0.8)';
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    if (kind === 'tower') {
+      const pt = this.P.project(x, y, 0.5);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.4;
+      this.ellipse(pt, 8);
       ctx.stroke();
       ctx.setLineDash([]);
-    }
-
-    for (const c of state.crates) {
-      ctx.fillStyle = COLORS.crate;
-      ctx.fillRect(c.x - 6, c.y - 6, 12, 12);
-      ctx.fillStyle = '#17130a';
-      ctx.font = '700 9px system-ui, sans-serif';
-      ctx.fillText(c.need === 'food' ? '食' : c.need === 'ammo' ? '彈' : '藥', c.x, c.y + 0.5);
-    }
-
-    // shots
-    ctx.strokeStyle = COLORS.shot;
-    ctx.lineWidth = 1.2;
-    for (const sh of world.fx.shots) {
-      ctx.beginPath();
-      ctx.moveTo(sh.x1, sh.y1);
-      ctx.lineTo(sh.x2, sh.y2);
-      ctx.stroke();
-    }
-
-    // blasts
-    for (const b of world.fx.blasts) {
-      const age = state.tick - b.t;
-      ctx.fillStyle = `rgba(255, 170, 60, ${0.5 - age * 0.06})`;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, 8 + age * 3.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // zombies
-    for (const z of state.zombies) {
-      const x = lerp(z.px, z.x);
-      const y = lerp(z.py, z.y);
-      ctx.fillStyle = COLORS[z.kind];
-      ctx.beginPath();
-      ctx.arc(x, y, ZOMBIES[z.kind].radius, 0, Math.PI * 2);
-      ctx.fill();
-      if (z.kind === 'brute') {
-        ctx.strokeStyle = '#ff6a4d';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      } else if (z.kind === 'bomber') {
-        ctx.strokeStyle = `rgba(255, 240, 120, ${0.5 + 0.5 * Math.sin(opt.now / 120)})`;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+      if (f > 0) {
+        const top = this.P.project(x, y, TOWER_Z * f);
+        ctx.strokeStyle = 'rgba(56,214,245,0.6)';
+        ctx.lineWidth = Math.max(2, 4 * pt.s);
+        ctx.beginPath(); ctx.moveTo(pt.x, pt.y); ctx.lineTo(top.x, top.y); ctx.stroke();
       }
+    } else {
+      this.rect(x - 7, y - 7, 14, 14, 0.5, undefined, col, 1.2);
+      ctx.setLineDash([]);
+      if (f > 0) this.box(x - 7, y - 7, 14, 14, 0, WALL_H[lvl] * f, 'rgba(56,214,245,0.35)', 'rgba(56,214,245,0.18)', col);
     }
+    ctx.restore();
+  }
 
-    // squads: faint line from each member to the leader, star over the leader
-    const byId = new Map(state.humans.map((h) => [h.id, h]));
-    for (const q of state.squads) {
-      if (q.members.length < 2) continue;
-      const leader = byId.get(q.leader);
-      if (!leader) continue;
-      const lx = lerp(leader.px, leader.x);
-      const ly = lerp(leader.py, leader.y);
-      ctx.strokeStyle = 'rgba(217, 164, 65, 0.28)';
-      ctx.lineWidth = 1;
-      for (const id of q.members) {
-        const m = byId.get(id);
-        if (!m || m === leader) continue;
-        ctx.beginPath();
-        ctx.moveTo(lerp(m.px, m.x), lerp(m.py, m.y));
-        ctx.lineTo(lx, ly);
-        ctx.stroke();
-      }
-      ctx.fillStyle = COLORS.soldier;
-      ctx.font = '10px system-ui, sans-serif';
-      ctx.fillText('★', lx, ly - 16);
+  private drawTower(x: number, y: number) {
+    const { ctx, P } = this;
+    const base = P.project(x, y, 0);
+    const top = P.project(x, y, TOWER_Z);
+    ctx.strokeStyle = '#47657d';
+    ctx.lineWidth = Math.max(2.5, 4.5 * base.s);
+    ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(top.x, top.y); ctx.stroke();
+    ctx.fillStyle = '#172331';
+    ctx.strokeStyle = '#38d6f5';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(top.x, top.y, 7 * top.s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(top.x, top.y, 2.5 * top.s, 0, Math.PI * 2); ctx.fill();
+  }
+
+  private drawTree(t: [number, number, number], isNight: boolean, pitch: number) {
+    const { ctx, P } = this;
+    const [x, y, r] = t;
+    const crown = P.project(x, y, 14);
+    if (!this.onScreen(crown)) return;
+    const sh = P.project(x + 8, y + 8, 0);
+    ctx.fillStyle = 'rgba(0,0,0,0.36)';
+    this.ellipse(sh, r);
+    ctx.fill();
+    if (pitch > 0.08) {
+      const base = P.project(x, y, 0);
+      ctx.strokeStyle = '#3a2d22';
+      ctx.lineWidth = Math.max(2, 3 * base.s);
+      ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(crown.x, crown.y); ctx.stroke();
     }
+    ctx.fillStyle = isNight ? '#2e432c' : '#3e5a3b';
+    ctx.beginPath(); ctx.arc(crown.x, crown.y, r * crown.s, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = isNight ? '#3c5739' : '#4f704b';
+    ctx.beginPath(); ctx.arc(crown.x - 2 * crown.s, crown.y - 2 * crown.s, r * 0.55 * crown.s, 0, Math.PI * 2); ctx.fill();
+  }
 
-    // people
-    let selected: Human | null = null;
-    for (const h of state.humans) {
-      const x = lerp(h.px, h.x);
-      const y = lerp(h.py, h.y);
-      if (h.id === opt.selected) selected = h;
-      if (h.kind === 'soldier') {
-        ctx.fillStyle = CLASS_COLOR[h.cls ?? 'rifle'];
-        ctx.beginPath();
-        ctx.arc(x, y, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#0e1113';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        // hp bar
-        ctx.fillStyle = 'rgba(0,0,0,0.6)';
-        ctx.fillRect(x - 7, y - 11, 14, 3);
-        ctx.fillStyle = h.hp > 0.5 ? '#6fa37a' : h.hp > 0.25 ? '#d9a441' : '#c4553f';
-        ctx.fillRect(x - 7, y - 11, 14 * Math.max(0, h.hp), 3);
-        if (h.cls && h.cls !== 'rifle') {
-          ctx.fillStyle = '#0e1113';
-          ctx.font = '700 7px system-ui, sans-serif';
-          ctx.fillText(CLASS_LETTER[h.cls], x, y + 0.5);
-        }
-      } else {
-        ctx.fillStyle = h.recruited ? COLORS.follower : COLORS.civilian;
-        ctx.beginPath();
-        ctx.arc(x, y, 3.8, 0, Math.PI * 2);
-        ctx.fill();
-        if (h.job) {
-          // tiny badge for the civilian's job in the base
-          ctx.fillStyle = JOB_COLOR[h.job];
-          ctx.beginPath();
-          ctx.arc(x + 3.5, y - 3.5, 2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-
-    if (selected) {
-      const x = lerp(selected.px, selected.x);
-      const y = lerp(selected.py, selected.y);
-      ctx.strokeStyle = '#ffffff';
+  private drawCrate(x: number, y: number, zAir: number, need: string) {
+    const { ctx, P } = this;
+    const gz = this.gz(x, y);
+    const z = gz + zAir;
+    if (zAir > 2) {
+      const g = P.project(x, y, gz);
+      const a = P.project(x, y, z);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(245,184,65,0.55)';
+      ctx.setLineDash([4, 4]);
       ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(g.x, g.y); ctx.lineTo(a.x, a.y); ctx.stroke();
+      ctx.setLineDash([]);
+      const para = P.project(x, y, z + 22);
+      ctx.fillStyle = 'rgba(255,240,200,0.85)';
+      ctx.beginPath(); ctx.arc(para.x, para.y, 11 * para.s, Math.PI, 0); ctx.fill();
+      ctx.restore();
+    }
+    this.box(x - 7, y - 7, 14, 14, z, z + 10, '#f5b841', '#946616');
+    const pt = P.project(x, y, z + 10);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const sz = 26 * pt.s;
+    ctx.drawImage(SPR.amber, pt.x - sz / 2, pt.y - sz / 2, sz, sz);
+    ctx.restore();
+    ctx.fillStyle = '#2a1d06';
+    ctx.font = `700 ${Math.max(7, 8 * pt.s)}px system-ui,sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(need === 'food' ? '糧' : need === 'ammo' ? '彈' : '藥', pt.x, pt.y + 0.5);
+  }
+
+  private drawParaSoldier(x: number, y: number, z: number) {
+    const { ctx, P } = this;
+    const g = P.project(x, y, 0);
+    const a = P.project(x, y, z + 8);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(g.x, g.y); ctx.lineTo(a.x, a.y); ctx.stroke();
+    ctx.setLineDash([]);
+    const para = P.project(x, y, z + 26);
+    ctx.fillStyle = 'rgba(215,242,255,0.9)';
+    ctx.beginPath(); ctx.arc(para.x, para.y, 12 * para.s, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(a.x, a.y, 3.3 * a.s, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  private drawFire(f: Fire, now: number) {
+    const { ctx, P } = this;
+    const gz = this.gz(f.x, f.y);
+    const fl = this.flick(f, now);
+    if (fl <= 0) return;
+    const t = now / 1000;
+    const base = P.project(f.x, f.y, gz + 0.5);
+    ctx.fillStyle = 'rgba(20,10,6,0.72)';
+    this.ellipse(base, f.r * 0.62);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255,110,22,${0.75 * fl})`;
+    this.ellipse(base, f.r * 0.38);
+    ctx.fill();
+    for (let i = 0; i < 5; i++) {
+      const ang = (i / 5) * Math.PI * 2 + f.seed;
+      const dist = i === 0 ? 0 : f.r * 0.28;
+      const sway = Math.sin(t * (12 + i * 2.5) + f.seed + i) * 5;
+      const fx = f.x + Math.cos(ang) * dist;
+      const fy = f.y + Math.sin(ang) * dist;
+      const h = (18 + (i === 0 ? 14 : 6) + Math.sin(t * 19 + i * 3 + f.seed) * 5) * fl;
+      const pB = P.project(fx, fy, gz + 1);
+      const pT = P.project(fx + sway, fy, gz + h);
+      const hw = (i === 0 ? 6.5 : 4.2) * fl * pB.s;
+      ctx.fillStyle = `rgba(255,86,18,${0.82 * fl})`;
       ctx.beginPath();
-      ctx.arc(x, y, 10, 0, Math.PI * 2);
-      ctx.stroke();
-      // planned route
-      if (selected.path.length) {
-        ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-        ctx.setLineDash([3, 4]);
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        for (const t of selected.path) {
-          const c = tileCenter(map, t);
-          ctx.lineTo(c.x, c.y);
-        }
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      if (opt.debug && selected.kind === 'soldier') {
-        // what's on this soldier's squad blackboard
-        const q = state.squads.find((sq) => sq.id === selected!.squadId);
-        for (const b of q?.board ?? []) {
-          ctx.strokeStyle = b.kind === 'threat' ? '#ff6a4d' : b.kind === 'help' ? '#ffffff' : COLORS.follower;
-          ctx.setLineDash([2, 3]);
-          ctx.beginPath();
-          ctx.arc(b.x, b.y, b.kind === 'threat' ? 4 * TILE : 10, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-        this.drawScores(selected, x, y, cam.zoom);
-      }
+      ctx.moveTo(pB.x - hw, pB.y);
+      ctx.quadraticCurveTo(pB.x - hw * 0.6, (pB.y + pT.y) / 2, pT.x, pT.y);
+      ctx.quadraticCurveTo(pB.x + hw * 0.6, (pB.y + pT.y) / 2, pB.x + hw, pB.y);
+      ctx.closePath();
+      ctx.fill();
+      const pM = P.project(fx + sway / 2, fy, gz + h * 0.62);
+      ctx.fillStyle = `rgba(255,232,130,${0.9 * fl})`;
+      ctx.beginPath();
+      ctx.moveTo(pB.x - hw * 0.48, pB.y);
+      ctx.lineTo(pM.x, pM.y);
+      ctx.lineTo(pB.x + hw * 0.48, pB.y);
+      ctx.closePath();
+      ctx.fill();
     }
   }
 
-  /** Debug: every action's score above the selected soldier. */
-  private drawScores(h: Human, x: number, y: number, zoom: number) {
+  private drawCivilian(x: number, y: number, h: Human) {
     const { ctx } = this;
+    const pt = this.P.project(x, y, this.gz(x, y) + 5);
+    if (!this.onScreen(pt)) return;
+    ctx.fillStyle = h.recruited ? '#b9f5c8' : '#9ddff2';
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, 2.8 * pt.s, 0, Math.PI * 2); ctx.fill();
+    if (h.job) {
+      ctx.fillStyle = JOB_COLOR[h.job] ?? '#f5b841';
+      ctx.fillRect(pt.x + 2.4 * pt.s, pt.y - 2.4 * pt.s, 2.6 * pt.s, 2.6 * pt.s);
+    }
+  }
+
+  private drawSoldier(x: number, y: number, zUp: number, h: Human, leader: boolean, gScale: number, pitch: number) {
+    const { ctx, P } = this;
+    const gz = this.gz(x, y);
+    const base = P.project(x, y, gz + zUp);
+    const head = P.project(x, y, gz + zUp + 8);
+    if (!this.onScreen(head)) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const sz = 20 * Math.max(0.65, gScale * 0.85) * head.s;
+    ctx.drawImage(SPR.white, head.x - sz / 2, head.y - sz / 2, sz, sz);
+    ctx.restore();
+    if (pitch > 0.15) {
+      ctx.strokeStyle = 'rgba(200,225,245,0.65)';
+      ctx.lineWidth = Math.max(1.5, 2.2 * head.s);
+      ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(head.x, head.y); ctx.stroke();
+    }
+    ctx.fillStyle = '#0c1017';
+    ctx.beginPath(); ctx.arc(head.x, head.y, 4.6 * head.s, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = CLASS_CORE[h.cls ?? 'rifle'];
+    ctx.beginPath(); ctx.arc(head.x, head.y, 3.3 * head.s, 0, Math.PI * 2); ctx.fill();
+    if (leader) {
+      ctx.strokeStyle = '#f5b841';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(head.x, head.y, 6.8 * head.s, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (h.hp < 0.99) {
+      ctx.strokeStyle = h.hp > 0.5 ? 'rgba(110,225,115,0.9)' : h.hp > 0.25 ? 'rgba(240,180,67,0.9)' : 'rgba(255,79,109,0.95)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, 9 * head.s, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, h.hp));
+      ctx.stroke();
+    }
+  }
+
+  private drawZombie(x: number, y: number, kind: string, id: number, gScale: number, now: number) {
+    const { ctx } = this;
+    const pt = this.P.project(x, y, this.gz(x, y) + (kind === 'brute' ? 9 : 5));
+    if (!this.onScreen(pt)) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    let spr = SPR.green;
+    let sz = (kind === 'runner' ? 25 : 28) * gScale * pt.s;
+    if (kind === 'brute') (spr = SPR.purple), (sz = 52 * gScale * pt.s);
+    else if (kind === 'bomber') (spr = SPR.crimson), (sz = 42 * gScale * (0.85 + Math.sin(now / 110 + id) * 0.2) * pt.s);
+    ctx.drawImage(spr, pt.x - sz / 2, pt.y - sz / 2, sz, sz);
+    ctx.restore();
+    ctx.fillStyle = kind === 'brute' ? '#f0c4ff' : kind === 'bomber' ? '#ffb3be' : '#baff9c';
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, (kind === 'brute' ? 3.8 : kind === 'bomber' ? 3 : 2.1) * pt.s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  private drawRally(x: number, y: number, now: number, pitch: number) {
+    const { ctx, P } = this;
+    const p = (now / 1400) % 1;
+    const pt = P.project(x, y, this.gz(x, y) + 1);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(SPR.cyan, pt.x - 24 * pt.s, pt.y - 24 * pt.s, 48 * pt.s, 48 * pt.s);
+    ctx.restore();
+    ctx.save();
+    ctx.strokeStyle = `rgba(56,214,245,${0.78 * (1 - p)})`;
+    ctx.lineWidth = 1.8;
+    this.ellipse(pt, 12 + p * 22);
+    ctx.stroke();
+    ctx.strokeStyle = '#38d6f5';
+    ctx.lineWidth = 2;
+    this.ellipse(pt, 12);
+    ctx.stroke();
+    if (pitch > 0.12) {
+      const top = P.project(x, y, 26);
+      ctx.strokeStyle = 'rgba(56,214,245,0.75)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(pt.x, pt.y); ctx.lineTo(top.x, top.y); ctx.stroke();
+      ctx.fillStyle = '#38d6f5';
+      ctx.beginPath(); ctx.arc(top.x, top.y, 3 * top.s, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawSelection(world: World, h: Human, p: { x: number; y: number }, debug: boolean, zoom: number) {
+    const { ctx, P } = this;
+    const { map, state } = world;
+    const g = P.project(p.x, p.y, this.gz(p.x, p.y) + 0.5);
+    ctx.strokeStyle = '#38d6f5';
+    ctx.lineWidth = 1.5;
+    this.ellipse(g, 12);
+    ctx.stroke();
+    if (h.path.length) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56,214,245,0.4)';
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(g.x, g.y);
+      for (const t of h.path) {
+        const c = tileCenter(map, t);
+        const q = P.project(c.x, c.y, this.gz(c.x, c.y) + 0.5);
+        ctx.lineTo(q.x, q.y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (!debug || h.kind !== 'soldier') return;
+    const sq = state.squads.find((s) => s.id === h.squadId);
+    ctx.save();
+    for (const b of sq?.board ?? []) {
+      ctx.strokeStyle = b.kind === 'threat' ? '#ff4f6d' : b.kind === 'help' ? '#ffffff' : '#4cff50';
+      ctx.setLineDash([2, 3]);
+      this.ellipse(P.project(b.x, b.y, 0.5), b.kind === 'threat' ? 4 * TILE : 10);
+      ctx.stroke();
+    }
+    ctx.restore();
+    const head = P.project(p.x, p.y, 10);
     const entries = Object.entries(h.scores).sort((a, b) => b[1] - a[1]);
-    const size = 11 / zoom;
-    ctx.font = `${size}px ui-monospace, monospace`;
+    ctx.font = '11px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    const lineH = size * 1.25;
-    const top = y - 16 / zoom - entries.length * lineH;
-    ctx.fillStyle = 'rgba(0,0,0,0.7)';
-    ctx.fillRect(x + 12 / zoom, top - lineH / 2, 92 / zoom, entries.length * lineH + 4 / zoom);
+    ctx.textBaseline = 'middle';
+    const lh = 13.5;
+    const top = head.y - 16 - entries.length * lh;
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(head.x + 12, top - lh / 2, 100, entries.length * lh + 4);
     entries.forEach(([k, v], i) => {
-      ctx.fillStyle = k === h.action ? '#d9a441' : '#e6e2d8';
-      ctx.fillText(`${k.padEnd(8)} ${v.toFixed(2)}`, x + 16 / zoom, top + i * lineH);
+      ctx.fillStyle = k === h.action ? '#f0b443' : '#e6edf5';
+      ctx.fillText(`${k.padEnd(8)} ${v.toFixed(2)}`, head.x + 16, top + i * lh);
     });
     ctx.textAlign = 'center';
+    void zoom;
   }
 }
+
+function quad(p0: { x: number; y: number }, p1: { x: number; y: number }, p2: { x: number; y: number }, p3: { x: number; y: number }, u: number, v: number) {
+  const tx = p0.x + (p1.x - p0.x) * u;
+  const ty = p0.y + (p1.y - p0.y) * u;
+  const bx = p3.x + (p2.x - p3.x) * u;
+  const by = p3.y + (p2.y - p3.y) * u;
+  return { x: tx + (bx - tx) * v, y: ty + (by - ty) * v };
+}
+

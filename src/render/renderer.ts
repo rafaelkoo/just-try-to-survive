@@ -153,13 +153,14 @@ export class Renderer {
       y: p.y * TILE + 4,
       w: p.w * TILE - 8,
       h: p.h * TILE - 8,
-      height: 12 + 12 * placeFloors(p), // one storey per workplace floor
+      // one storey per workplace floor; real cities (Hong Kong towers) are squashed a little and capped
+      height: map.kind === 'real' ? Math.min(260, 10 + 6 * placeFloors(p)) : 12 + 12 * placeFloors(p),
       seed: i * 13 + 7,
       kind: p.kind,
     }));
-    // parks: whole blocks of park tiles
+    // parks: whole blocks of park tiles (real maps: any run of park tiles, merged into rectangles below)
     this.parks = [];
-    for (let y0 = ROAD; y0 < map.h; y0 += BLOCK) {
+    for (let y0 = ROAD; map.kind !== 'real' && y0 < map.h; y0 += BLOCK) {
       for (let x0 = ROAD; x0 < map.w; x0 += BLOCK) {
         if (map.tiles[y0 * map.w + x0] !== T.Park) continue;
         const s = BLOCK - ROAD;
@@ -202,12 +203,23 @@ export class Renderer {
       return out;
     };
     this.water = runs((x, y) => map.tiles[y * map.w + x] === T.Water);
+    if (map.kind === 'real') {
+      rowsWithWater.clear(); // no generated bridges on real maps
+      for (const r of runs((x, y) => map.tiles[y * map.w + x] === T.Park)) {
+        const park: Park = { ...r, trees: [] };
+        const n = Math.floor((r.w * r.h) / (TILE * TILE * 6));
+        for (let k = 0; k < n; k++) park.trees.push([r.x + 6 + rng.next() * Math.max(1, r.w - 12), r.y + 6 + rng.next() * Math.max(1, r.h - 12), 5 + rng.next() * 5]);
+        this.parks.push(park);
+      }
+    }
     this.bridges = runs((x, y) => rowsWithWater.has(y) && map.tiles[y * map.w + x] === T.Road);
     for (const y of rowsWithWater) for (let x = 0; x < map.w; x++) if (map.tiles[y * map.w + x] === T.Road) this.bridgeTile[y * map.w + x] = 1;
     // dashed centre line down every street
     this.lanes = { v: [], h: [] };
-    for (let k = 0; k * BLOCK < map.w; k++) this.lanes.v.push((k * BLOCK + 1) * TILE);
-    for (let k = 0; k * BLOCK < map.h; k++) this.lanes.h.push((k * BLOCK + 1) * TILE);
+    if (map.kind !== 'real') {
+      for (let k = 0; k * BLOCK < map.w; k++) this.lanes.v.push((k * BLOCK + 1) * TILE);
+      for (let k = 0; k * BLOCK < map.h; k++) this.lanes.h.push((k * BLOCK + 1) * TILE);
+    }
     this.fires = [];
     this.ripples = [];
     this.seenBlasts.clear();
@@ -305,6 +317,37 @@ export class Renderer {
       if (P.cosY < 0) this.poly([g0, g1, b1, b0], '#3d3a35');
       if (P.sinY > 0) this.poly([g1, g2, b2, b1], '#34312d');
       if (P.sinY < 0) this.poly([g0, g3, b3, b0], '#34312d');
+    }
+
+    // 1b. real maps: open ground is paved; the OSM roads are asphalt strips on top, major ones with a centre line
+    if (map.kind === 'real' && map.real) {
+      this.rect(0, 0, MW, MH, 0.05, '#8d8a82');
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const pass of [0, 1]) {
+        for (const r of map.real.roads) {
+          ctx.beginPath();
+          for (let k = 0; k + 1 < r.pts.length; k += 2) {
+            const q = P.project(r.pts[k], r.pts[k + 1], 0.1);
+            if (k === 0) ctx.moveTo(q.x, q.y);
+            else ctx.lineTo(q.x, q.y);
+          }
+          const sc = P.project(r.pts[0], r.pts[1]).s;
+          if (pass === 0) {
+            ctx.strokeStyle = r.w >= 2 ? '#55585b' : '#7a776f';
+            ctx.lineWidth = Math.max(1, r.w * TILE * sc);
+            ctx.setLineDash([]);
+          } else {
+            if (!r.major) continue;
+            ctx.strokeStyle = 'rgba(236,234,222,0.6)';
+            ctx.lineWidth = Math.max(1, 1.2 * sc);
+            ctx.setLineDash([10 * sc, 12 * sc]);
+          }
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
     }
 
     // 2. curbs under every block

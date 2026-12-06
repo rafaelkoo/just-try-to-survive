@@ -1,6 +1,7 @@
 // IndexedDB save: one current run + small settings/meta records.
 // Every call fails soft — a broken store must never crash the game.
 import { SAVE_VERSION, WorldState } from '../sim/world';
+import type { GameMap } from '../sim/map';
 import { Meta, EMPTY_META } from '../sim/meta';
 
 const DB_NAME = 'just-try-to-survive';
@@ -109,3 +110,24 @@ export const loadMeta = async (): Promise<Meta> => {
   m.perks = { ...(m.perks ?? {}) };
   return m;
 };
+
+// ── real-city maps (downloaded once from OpenStreetMap, then played offline) ──
+export interface StoredRealMap {
+  key: string;
+  savedAt: number;
+  map: GameMap;
+}
+export interface RealMapEntry {
+  key: string;
+  name: string;
+  savedAt: number;
+}
+export const saveRealMap = async (m: StoredRealMap) => {
+  const ok = await put(`realmap:${m.key}`, m);
+  const list = (await get<RealMapEntry[]>('realmaps')) ?? [];
+  const next = [{ key: m.key, name: m.map.real?.name ?? m.key, savedAt: m.savedAt }, ...list.filter((e) => e.key !== m.key)].slice(0, 12);
+  await put('realmaps', next);
+  return ok;
+};
+export const loadRealMap = (key: string) => get<StoredRealMap>(`realmap:${key}`);
+export const listRealMaps = async () => (await get<RealMapEntry[]>('realmaps')) ?? [];

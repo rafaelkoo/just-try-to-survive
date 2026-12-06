@@ -33,6 +33,7 @@ import { logText, logTime, ACTION_LABEL } from './ui/logText';
 import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map';
+import { getRealMap, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
 import { PERKS, PERK_COST, MAX_PERK } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
 import { EXTRA, costText, PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
@@ -41,7 +42,7 @@ import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
 import { canSend } from './sim/expedition';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
-import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta } from './save/save';
+import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta, listRealMaps } from './save/save';
 
 const AUTOSAVE_MS = 30_000;
 const TICK_MS = 1000 / TICKS_PER_SECOND;
@@ -1203,20 +1204,63 @@ function showHelp(after: () => void) {
 }
 
 function newRun() {
-  const maps = availableMaps(meta);
-  if (maps.length === 1) return void startRun('grid');
+  const maps = [...availableMaps(meta), 'real' as MapKind];
   menuOpen = true;
   hud.sheet(
     '揀地圖',
     maps.map((k) => `${MAP_LABEL[k]}：${MAP_DESC[k]}`).join('\n'),
-    maps.map((k, i) => ({ label: MAP_LABEL[k], primary: i === 0, onClick: () => void startRun(k) })),
+    maps.map((k, i) => ({ label: MAP_LABEL[k], primary: i === 0, onClick: () => (k === 'real' ? void openRealPicker() : void startRun(k)) })),
   );
 }
 
-async function startRun(mapKind: MapKind) {
+/** Real-city map: presets, a place name to search, or a map downloaded before. */
+async function openRealPicker() {
+  menuOpen = true;
+  const stored = await listRealMaps();
+  const box = el('div');
+  const input = el('input') as HTMLInputElement;
+  input.type = 'text';
+  input.placeholder = '打地名，例如：旺角、Bracknell';
+  input.className = 'textin';
+  const go = el('button', 'btn on', '🔎 搵呢個地方');
+  go.onclick = () => {
+    const q = input.value.trim();
+    if (q) void downloadAndStart(q, q);
+  };
+  box.append(input, go);
+  hud.sheet(
+    '🗺 真實地圖',
+    `會喺 OpenStreetMap 下載一塊 ${REAL_W}×${REAL_H} 米嘅真實街區（要上網，大約 10–60 秒）。下載過嘅地圖會留喺手機，之後冇網都玩得。`,
+    [
+      ...stored.map((m) => ({ label: `📦 ${m.name}（已下載）`, onClick: () => void startStored(m.key) })),
+      ...PRESETS.map((p) => ({ label: `📍 ${p.label}`, onClick: () => void downloadAndStart(p.q, p.label) })),
+      { label: '返回', onClick: () => newRun() },
+    ],
+    box,
+    () => newRun(),
+  );
+}
+
+async function downloadAndStart(q: string, label: string) {
+  menuOpen = true;
+  hud.showTicker('🗺 準備下載地圖…');
+  try {
+    const key = await getRealMap(q, label, (s) => hud.showTicker(`🗺 ${s}`));
+    await startRun('real', key);
+  } catch (e) {
+    hud.sheet('下載唔到地圖', `${(e as Error).message}\n檢查吓有冇網，或者揀第二個地方再試。`, [{ label: '返回', primary: true, onClick: () => void openRealPicker() }]);
+  }
+}
+
+async function startStored(key: string) {
+  if (await restoreRealMap(key)) await startRun('real', key);
+  else hud.toast('搵唔到呢個地圖，要重新下載');
+}
+
+async function startRun(mapKind: MapKind, realKey?: string) {
   await clearRun();
   startWorld(
-    newWorld(randomSeed(), { mapKind, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
+    newWorld(randomSeed(), { mapKind, realKey, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
   );
   menuOpen = false;
   speed = 0;
@@ -1293,7 +1337,9 @@ registerSW({
   meta = await loadMeta();
   void requestPersistence();
   resize();
-  const saved = await loadRun();
+  let saved = await loadRun();
+  // a run on a real-city map needs that map back from storage first
+  if (saved?.state.realKey && !(await restoreRealMap(saved.state.realKey))) saved = undefined;
   if (saved) {
     const loaded = loadWorld(saved.state);
     loaded.state.auto ??= settings.auto;

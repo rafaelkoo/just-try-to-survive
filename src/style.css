@@ -278,3 +278,4 @@ html, body {
 .t-ico.c-purple { color: #c060ff; filter: drop-shadow(0 0 5px rgba(192, 96, 255, 0.38)); }
 .t-ico.c-coral  { color: #ff5a7a; filter: drop-shadow(0 0 4px rgba(255, 90, 122, 0.32)); }
 .t-ico.c-orange { color: #ff8c38; filter: drop-shadow(0 0 4px rgba(255, 140, 56, 0.32)); }
+.textin { width: 100%; box-sizing: border-box; min-height: 44px; margin: 6px 0; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,0.06); color: var(--text); font-size: 16px; }

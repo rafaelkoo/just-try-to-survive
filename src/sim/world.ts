@@ -232,6 +232,7 @@ export interface WorldState {
   version: number;
   seed: number;
   mapKind?: MapKind; // layer 3 (missing = grid)
+  realKey?: string; // real-city map: the stored map's key
   tick: number;
   rng: number;
   nextId: number;
@@ -286,6 +287,7 @@ export interface World {
 
 export interface NewRunOptions {
   mapKind?: MapKind;
+  realKey?: string;
   bonusMoney?: number;
   auto?: boolean;
   classes?: SoldierClass[];
@@ -300,12 +302,13 @@ function emptyFx(): Fx {
 
 export function newWorld(seed: number, opts: NewRunOptions = {}): World {
   const mapKind = opts.mapKind ?? 'grid';
-  const map = generateMap(seed, mapKind);
+  const map = generateMap(seed, mapKind, 7, 9, opts.realKey);
   const rng = new Rng(seed);
   const state: WorldState = {
     version: SAVE_VERSION,
     seed,
     mapKind,
+    realKey: opts.realKey,
     tick: 0,
     rng: 0,
     nextId: 1,
@@ -344,7 +347,7 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
 }
 
 export function loadWorld(state: WorldState): World {
-  const map = generateMap(state.seed, state.mapKind ?? 'grid');
+  const map = generateMap(state.seed, state.mapKind ?? 'grid', 7, 9, state.realKey);
   // fields added after layer 1 — fill in so older saves keep working
   state.squads ??= [];
   state.base ??= null;

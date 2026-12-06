@@ -11,18 +11,20 @@ export const enum T {
 }
 
 /** grid: the original city · river: a river cuts the city, only some bridges · suburb: houses and parks, few key places */
-export type MapKind = 'grid' | 'river' | 'suburb';
+export type MapKind = 'grid' | 'river' | 'suburb' | 'real';
 
 export const MAP_LABEL: Record<MapKind, string> = {
   grid: '🏙 市中心',
   river: '🌉 河畔城',
   suburb: '🏡 郊區',
+  real: '🗺 真實地圖',
 };
 
 export const MAP_DESC: Record<MapKind, string> = {
   grid: '標準城市，街道四通八達。',
   river: '一條河將城市切開，只有幾條橋。橋頭係兵家必爭之地。',
   suburb: '多民居、多公園，但超市、警署、醫院各得一間，物資要靠搜屋。',
+  real: '打個地名（例如旺角），用 OpenStreetMap 嘅真實街道同大廈。要上網下載一次，之後離線都玩得。',
 };
 
 export type PlaceKind = 'supermarket' | 'police' | 'hospital' | 'house';
@@ -62,8 +64,18 @@ export function placeRooms(p: Place): number {
   return Math.min((p.w - 2) * (p.h - 2), placeFloors(p) * perFloor);
 }
 
+/** Real-city maps, converted from OpenStreetMap and kept on the phone; generateMap looks them up by key. */
+const REAL = new Map<string, GameMap>();
+export function registerRealMap(key: string, m: GameMap) {
+  REAL.set(key, m);
+}
+export const realMap = (key: string) => REAL.get(key);
+
 export interface GameMap {
   kind: MapKind;
+  /** real maps: the key they're stored under, and what to draw on the ground */
+  realKey?: string;
+  real?: import('./osm').RealMapInfo;
   w: number;
   h: number;
   tiles: Uint8Array;
@@ -80,7 +92,13 @@ const KIND_NAME: Record<PlaceKind, string> = {
   house: '民居',
 };
 
-export function generateMap(seed: number, kind: MapKind = 'grid', blocksX = 7, blocksY = 9): GameMap {
+export function generateMap(seed: number, kind: MapKind = 'grid', blocksX = 7, blocksY = 9, realKey?: string): GameMap {
+  if (kind === 'real') {
+    const m = realKey ? REAL.get(realKey) : undefined;
+    if (!m) throw new Error(`real map ${realKey} not loaded`);
+    // a fresh copy of the tiles: the run may change nothing in them, but keep the stored map pristine
+    return { ...m, tiles: new Uint8Array(m.tiles), places: m.places.map((p) => ({ ...p })) };
+  }
   // NB: keep the 'grid' path byte-for-byte as before so old saves rebuild the same city
   const rng = new Rng(seed ^ 0x9e3779b9);
   const w = blocksX * BLOCK + ROAD;

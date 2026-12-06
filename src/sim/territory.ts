@@ -7,7 +7,7 @@
 import { TILE, GameMap } from './map';
 import { tileCenter, tileIndex, walkableTile } from './nav';
 import type { World, Barricade } from './world';
-import { TURRET_HP, TURRET_REPAIR } from './turrets';
+import { TURRET_REPAIR, turretStats } from './turrets';
 
 export type SiteKind = 'farm' | 'workshop' | 'clinic';
 export type BuildKind = 'wall' | 'tower' | 'turret' | SiteKind;
@@ -247,7 +247,7 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, en
   if (mat < 1) return best;
   // broken or damaged turrets: engineers first (they're much faster), but anyone can help
   for (const t of base.turrets ?? []) {
-    if (t.hp >= TURRET_HP * 0.75) continue;
+    if (t.hp >= turretStats(world).hp * 0.75) continue;
     const c = tileCenter(world.map, t.tile);
     const score = Math.hypot(c.x - x, c.y - y) + t.hp * 3 - (engineer ? 300 : 0);
     if (score < bestScore) {
@@ -288,7 +288,7 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
     base.blueprints = base.blueprints!.filter((b) => b !== bp);
     if (bp.kind === 'wall') state.barricades.push({ tile, hp: maxHp });
     else if (bp.kind === 'tower') base.towers!.push({ tile, guard: -1 });
-    else if (bp.kind === 'turret') (base.turrets ??= []).push({ tile, hp: TURRET_HP, cd: 0, mag: 1 });
+    else if (bp.kind === 'turret') (base.turrets ??= []).push({ tile, hp: turretStats(world).hp, cd: 0, mag: 1 });
     else {
       (base.sites ??= []).push({ kind: bp.kind, tile, mode: 'auto' });
       if (!base.facilities!.includes(bp.kind)) base.facilities!.push(bp.kind);
@@ -297,8 +297,9 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
   }
   const turret = base.turrets?.find((t) => t.tile === tile);
   if (turret) {
-    if (turret.hp >= TURRET_HP) return 'repaired';
-    const gain = Math.min(TURRET_HP - turret.hp, TURRET_REPAIR * rate * (skilled ? 1 : 0.5));
+    const maxT = turretStats(world).hp;
+    if (turret.hp >= maxT) return 'repaired';
+    const gain = Math.min(maxT - turret.hp, TURRET_REPAIR * rate * (skilled ? 1 : 0.5));
     base.repairDebt = (base.repairDebt ?? 0) + gain / REPAIR_PER_MATERIAL;
     if (base.repairDebt >= 1) {
       if ((base.materials ?? 0) < 1) return 'stopped';
@@ -306,7 +307,7 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
       base.repairDebt -= 1;
     }
     turret.hp += gain;
-    return turret.hp >= TURRET_HP ? 'repaired' : 'working';
+    return turret.hp >= maxT ? 'repaired' : 'working';
   }
   const wall = state.barricades.find((b) => b.tile === tile);
   if (!wall) return 'stopped';

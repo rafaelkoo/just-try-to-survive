@@ -32,7 +32,7 @@ export const PRICES = { soldier: 300, ammo: 80, med: 80, food: 60, base: 200 } a
 export const REWARD = { rescue: 40, hourly: 15 };
 /** Each extra soldier costs more, so money can't snowball into an army. */
 export const soldierPrice = (s: WorldState, cls: SoldierClass = 'rifle') =>
-  PRICES.soldier + 200 * s.soldiersBought + CLASSES[cls].extraPrice - 20 * perk(s.perks, 'airdrop');
+  PRICES.soldier + 200 * s.soldiersBought + CLASSES[cls].extraPrice - 40 * perk(s.perks, 'airdrop');
 export const START_MONEY = 150;
 export const AIRDROP_DELAY = 20;
 export const SEARCH_TICKS = 20;
@@ -311,7 +311,7 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     log: [],
   };
   const world: World = { state, map, rng, flow: new FlowField(map), fx: emptyFx(), walls: new Map(), territory: new Uint8Array(map.w * map.h) };
-  const civilians = CIVILIANS_AT_START + (mapKind === 'suburb' ? 6 : 0) + 2 * perk(opts.perks, 'civilians');
+  const civilians = CIVILIANS_AT_START + (mapKind === 'suburb' ? 6 : 0) + 3 * perk(opts.perks, 'civilians');
   for (let i = 0; i < civilians; i++) {
     const p = randomWalkablePoint(world);
     state.humans.push(makeHuman(world, 'civilian', p.x, p.y));
@@ -617,7 +617,7 @@ export function buildBase(world: World, placeIdx: number, by?: string, prebuilt 
   const place = map.places[placeIdx];
   state.base = { place: placeIdx, door: place.door, built: state.tick, places: [placeIdx] };
   normaliseBase(state.base);
-  state.base.materials = START_MATERIALS + 6 * perk(state.perks, 'materials'); // furniture and planks from the building itself
+  state.base.materials = START_MATERIALS + 8 * perk(state.perks, 'materials'); // furniture and planks from the building itself
   state.founding = null;
   state.barricades = [];
   const { added } = replanWalls(world, prebuilt);
@@ -640,7 +640,7 @@ export function deploy(world: World, x: number, y: number, cls: SoldierClass = '
 }
 
 export function dropPrice(state: WorldState, what: PendingDrop['what'], cls: SoldierClass = 'rifle') {
-  return what === 'soldier' ? soldierPrice(state, cls) : what === 'base' ? PRICES.base : PRICES[what] - 10 * perk(state.perks, 'airdrop');
+  return what === 'soldier' ? soldierPrice(state, cls) : what === 'base' ? PRICES.base : PRICES[what] - 15 * perk(state.perks, 'airdrop');
 }
 
 export function orderAirdrop(world: World, what: PendingDrop['what'], x: number, y: number, cls: SoldierClass = 'rifle'): boolean {
@@ -1155,7 +1155,11 @@ function actZombie(world: World, z: Zombie) {
       }
       const bite = target.kind === 'soldier' ? stats.bite.soldier : stats.bite.civilian;
       const armor = target.kind === 'soldier' ? statsOf(world, target).armor : 0;
-      target.hp -= (towerAt(world, target) ? bite * 0.5 : bite) * (1 - armor); // up on a tower is harder to reach
+      // up on a tower is harder to reach (lookout perk: even more); defenders answering a call are braced (defence perk)
+      const onTower = target.kind === 'soldier' && towerAt(world, target);
+      const towerCut = onTower ? 0.5 * (1 - 0.1 * perk(state.perks, 'lookout')) : 1;
+      const braced = target.kind === 'soldier' && target.action === 'alarm' ? 1 - 0.12 * perk(state.perks, 'defence') : 1;
+      target.hp -= bite * towerCut * braced * (1 - armor);
       z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
     }
     return;

@@ -27,11 +27,27 @@ export const TURRET_SHOOTER = -2;
 /** Repair: hp per unit of work (an engineer puts in ~2/tick, a civilian 0.5). */
 export const TURRET_REPAIR = 0.6;
 
+/** In-game upgrade levels (base projects turret2 / turret3) and the medal perk, applied together. */
+export function turretStats(world: World) {
+  const f = world.state.base?.facilities ?? [];
+  const mk = f.includes('turret3') ? 3 : f.includes('turret2') ? 2 : 1;
+  const lv = perk(world.state.perks, 'turret');
+  return {
+    mk,
+    hp: (mk >= 3 ? 80 : mk >= 2 ? 60 : TURRET_HP) * (1 + 0.2 * lv),
+    range: (mk >= 2 ? 6 : 5) * TILE,
+    cooldown: Math.max(6, (mk >= 2 ? 10 : TURRET_COOLDOWN) - lv),
+    hit: (mk >= 3 ? 0.65 : TURRET_HIT) + 0.05 * lv,
+    damage: mk >= 3 ? 2 : TURRET_DAMAGE,
+  };
+}
+
 /** Every tick: each working turret picks the nearest zombie in range and fires. */
 export function turretsTick(world: World) {
   const { state, map, rng } = world;
   const base = state.base;
   if (!base?.turrets?.length) return;
+  const st = turretStats(world);
   for (const t of base.turrets) {
     if (t.hp <= 0) continue;
     if (t.cd > 0) {
@@ -53,7 +69,7 @@ export function turretsTick(world: World) {
     }
     const c = tileCenter(map, t.tile);
     let target = null;
-    let best = TURRET_RANGE;
+    let best = st.range;
     for (const z of state.zombies) {
       if (z.hp <= 0 || Math.abs(z.x - c.x) > best || Math.abs(z.y - c.y) > best) continue;
       const d = Math.hypot(z.x - c.x, z.y - c.y);
@@ -63,11 +79,11 @@ export function turretsTick(world: World) {
       }
     }
     if (!target) continue;
-    t.cd = TURRET_COOLDOWN;
+    t.cd = st.cooldown;
     t.mag -= TURRET_AMMO;
     world.fx.shots.push({ x1: c.x, y1: c.y, x2: target.x, y2: target.y, t: state.tick, turret: true });
-    if (rng.next() < TURRET_HIT) {
-      target.hp -= TURRET_DAMAGE;
+    if (rng.next() < st.hit) {
+      target.hp -= st.damage;
       if (target.lastHitBy < 0) target.lastHitBy = TURRET_SHOOTER;
     }
     if (state.tick % 4 === 0) alertZombies(world, c.x, c.y, 6 * TILE, state.tick + 30); // quieter than a rifle

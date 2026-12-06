@@ -11,11 +11,12 @@ import type { World, Human, Base } from './world';
 import { log, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
 import { perk } from './perks';
 import { supplyTargets } from './supply';
+import { turretStats } from './turrets';
 import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_GUARD, TRAIN_COST } from './skills';
 import { annexCandidates, towerSite, facilitySite, borderTiles, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
 export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train' | 'supply';
-export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'walls3' | 'annex' | 'tower' | 'turret';
+export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3';
 
 export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫 整子彈', build: '🔨 起嘢 / 修路障', med: '⛑ 整藥', train: '🪖 受訓做民兵', supply: '🎒 送彈藥' };
 
@@ -27,6 +28,8 @@ export const PROJECTS: Record<Project, { label: string; cost: number; desc: stri
   walls3: { label: '🔩 鋼板路障', cost: 30, desc: '所有路障 50 → 75 滴血' },
   tower: { label: '🗼 哨塔', cost: 0, desc: `平民去起（${BUILD_COST.tower} 建材）。隊長派兵上塔：射程 +3 格、命中 +15%、受傷減半` },
   turret: { label: '🔫 自動炮台', cost: 0, desc: `工程兵去起（${BUILD_COST.turret} 建材）。自己射 5 格內嘅喪屍；彈匣 10 發，靠平民（送彈藥）由據點攞 1 份彈藥送過去；會畀喪屍打爛，工程兵整得快，平民都整得但慢一半` },
+  turret2: { label: '🔫 炮台 Mk2', cost: 20, desc: '所有炮台：血 40 → 60、射程 5 → 6 格、射快啲' },
+  turret3: { label: '🔫 炮台 Mk3', cost: 35, desc: '所有炮台：血 60 → 80、命中 55% → 65%、傷害 ×2（打大隻佬快一倍）' },
   annex: { label: '🏘 收埋隔籬街區', cost: 15, desc: '領地擴大到隔籬街區：+6 個平民位、存貨上限加大、多一座哨塔；圍牆會重新規劃到新街口' },
 };
 
@@ -94,7 +97,7 @@ export function normaliseBase(b: Base) {
   b.trainOrders ??= 0;
 }
 
-export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.1 * perk(world.state.perks, 'walls')));
+export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')));
 export const hasFacility = (world: World, f: Project) => !!world.state.base?.facilities?.includes(f);
 /** The tower this person is standing on, if any. */
 export function towerAt(world: World, h: { x: number; y: number }) {
@@ -305,7 +308,7 @@ export function baseTick(world: World) {
       base.fed = true;
     } else base.fed = false;
   }
-  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.08 * perk(state.perks, 'produce'));
+  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.15 * perk(state.perks, 'produce'));
 
   // production by workers on the land. Builders only make materials while they have
   // nothing to build (they are off building walls otherwise — see world.ts actCivilian).
@@ -494,6 +497,8 @@ function available(world: World): Project[] {
     if (p === 'annex') return base.places!.length < MAX_BASE_SIZE && pickAnnex(world) >= 0;
     if (p === 'tower') return towersPlanned(world) < maxTowers(world) && towerSite(world) >= 0;
     if (p === 'turret') return hasEngineer(world) && turretsPlanned(world) < maxTurrets(world) && towerSite(world) >= 0;
+    if (p === 'turret2') return (base.turrets?.length ?? 0) > 0 && !built.includes('turret2');
+    if (p === 'turret3') return built.includes('turret2') && !built.includes('turret3');
     if (isSiteKind(p)) return sitesPlanned(world, p) < siteLimit(world, p) && facilitySite(world) >= 0;
     return !built.includes(p) && (p !== 'walls3' || built.includes('walls2'));
   });
@@ -552,6 +557,8 @@ function buildOrder(world: World) {
       // defence once the line is (nearly) closed
       tower: lineDone ? 0.6 + breaches * 0.2 - towersPlanned(world) * 0.12 : 0,
       turret: lineDone ? 0.75 + breaches * 0.15 - turretsPlanned(world) * 0.08 : 0,
+      turret2: 0.35 + (base.turrets?.length ?? 0) * 0.08,
+      turret3: 0.25 + (base.turrets?.length ?? 0) * 0.06,
       walls2: lineDone ? 0.7 + breaches * 0.4 : 0,
       walls3: lineDone ? 0.3 + breaches * 0.3 : 0,
       clinic: 0.45,
@@ -635,7 +642,12 @@ function completeProject(world: World, p: Project) {
     } else base.materials! += projectCost(world, p); // nowhere to put it: refund
     return;
   }
+  const turretHpBefore = turretStats(world).hp;
   base.facilities!.push(p);
+  if (p === 'turret2' || p === 'turret3') {
+    const gain = turretStats(world).hp - turretHpBefore;
+    for (const t of base.turrets ?? []) if (t.hp > 0) t.hp += gain;
+  }
   if (p === 'walls2' || p === 'walls3') {
     base.level = p === 'walls2' ? 2 : 3;
     const gain = WALL_HP[base.level] - WALL_HP[base.level - 1];

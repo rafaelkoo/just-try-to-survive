@@ -9,7 +9,7 @@ import { Rng } from '../sim/rng';
 import { World, Human, TICKS_PER_DAY } from '../sim/world';
 import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
 import { BUILD_WORK, BuildKind, SiteKind } from '../sim/territory';
-import { TURRET_HP } from '../sim/turrets';
+import { turretStats } from '../sim/turrets';
 import { Camera } from '../ui/camera';
 import { Projector, Pt } from './projection';
 
@@ -422,9 +422,10 @@ export class Renderer {
       push(c.x, c.y, () => this.drawSite(c.x, c.y, st.kind, st.mode, busy, phase));
       if (busy) lights.push({ x: c.x, y: c.y, z: 10, r: 62 });
     }
+    const tst = turretStats(world);
     for (const tu of base?.turrets ?? []) {
       const c = tileCenter(map, tu.tile);
-      push(c.x, c.y, () => this.drawTurret(c.x, c.y, tu.hp, tu.tile, now, tu.mag ?? 1), 3);
+      push(c.x, c.y, () => this.drawTurret(c.x, c.y, tu.hp / tst.hp, tu.tile, now, tu.mag ?? 1, tst.mk), 3);
     }
     const towers = base?.towers ?? [];
     towers.forEach((t, k) => {
@@ -1219,15 +1220,15 @@ export class Renderer {
   }
 
   /** Auto turret: squat armoured base, a barrel that tracks the nearest zombie; dark and sparking when broken. */
-  private drawTurret(x: number, y: number, hp: number, tile: number, now: number, mag: number) {
+  private drawTurret(x: number, y: number, hpFrac: number, tile: number, now: number, mag: number, mk = 1) {
     const { ctx, P } = this;
-    const f = Math.max(0, hp / TURRET_HP);
-    const broken = hp <= 0;
+    const f = Math.max(0, hpFrac);
+    const broken = hpFrac <= 0;
     this.box(x - 6, y - 6, 12, 12, 0, 7, broken ? '#3a2a26' : '#4d5664', broken ? '#221816' : '#2c323c', broken ? 'rgba(255,79,109,0.6)' : 'rgba(255,170,90,0.8)');
     const top = P.project(x, y, 8);
     // aim: nearest zombie in range, else slow sweep
     let ang = now / 900 + tile;
-    let bd = 5 * TILE;
+    let bd = (mk >= 2 ? 6 : 5) * TILE;
     for (const z of this.zombiesNow) {
       const d = Math.hypot(z.x - x, z.y - y);
       if (d < bd) (bd = d), (ang = Math.atan2(z.y - y, z.x - x));
@@ -1238,6 +1239,11 @@ export class Renderer {
     ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
     ctx.fillStyle = broken ? '#2a1c19' : '#20262f';
     ctx.beginPath(); ctx.arc(top.x, top.y, 3.6 * top.s, 0, Math.PI * 2); ctx.fill();
+    if (!broken && mk >= 2) {
+      // upgrade marks: one / two amber bars on the turret head
+      ctx.fillStyle = '#f5b841';
+      for (let i = 0; i < mk - 1; i++) ctx.fillRect(top.x - 3 * top.s, top.y - (1.2 - i * 2) * top.s, 6 * top.s, 1 * top.s);
+    }
     if (broken) {
       if (Math.sin(now / 90 + tile) > 0.6) {
         ctx.fillStyle = '#ffb347';

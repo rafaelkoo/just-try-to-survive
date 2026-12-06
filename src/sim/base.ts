@@ -5,13 +5,14 @@
 //   • a rule-based build order decides what to do next from what the base lacks
 //     (close the walls first, then economy, towers, stronger walls, more land)
 //   • the player can add orders; queued items are built first
-import { TILE } from './map';
+import { TILE, placeFloors, ROOM_AREA } from './map';
 import { tileCenter, tileIndex } from './nav';
 import type { World, Human, Base } from './world';
 import { log, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
 import { perk } from './perks';
 import { supplyTargets } from './supply';
 import { turretStats, tentStats } from './turrets';
+import { clearedFloors } from './clearing';
 import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_GUARD, TRAIN_COST } from './skills';
 import { annexCandidates, towerSite, facilitySite, freeRoom, freeRooms, placeOfTile, workSpot, INDOOR, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
@@ -38,12 +39,25 @@ export const PROJECTS: Record<Project, { label: string; cost: number; desc: stri
   armor: { label: '🦺 防彈衣', cost: 15, desc: '步兵受傷少 25%' },
   mags: { label: '🔋 擴大彈匣', cost: 15, desc: '步兵每發子彈用少 30% 彈藥' },
   ap: { label: '💥 穿甲彈', cost: 25, desc: '步兵傷害 1 → 2（打大隻佬快一倍）' },
-  annex: { label: '🏘 收埋隔籬街區', cost: 15, desc: '領地擴大到隔籬街區：+6 個平民位、存貨上限加大、多一座哨塔；圍牆會重新規劃到新街口' },
+  annex: { label: '🏘 收埋隔籬街區', cost: 15, desc: '領地擴大到隔籬街區：多一座大廈（清咗嘅層有床位同工作間）、存貨上限加大、多一座哨塔；圍牆會重新規劃到新街口' },
 };
 
 const owned = (world: World) => world.state.base?.places?.length ?? 1;
-/** Civilians who can work: 6 per block. */
-export const baseCapacity = (world: World) => 6 * owned(world);
+/** Beds per cleared storey of a 7×7 footprint (bigger footprints: more per storey). */
+export const BEDS_PER_FLOOR = 6;
+/** Beds in the base: every cleared storey of every owned building. Taller buildings house more.
+ * Not a cap: people beyond it still join (if there's food) but sleep in the corridors and work at half speed. */
+export const baseCapacity = (world: World) =>
+  ownedPlaces(world).reduce((n, i) => {
+    const p = world.map.places[i];
+    const floors = Math.min(clearedFloors(world, i), placeFloors(p));
+    return n + floors * BEDS_PER_FLOOR * Math.max(1, Math.floor((p.w * p.h) / ROOM_AREA));
+  }, 0);
+/** Share of full work the civilians manage: those beyond the beds work at half speed. */
+export const crowdFactor = (world: World, civs: number) => {
+  const beds = baseCapacity(world);
+  return civs <= beds || civs === 0 ? 1 : (beds + 0.5 * (civs - beds)) / civs;
+};
 /** Each extra block costs more: 15, 25, 35… materials (walls on the new line cost extra). */
 export const projectCost = (world: World, p: Project) =>
   p === 'annex' ? 15 + 10 * (owned(world) - 1) : RESEARCH.includes(p) ? Math.round(PROJECTS[p].cost * (1 - 0.2 * perk(world.state.perks, 'armory'))) : PROJECTS[p].cost;
@@ -239,11 +253,9 @@ export function assignJobs(world: World) {
   const base = state.base;
   if (!base) return;
   const inside = state.humans.filter((h) => h.kind === 'civilian' && h.recruited && insideBase(world, h.x, h.y));
-  // only as many as the base has room for get a job; the rest wait for more land
-  const cap = baseCapacity(world);
   // trainees keep training wherever they are; they don't take a work place
   const trainees = state.humans.filter((h) => h.kind === 'civilian' && h.job === 'train');
-  const workers = inside.filter((h) => h.job !== 'train').slice(0, cap);
+  const workers = inside.filter((h) => h.job !== 'train'); // no cap: beyond the beds they just work slower
   for (const h of state.humans) if (h.kind === 'civilian' && h.job !== 'train' && !workers.includes(h)) (h.job = undefined), (h.site = -1);
   void trainees;
   const stock = state.stock[base.place];
@@ -365,7 +377,7 @@ export function baseTick(world: World) {
       base.fed = true;
     } else base.fed = false;
   }
-  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.15 * perk(state.perks, 'produce'));
+  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.15 * perk(state.perks, 'produce')) * crowdFactor(world, civs.length);
 
   // production by workers on the land. Builders only make materials while they have
   // nothing to build (they are off building walls otherwise — see world.ts actCivilian).
@@ -426,9 +438,11 @@ export function baseTick(world: World) {
 
 // ── militia: the commander turns civilians into soldiers when the base needs more guns ──
 /** Soldiers the base wants for the land it holds. */
-export const soldiersWanted = (world: World) => 2 * (world.state.base?.places?.length ?? 1) + 1;
-/** Militia alive at once: one per block the base holds (player orders included). */
-export const militiaCap = (world: World) => world.state.base?.places?.length ?? 1;
+const civCount = (world: World) => world.state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
+/** Soldiers the base wants: 2 per block + 1, and one more for every 10 people it shelters. */
+export const soldiersWanted = (world: World) => 2 * (world.state.base?.places?.length ?? 1) + 1 + Math.floor(civCount(world) / 10);
+/** Militia alive at once: one per block the base holds, plus one per 10 people sheltered (player orders included). */
+export const militiaCap = (world: World) => (world.state.base?.places?.length ?? 1) + Math.floor(civCount(world) / 10);
 
 function finishTraining(world: World) {
   const { state } = world;
@@ -502,10 +516,9 @@ function recruitRule(world: World) {
   const stock = state.stock[base.place];
   const ordered = (base.recruitOrders ?? 0) > 0;
   const civs = state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
-  // the AI only takes people in when there's a work place for them and food to spare
-  const room = civs < baseCapacity(world);
-  const spare = stock.food >= RECRUIT_FOOD + Math.ceil(civs / 6);
-  if (ordered ? stock.food < RECRUIT_FOOD : !(room && spare)) return;
+  // no head count limit: the AI takes people in whenever the food keeps up (a buffer that grows with the mouths, and nobody hungry)
+  const spare = stock.food >= RECRUIT_FOOD + Math.ceil(civs / 6) && base.fed !== false;
+  if (ordered ? stock.food < RECRUIT_FOOD : !spare) return;
   stock.food -= RECRUIT_FOOD;
   if (ordered) base.recruitOrders! -= 1;
   base.recruitDone = state.tick + RECRUIT_TICKS - 60 * perk(state.perks, 'recruit');

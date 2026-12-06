@@ -807,7 +807,9 @@ function openBase(back: () => void) {
   // people
   const workers = s.humans.filter((h) => h.job);
   const sheltering = s.humans.filter((h) => h.recruited).length;
-  const pp = section(`平民　${workers.length}/${baseCapacity(world)} 個位`);
+  const civN = s.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
+  const beds = baseCapacity(world);
+  const pp = section(`平民　${civN} 人　🛏 床位 ${beds}${civN > beds ? `（${civN - beds} 人瞓走廊，做嘢慢一半）` : ''}`);
   const jobs = el('div', 'chips2');
   for (const j of ['farm', 'ammo', 'build', 'med', 'supply', 'train'] as Job[]) {
     const n = workers.filter((h) => h.job === j).length;

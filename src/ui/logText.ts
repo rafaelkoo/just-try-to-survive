@@ -86,7 +86,7 @@ export function logText(e: LogEvent): string {
       if (d.project === 'annex') return `📋 據點儲緊建材買隔籬嘅${d.target}（要 ${d.cost} 建材）`;
       return `📋 據點下一個工程：${PROJECTS[d.project as Project]?.label ?? d.project}（要 ${d.cost} 建材）`;
     case 'built':
-      if (d.project === 'annex') return `🏘 據點買埋隔籬嘅${d.name}（${d.bonus}），而家有 ${d.cap} 個平民位`;
+      if (d.project === 'annex') return `🏘 據點買埋隔籬嘅${d.name}（${d.bonus}），清好嘅層有床位（而家 ${d.cap} 張床）`;
       if (d.project === 'expand') return `🏗 據點擴建咗，而家可以容納 ${d.cap} 個平民做嘢`;
       if (d.project === 'tower') return `🗼 起好第 ${d.n} 座哨塔，隊長會派人上去`;
       if (d.project === 'turret') return `🔫 ${e.who ?? '工程兵'}起好一座自動炮台`;

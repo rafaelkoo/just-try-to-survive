@@ -109,9 +109,8 @@ export function clearStep(world: World, h: Human, place: number) {
   const p = world.map.places[place];
   // sometimes people were hiding up there: they come out and join the base
   let found = 0;
-  // (only when the base has beds for them: 6 a block; with no room they stay hidden where they are)
-  const room = 6 * ownedPlaces(world).length - state.humans.filter((o) => o.kind === 'civilian' && o.recruited).length;
-  if (room > 0 && world.rng.next() < SURVIVOR_CHANCE) found = Math.min(room, world.rng.next() < 0.25 ? 2 : 1);
+  // (they join whatever the head count: the clearing just freed a storey of beds anyway)
+  if (world.rng.next() < SURVIVOR_CHANCE) found = world.rng.next() < 0.25 ? 2 : 1;
   const door = tileCenter(world.map, p.door);
   for (let i = 0; i < found; i++) {
     const s = makeHuman(world, 'civilian', door.x + (i - 0.5) * 6, door.y);

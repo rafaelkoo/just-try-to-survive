@@ -73,7 +73,7 @@ export function logText(e: LogEvent): string {
     case 'founding':
       return `🔨 ${e.who} 決定喺${d.place}起據點，開始搬嘢封路`;
     case 'plan':
-      if (d.project === 'siteBlueprint') return `📐 ${d.player ? '你' : '據點'}畫咗${d.kind === 'tower' ? '🗼 哨塔' : PROJECTS[d.kind as Project]?.label ?? d.kind}藍圖，平民會去起`;
+      if (d.project === 'siteBlueprint') return `📐 ${d.player ? '你' : '據點'}畫咗${d.kind === 'turret' ? '🔫 自動炮台' : d.kind === 'tower' ? '🗼 哨塔' : PROJECTS[d.kind as Project]?.label ?? d.kind}藍圖，平民會去起`;
       if (d.project === 'towerSite') return `📋 據點畫咗哨塔藍圖，平民起好要 ${d.cost} 建材`;
       if (d.project === 'annex') return `📋 據點儲緊建材買隔籬嘅${d.target}（要 ${d.cost} 建材）`;
       return `📋 據點下一個工程：${PROJECTS[d.project as Project]?.label ?? d.project}（要 ${d.cost} 建材）`;
@@ -81,6 +81,7 @@ export function logText(e: LogEvent): string {
       if (d.project === 'annex') return `🏘 據點買埋隔籬嘅${d.name}（${d.bonus}），而家有 ${d.cap} 個平民位`;
       if (d.project === 'expand') return `🏗 據點擴建咗，而家可以容納 ${d.cap} 個平民做嘢`;
       if (d.project === 'tower') return `🗼 起好第 ${d.n} 座哨塔，隊長會派人上去`;
+      if (d.project === 'turret') return `🔫 ${e.who ?? '工程兵'}起好一座自動炮台`;
       if (d.project === 'farm' || d.project === 'workshop' || d.project === 'clinic') return `🏗 ${e.who ?? '平民'}起好${PROJECTS[d.project as Project].label}，缺嘢或者有閒人就會派人去做`;
       return `✅ 據點完成：${PROJECTS[d.project as Project].label}——${PROJECTS[d.project as Project].desc}`;
     case 'materials':
@@ -119,6 +120,8 @@ export function logText(e: LogEvent): string {
       return `🪖 ${e.who}（${SKILL_LABEL[d.skill as Skill]}）開始受訓做民兵${d.player ? '（你落嘅單）' : ''}`;
     case 'alarm':
       return `🚨 ${e.who}喺哨塔見到 ${d.n} 隻喪屍${d.inside ? `已經入咗據點（${d.dir}面）` : `由${d.dir}面埋緊嚟`}，通知晒下面`;
+    case 'turretdown':
+      return `💥 一座自動炮台畀喪屍打爛咗，要工程兵去整`;
     case 'defend':
       return `📣 ${d.dir}面路障被打${d.n ? `（${d.n} 隻）` : ''}，叫 ${d.send} 個兵去頂住`;
     case 'recruit':

@@ -10,6 +10,7 @@ import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedSt
 import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, towerAt } from './base';
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
 import { Perks, perk } from './perks';
+import { Turret, turretsTick, turretInReach, TURRET_SHOOTER } from './turrets';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
 import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage } from './territory';
 
@@ -182,6 +183,8 @@ export interface Base {
   fromPlayer?: boolean; // current project came from the player
   repairDebt?: number; // fraction of a material owed for repairs
   towers?: { tile: number; guard: number }[]; // guard = soldier id or -1
+  turrets?: Turret[]; // engineers' auto turrets
+  turretAmmo?: number; // shots' worth of ammo loaded (1 = 10 shots)
   hunger?: number; // meals owed by the civilians
   fed?: boolean; // false when the last meal found an empty larder
 }
@@ -240,7 +243,7 @@ export interface WorldState {
 
 /** Things that only exist for drawing (not saved). */
 export interface Fx {
-  shots: { x1: number; y1: number; x2: number; y2: number; t: number; sniper?: boolean }[];
+  shots: { x1: number; y1: number; x2: number; y2: number; t: number; sniper?: boolean; turret?: boolean }[];
   blasts: { x: number; y: number; t: number }[];
 }
 
@@ -591,7 +594,7 @@ export function replanWalls(world: World, prebuilt = false) {
 /** Log a finished piece; announce when the whole wall line is closed. */
 export function builtLog(world: World, kind: BuildKind, tile: number, by: string) {
   const c = tileCenter(world.map, tile);
-  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic') {
+  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic' || kind === 'turret') {
     log(world, { type: 'built', level: 'major', who: by, x: c.x, y: c.y, data: { project: kind } });
     return;
   }
@@ -763,6 +766,7 @@ export function step(world: World): void {
   if (state.tick % TICKS_PER_DAY === 0) restock(world);
   if (state.base) {
     baseTick(world);
+    turretsTick(world);
     if (state.tick % 30 === 15) assignJobs(world);
   }
 
@@ -1082,6 +1086,10 @@ function explode(world: World, z: Zombie) {
     const c = tileCenter(world.map, b.tile);
     if (Math.hypot(c.x - z.x, c.y - z.y) <= BLAST.radius + TILE / 2) hitWall(world, b, BLAST.wall);
   }
+  for (const t of state.base?.turrets ?? []) {
+    const c = tileCenter(world.map, t.tile);
+    if (Math.hypot(c.x - z.x, c.y - z.y) <= BLAST.radius + TILE / 2) t.hp = Math.max(0, t.hp - BLAST.wall);
+  }
   log(world, { type: 'blast', level: hurt ? 'major' : 'minor', x: z.x, y: z.y, data: { hurt } });
 }
 
@@ -1101,6 +1109,24 @@ function actZombie(world: World, z: Zombie) {
       td = d;
       target = h;
     }
+  }
+
+  // a turret right here and nobody closer: tear it up
+  const tur = turretInReach(world, z.x, z.y, TILE * 0.9);
+  if (tur && !(target && td <= ZOMBIE_REACH)) {
+    if (z.atkCd === 0) {
+      if (z.kind === 'bomber') {
+        explode(world, z);
+        return;
+      }
+      tur.hp = Math.max(0, tur.hp - stats.wallDamage);
+      z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
+      if (tur.hp === 0) {
+        const c = tileCenter(map, tur.tile);
+        log(world, { type: 'turretdown', level: 'major', x: c.x, y: c.y });
+      }
+    }
+    return;
   }
 
   if (target && td < TILE * 1.5) {
@@ -1193,6 +1219,11 @@ function resolveDeaths(world: World) {
   if (deadZ.length) {
     state.zombies = state.zombies.filter((z) => z.hp > 0);
     for (const z of deadZ) {
+      if (z.lastHitBy === TURRET_SHOOTER) {
+        state.money += ZOMBIES[z.kind].reward;
+        state.stats.kills++;
+        continue;
+      }
       const killer = state.humans.find((h) => h.id === z.lastHitBy);
       if (!killer) continue; // blown up by its own blast with no help: no reward
       state.money += ZOMBIES[z.kind].reward;

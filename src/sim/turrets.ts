@@ -1,0 +1,78 @@
+// Auto turrets: engineers build them on the base's land; they shoot on their own, use the
+// base's ammo, and zombies that reach them tear them up. Engineers repair them fast,
+// civilians can too but at half speed.
+import { TILE } from './map';
+import { tileCenter } from './nav';
+import type { World } from './world';
+import { alertZombies } from './world';
+
+export interface Turret {
+  tile: number;
+  hp: number;
+  cd: number; // ticks until it can fire
+}
+
+export const TURRET_HP = 40;
+export const TURRET_RANGE = 5 * TILE;
+export const TURRET_COOLDOWN = 12;
+export const TURRET_HIT = 0.55;
+export const TURRET_DAMAGE = 1;
+/** Base ammo per shot (1 stock unit = 10 shots). */
+export const TURRET_AMMO = 0.1;
+/** lastHitBy value for zombies a turret hit (kills still pay). */
+export const TURRET_SHOOTER = -2;
+/** Repair: hp per unit of work (an engineer puts in ~2/tick, a civilian 0.5). */
+export const TURRET_REPAIR = 0.6;
+
+/** Every tick: each working turret picks the nearest zombie in range and fires. */
+export function turretsTick(world: World) {
+  const { state, map, rng } = world;
+  const base = state.base;
+  if (!base?.turrets?.length) return;
+  const stock = state.stock[base.place];
+  for (const t of base.turrets) {
+    if (t.hp <= 0) continue;
+    if (t.cd > 0) {
+      t.cd--;
+      continue;
+    }
+    // out of ammo: the base's stock feeds it
+    if ((base.turretAmmo ?? 0) <= 0) {
+      if (stock.ammo <= 0) continue;
+      stock.ammo--;
+      base.turretAmmo = 1;
+    }
+    const c = tileCenter(map, t.tile);
+    let target = null;
+    let best = TURRET_RANGE;
+    for (const z of state.zombies) {
+      if (z.hp <= 0 || Math.abs(z.x - c.x) > best || Math.abs(z.y - c.y) > best) continue;
+      const d = Math.hypot(z.x - c.x, z.y - c.y);
+      if (d < best) {
+        best = d;
+        target = z;
+      }
+    }
+    if (!target) continue;
+    t.cd = TURRET_COOLDOWN;
+    base.turretAmmo! -= TURRET_AMMO;
+    world.fx.shots.push({ x1: c.x, y1: c.y, x2: target.x, y2: target.y, t: state.tick, turret: true });
+    if (rng.next() < TURRET_HIT) {
+      target.hp -= TURRET_DAMAGE;
+      if (target.lastHitBy < 0) target.lastHitBy = TURRET_SHOOTER;
+    }
+    if (state.tick % 4 === 0) alertZombies(world, c.x, c.y, 6 * TILE, state.tick + 30); // quieter than a rifle
+  }
+}
+
+/** A working turret this zombie can reach and claw at, if any. */
+export function turretInReach(world: World, x: number, y: number, reach: number): Turret | undefined {
+  const base = world.state.base;
+  if (!base?.turrets?.length) return undefined;
+  for (const t of base.turrets) {
+    if (t.hp <= 0) continue;
+    const c = tileCenter(world.map, t.tile);
+    if (Math.abs(c.x - x) < reach && Math.abs(c.y - y) < reach) return t;
+  }
+  return undefined;
+}

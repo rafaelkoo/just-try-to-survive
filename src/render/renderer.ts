@@ -9,6 +9,7 @@ import { Rng } from '../sim/rng';
 import { World, Human, TICKS_PER_DAY } from '../sim/world';
 import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
 import { BUILD_WORK, BuildKind, SiteKind } from '../sim/territory';
+import { TURRET_HP } from '../sim/turrets';
 import { Camera } from '../ui/camera';
 import { Projector, Pt } from './projection';
 
@@ -110,6 +111,7 @@ export class Renderer {
   private lightning = 0;
   private nextBolt = 4000;
   private lastNow = 0;
+  private zombiesNow: { x: number; y: number }[] = [];
   private alarmsNow: { x: number; y: number; n: number; inside: boolean; t: number; tower: number }[] = [];
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -270,6 +272,7 @@ export class Renderer {
 
     this.updateEffects(world, now, dt, weather);
     this.alarmsNow = state.alarms ?? [];
+    this.zombiesNow = state.zombies;
 
     // sky / void
     const bg = ctx.createLinearGradient(0, 0, 0, H);
@@ -419,6 +422,10 @@ export class Renderer {
       push(c.x, c.y, () => this.drawSite(c.x, c.y, st.kind, st.mode, busy, phase));
       if (busy) lights.push({ x: c.x, y: c.y, z: 10, r: 62 });
     }
+    for (const tu of base?.turrets ?? []) {
+      const c = tileCenter(map, tu.tile);
+      push(c.x, c.y, () => this.drawTurret(c.x, c.y, tu.hp, tu.tile, now), 3);
+    }
     const towers = base?.towers ?? [];
     towers.forEach((t, k) => {
       const c = tileCenter(map, t.tile);
@@ -558,7 +565,7 @@ export class Renderer {
       if (a <= 0) continue;
       const p1 = P.project(sh.x1, sh.y1, this.gz(sh.x1, sh.y1) + 8);
       const p2 = P.project(sh.x2, sh.y2, this.gz(sh.x2, sh.y2) + 5);
-      ctx.strokeStyle = sh.sniper ? `rgba(120,240,255,${a * 0.98})` : `rgba(255,242,196,${a * 0.95})`;
+      ctx.strokeStyle = sh.sniper ? `rgba(120,240,255,${a * 0.98})` : sh.turret ? `rgba(255,150,70,${a * 0.95})` : `rgba(255,242,196,${a * 0.95})`;
       ctx.lineWidth = (sh.sniper ? 2.5 : 1.6) * Math.min(1.5, p1.s);
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
@@ -1135,7 +1142,11 @@ export class Renderer {
     const col = queued ? 'rgba(240,180,67,0.9)' : 'rgba(56,214,245,0.8)';
     ctx.save();
     ctx.setLineDash([3, 3]);
-    if (kind === 'tower') {
+    if (kind === 'turret') {
+      this.rect(x - 6, y - 6, 12, 12, 0.5, undefined, col, 1.2);
+      ctx.setLineDash([]);
+      if (f > 0) this.box(x - 5, y - 5, 10, 10, 0, 8 * f, 'rgba(255,160,90,0.35)', 'rgba(255,160,90,0.18)', col);
+    } else if (kind === 'tower') {
       const pt = this.P.project(x, y, 0.5);
       ctx.strokeStyle = col;
       ctx.lineWidth = 1.4;
@@ -1204,6 +1215,41 @@ export class Renderer {
       const sz = 30 * pt.s;
       ctx.drawImage(kind === 'farm' ? SPR.green : kind === 'clinic' ? SPR.crimson : SPR.amber, pt.x - sz / 2, pt.y - sz / 2, sz, sz);
       ctx.restore();
+    }
+  }
+
+  /** Auto turret: squat armoured base, a barrel that tracks the nearest zombie; dark and sparking when broken. */
+  private drawTurret(x: number, y: number, hp: number, tile: number, now: number) {
+    const { ctx, P } = this;
+    const f = Math.max(0, hp / TURRET_HP);
+    const broken = hp <= 0;
+    this.box(x - 6, y - 6, 12, 12, 0, 7, broken ? '#3a2a26' : '#4d5664', broken ? '#221816' : '#2c323c', broken ? 'rgba(255,79,109,0.6)' : 'rgba(255,170,90,0.8)');
+    const top = P.project(x, y, 8);
+    // aim: nearest zombie in range, else slow sweep
+    let ang = now / 900 + tile;
+    let bd = 5 * TILE;
+    for (const z of this.zombiesNow) {
+      const d = Math.hypot(z.x - x, z.y - y);
+      if (d < bd) (bd = d), (ang = Math.atan2(z.y - y, z.x - x));
+    }
+    const tip = P.project(x + Math.cos(ang) * 9, y + Math.sin(ang) * 9, 8);
+    ctx.strokeStyle = broken ? '#5a3b33' : '#c9d2dd';
+    ctx.lineWidth = Math.max(2, 3 * top.s);
+    ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+    ctx.fillStyle = broken ? '#2a1c19' : '#20262f';
+    ctx.beginPath(); ctx.arc(top.x, top.y, 3.6 * top.s, 0, Math.PI * 2); ctx.fill();
+    if (broken) {
+      if (Math.sin(now / 90 + tile) > 0.6) {
+        ctx.fillStyle = '#ffb347';
+        ctx.beginPath(); ctx.arc(top.x + 2, top.y - 2, 1.6 * top.s, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (f < 0.99) {
+      // health bar
+      const w = 14 * top.s;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(top.x - w / 2, top.y - 9 * top.s, w, 2.5 * top.s);
+      ctx.fillStyle = f > 0.5 ? '#6fe38a' : f > 0.25 ? '#f0b443' : '#ff4f6d';
+      ctx.fillRect(top.x - w / 2, top.y - 9 * top.s, w * f, 2.5 * top.s);
     }
   }
 

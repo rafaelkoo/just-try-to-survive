@@ -142,7 +142,7 @@ export function decideSoldier(world: World, h: Human) {
   // (civilians do most of it; engineers love it)
   let job: { tile: number; kind: 'build' | 'repair' } | null = null;
   if (state.base) {
-    job = nextJobFor(world, h.x, h.y, wallMax(world));
+    job = nextJobFor(world, h.x, h.y, wallMax(world), h.cls === 'engineer');
     if (job) {
       const c = tileCenter(world.map, job.tile);
       const far = Math.hypot(c.x - h.x, c.y - h.y) > 20 * TILE ? 0.3 : 1;
@@ -471,7 +471,7 @@ export function actSoldier(world: World, h: Human) {
       const c = tileCenter(map, h.targetId);
       if (h.targetId < 0 || Math.hypot(c.x - h.x, c.y - h.y) > 1.3 * TILE) break;
       // rifle 0.65 · engineer ~2 (a civilian is 1)
-      const r = workOn(world, h.targetId, statsOf(world, h).repair * 2.6, wallMax(world));
+      const r = workOn(world, h.targetId, statsOf(world, h).repair * 2.6, wallMax(world), h.cls === 'engineer');
       if (r !== 'working') {
         if (r !== 'stopped' && r !== 'repaired') builtLog(world, r, h.targetId, h.name);
         h.action = 'idle';

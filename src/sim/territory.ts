@@ -7,9 +7,10 @@
 import { TILE, GameMap } from './map';
 import { tileCenter, tileIndex, walkableTile } from './nav';
 import type { World, Barricade } from './world';
+import { TURRET_HP, TURRET_REPAIR } from './turrets';
 
 export type SiteKind = 'farm' | 'workshop' | 'clinic';
-export type BuildKind = 'wall' | 'tower' | SiteKind;
+export type BuildKind = 'wall' | 'tower' | 'turret' | SiteKind;
 
 /** A work building on the base's land (AoE farm / workshop): workers stand there to get ×2. */
 export interface Site {
@@ -31,9 +32,9 @@ export interface Blueprint {
   queued?: boolean; // ordered by the player: built first
 }
 
-export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, farm: 120, workshop: 120, clinic: 150 };
+export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, farm: 120, workshop: 120, clinic: 150 };
 /** Paid when a builder starts. Work buildings are paid for when the project is placed. */
-export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, farm: 0, workshop: 0, clinic: 0 };
+export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, turret: 10, farm: 0, workshop: 0, clinic: 0 };
 export const STREET = 2; // street width around a block
 export const REPAIR_RATE = 1.5; // wall hp per tick for one civilian
 export const REPAIR_PER_MATERIAL = 25; // hp repaired per material
@@ -174,7 +175,7 @@ export function towerSite(world: World): number {
   const { map, state } = world;
   const base = state.base!;
   const mask = world.territory;
-  const taken = new Set([...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile)]);
+  const taken = new Set([...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile), ...(base.turrets ?? []).map((t) => t.tile)]);
   const walls = [...state.barricades.map((b) => b.tile), ...(base.blueprints ?? []).filter((b) => b.kind === 'wall').map((b) => b.tile)];
   const wallSet = new Set(walls);
   let best = -1;
@@ -202,7 +203,7 @@ export function facilitySite(world: World): number {
   const base = state.base!;
   const mask = world.territory;
   const border = new Set(borderTiles(world));
-  const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile)];
+  const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile), ...(base.turrets ?? []).map((t) => t.tile)];
   const doors = new Set(ownedPlaces(world).map((i) => map.places[i].door));
   const home = tileCenter(map, base.door);
   let best = -1;
@@ -225,7 +226,7 @@ export function facilitySite(world: World): number {
 }
 
 /** Closest piece of work for a builder: player-queued first, then blueprints, then damaged walls. */
-export function nextJobFor(world: World, x: number, y: number, maxHp: number): { tile: number; kind: 'build' | 'repair' } | null {
+export function nextJobFor(world: World, x: number, y: number, maxHp: number, engineer = false): { tile: number; kind: 'build' | 'repair' } | null {
   const { state } = world;
   const base = state.base;
   if (!base) return null;
@@ -233,6 +234,7 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number): {
   let best: { tile: number; kind: 'build' | 'repair' } | null = null;
   let bestScore = Infinity;
   for (const bp of base.blueprints ?? []) {
+    if (bp.kind === 'turret' && !engineer) continue; // only engineers can put a turret together
     if (!bp.paid && mat < BUILD_COST[bp.kind]) continue; // can't afford to start it
     const c = tileCenter(world.map, bp.tile);
     const score = Math.hypot(c.x - x, c.y - y) - (bp.queued ? 10000 : 0) - (bp.paid ? 200 : 0);
@@ -243,6 +245,16 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number): {
   }
   if (best) return best;
   if (mat < 1) return best;
+  // broken or damaged turrets: engineers first (they're much faster), but anyone can help
+  for (const t of base.turrets ?? []) {
+    if (t.hp >= TURRET_HP * 0.75) continue;
+    const c = tileCenter(world.map, t.tile);
+    const score = Math.hypot(c.x - x, c.y - y) + t.hp * 3 - (engineer ? 300 : 0);
+    if (score < bestScore) {
+      bestScore = score;
+      best = { tile: t.tile, kind: 'repair' };
+    }
+  }
   for (const w of state.barricades) {
     if (w.hp >= maxHp * 0.75) continue;
     const c = tileCenter(world.map, w.tile);
@@ -260,7 +272,8 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number): {
  * more for engineers. 'working' = keep going; anything else = this job is over.
  */
 export type WorkResult = 'working' | 'stopped' | 'repaired' | BuildKind;
-export function workOn(world: World, tile: number, rate: number, maxHp: number): WorkResult {
+/** `skilled`: an engineer (civilians repair turrets at half speed). */
+export function workOn(world: World, tile: number, rate: number, maxHp: number, skilled = false): WorkResult {
   const { state } = world;
   const base = state.base!;
   const bp = base.blueprints?.find((b) => b.tile === tile);
@@ -275,11 +288,25 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number):
     base.blueprints = base.blueprints!.filter((b) => b !== bp);
     if (bp.kind === 'wall') state.barricades.push({ tile, hp: maxHp });
     else if (bp.kind === 'tower') base.towers!.push({ tile, guard: -1 });
+    else if (bp.kind === 'turret') (base.turrets ??= []).push({ tile, hp: TURRET_HP, cd: 0 });
     else {
       (base.sites ??= []).push({ kind: bp.kind, tile, mode: 'auto' });
       if (!base.facilities!.includes(bp.kind)) base.facilities!.push(bp.kind);
     }
     return bp.kind;
+  }
+  const turret = base.turrets?.find((t) => t.tile === tile);
+  if (turret) {
+    if (turret.hp >= TURRET_HP) return 'repaired';
+    const gain = Math.min(TURRET_HP - turret.hp, TURRET_REPAIR * rate * (skilled ? 1 : 0.5));
+    base.repairDebt = (base.repairDebt ?? 0) + gain / REPAIR_PER_MATERIAL;
+    if (base.repairDebt >= 1) {
+      if ((base.materials ?? 0) < 1) return 'stopped';
+      base.materials! -= 1;
+      base.repairDebt -= 1;
+    }
+    turret.hp += gain;
+    return turret.hp >= TURRET_HP ? 'repaired' : 'working';
   }
   const wall = state.barricades.find((b) => b.tile === tile);
   if (!wall) return 'stopped';

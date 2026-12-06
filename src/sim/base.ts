@@ -14,7 +14,7 @@ import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_
 import { annexCandidates, towerSite, facilitySite, borderTiles, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
 export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train';
-export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'walls3' | 'annex' | 'tower';
+export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'walls3' | 'annex' | 'tower' | 'turret';
 
 export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫 整子彈', build: '🔨 起嘢 / 修路障', med: '⛑ 整藥', train: '🪖 受訓做民兵' };
 
@@ -25,6 +25,7 @@ export const PROJECTS: Record<Project, { label: string; cost: number; desc: stri
   clinic: { label: '⛑ 醫療站', cost: 15, desc: `平民去起；${SITE_SLOTS} 個位，平民可以喺度整醫療包` },
   walls3: { label: '🔩 鋼板路障', cost: 30, desc: '所有路障 50 → 75 滴血' },
   tower: { label: '🗼 哨塔', cost: 0, desc: `平民去起（${BUILD_COST.tower} 建材）。隊長派兵上塔：射程 +3 格、命中 +15%、受傷減半` },
+  turret: { label: '🔫 自動炮台', cost: 0, desc: `工程兵去起（${BUILD_COST.turret} 建材）。自己射 5 格內嘅喪屍，用據點彈藥（1 份 = 10 發）；會畀喪屍打爛，工程兵整得快，平民都整得但慢一半` },
   annex: { label: '🏘 收埋隔籬街區', cost: 15, desc: '領地擴大到隔籬街區：+6 個平民位、存貨上限加大、多一座哨塔；圍牆會重新規劃到新街口' },
 };
 
@@ -81,6 +82,7 @@ export function normaliseBase(b: Base) {
   b.size ??= 1;
   if ((b.project as string) === 'expand') b.project = null; // old ring-expansion project
   b.towers ??= [];
+  b.turrets ??= [];
   b.materials ??= 0;
   b.facilities ??= [];
   b.project ??= null;
@@ -136,6 +138,12 @@ function ensureSites(world: World) {
     if (t >= 0) base.sites.push({ kind: k, tile: t, mode: 'auto' });
   }
 }
+
+/** Turrets allowed: 2 per block. */
+export const maxTurrets = (world: World) => 2 * owned(world);
+const turretsPlanned = (world: World) => (world.state.base?.turrets?.length ?? 0) + (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'turret').length;
+/** Turrets need an engineer to build them. */
+export const hasEngineer = (world: World) => world.state.humans.some((h) => h.kind === 'soldier' && h.cls === 'engineer');
 
 const towersPlanned = (world: World) => (world.state.base?.towers?.length ?? 0) + (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'tower').length;
 
@@ -467,6 +475,7 @@ function available(world: World): Project[] {
   return (Object.keys(PROJECTS) as Project[]).filter((p) => {
     if (p === 'annex') return base.places!.length < MAX_BASE_SIZE && pickAnnex(world) >= 0;
     if (p === 'tower') return towersPlanned(world) < maxTowers(world) && towerSite(world) >= 0;
+    if (p === 'turret') return hasEngineer(world) && turretsPlanned(world) < maxTurrets(world) && towerSite(world) >= 0;
     if (isSiteKind(p)) return sitesPlanned(world, p) < siteLimit(world, p) && facilitySite(world) >= 0;
     return !built.includes(p) && (p !== 'walls3' || built.includes('walls2'));
   });
@@ -524,6 +533,7 @@ function buildOrder(world: World) {
       workshop: sitesPlanned(world, 'workshop') === 0 ? 0.4 + (1 - stock.ammo / CAP.ammo) : sitesFull(world, 'workshop') ? 0.15 + (1 - stock.ammo / CAP.ammo) : 0,
       // defence once the line is (nearly) closed
       tower: lineDone ? 0.6 + breaches * 0.2 - towersPlanned(world) * 0.12 : 0,
+      turret: lineDone ? 0.55 + breaches * 0.15 - turretsPlanned(world) * 0.1 : 0,
       walls2: lineDone ? 0.7 + breaches * 0.4 : 0,
       walls3: lineDone ? 0.3 + breaches * 0.3 : 0,
       clinic: 0.45,
@@ -564,6 +574,15 @@ function completeProject(world: World, p: Project) {
       base.blueprints!.push({ tile: t, kind: 'tower', work: 0, paid: false, queued: true });
       const c = tileCenter(world.map, t);
       log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'towerSite', cost: BUILD_COST.tower, target: '' } });
+    }
+    return;
+  }
+  if (p === 'turret') {
+    const t = towerSite(world);
+    if (t >= 0) {
+      base.blueprints!.push({ tile: t, kind: 'turret', work: 0, paid: false, queued: true });
+      const c = tileCenter(world.map, t);
+      log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'siteBlueprint', kind: 'turret', work: BUILD_WORK.turret } });
     }
     return;
   }
@@ -610,31 +629,35 @@ function completeProject(world: World, p: Project) {
 
 /** Player order: queue a project; the base saves up and builds it before its own plans. */
 /** Can a work building or tower go on this tile? Returns why not, or null. */
-export function placeProblem(world: World, kind: SiteKind | 'tower', tile: number): string | null {
+export function placeProblem(world: World, kind: SiteKind | 'tower' | 'turret', tile: number): string | null {
   const { state, map } = world;
   const base = state.base;
   if (!base) return '未有據點';
   if (!world.territory[tile]) return '要起喺據點範圍入面（淡藍色地）';
-  const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile)];
+  const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile), ...(base.turrets ?? []).map((t) => t.tile)];
   const x = tile % map.w;
   const y = Math.floor(tile / map.w);
   if (taken.some((o) => Math.max(Math.abs((o % map.w) - x), Math.abs(Math.floor(o / map.w) - y)) < 2)) return '太貼其他建築';
-  if (kind !== 'tower') {
+  if (kind === 'turret') {
+    if (!hasEngineer(world)) return '要有工程兵先起得';
+    if (state.barricades.some((b) => b.tile === tile)) return '唔可以起喺路障上面';
+    if (turretsPlanned(world) >= maxTurrets(world)) return `炮台已經夠數（上限 ${maxTurrets(world)}）`;
+  } else if (kind !== 'tower') {
     if (borderTilesSet(world).has(tile) || state.barricades.some((b) => b.tile === tile)) return '街口係起路障嘅位';
     if (ownedPlaces(world).some((i) => map.places[i].door === tile)) return '唔可以擋住門口';
     if (sitesPlanned(world, kind) >= siteLimit(world, kind)) return `${PROJECTS[kind].label}已經夠數（上限 ${siteLimit(world, kind)}）`;
   } else if (towersPlanned(world) >= maxTowers(world)) return `哨塔已經夠數（上限 ${maxTowers(world)}）`;
-  const cost = kind === 'tower' ? BUILD_COST.tower : PROJECTS[kind].cost;
+  const cost = kind === 'tower' || kind === 'turret' ? BUILD_COST[kind] : PROJECTS[kind].cost;
   if ((base.materials ?? 0) < cost) return `建材唔夠（要 ${cost}，有 ${base.materials ?? 0}）`;
   return null;
 }
 
 /** Player: put a work building (paid now) or a tower (paid when built) here, AoE style. */
-export function placeBuilding(world: World, kind: SiteKind | 'tower', tile: number): string | null {
+export function placeBuilding(world: World, kind: SiteKind | 'tower' | 'turret', tile: number): string | null {
   const why = placeProblem(world, kind, tile);
   if (why) return why;
   const base = world.state.base!;
-  if (kind === 'tower') base.blueprints!.push({ tile, kind: 'tower', work: 0, paid: false, queued: true });
+  if (kind === 'tower' || kind === 'turret') base.blueprints!.push({ tile, kind, work: 0, paid: false, queued: true });
   else {
     base.materials! -= PROJECTS[kind].cost;
     base.blueprints!.push({ tile, kind, work: 0, paid: true, queued: true });

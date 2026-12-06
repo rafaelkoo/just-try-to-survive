@@ -33,7 +33,7 @@ import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from '
 import { MAP_LABEL, MAP_DESC, MapKind } from './sim/map';
 import { PERKS, PERK_COST, MAX_PERK } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
+import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
 import { SITE_SLOTS, SITE_JOB } from './sim/territory';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { MAX_BASE_SIZE } from './sim/world';
@@ -302,14 +302,15 @@ function openDropMenu(x: number, y: number) {
       ['workshop', '🔧 工場'],
       ['clinic', '⛑ 醫療站'],
       ['tower', '🗼 哨塔'],
+      ['turret', '🔫 自動炮台'],
     ] as const;
     hud.sheet(
       '🔨 喺度起',
-      `建材 ${s.base?.materials ?? 0}。菜園 / 工場 / 醫療站即刻俾錢；哨塔起嘅時候先俾 8 建材。平民會行過嚟起。`,
+      `建材 ${s.base?.materials ?? 0}。菜園 / 工場 / 醫療站即刻俾錢；哨塔、炮台起嘅時候先俾。平民會行過嚟起（炮台要工程兵）。`,
       [
         ...kinds.map(([k, label]) => {
           const why = placeProblem(world, k, tile);
-          const cost = k === 'tower' ? '8 建材（起時扣）' : `${PROJECTS[k].cost} 建材`;
+          const cost = k === 'tower' ? '8 建材（起時扣）' : k === 'turret' ? '10 建材（工程兵起時扣）' : `${PROJECTS[k].cost} 建材`;
           return {
             label: why ? `${label}　✖ ${why}` : `${label}　${cost}`,
             disabled: !!why,
@@ -666,7 +667,7 @@ function openBase(back: () => void) {
 
   // header chips
   const head = el('div', 'chips2');
-  head.append(chip(`🏘 街區 ${(b.places ?? [b.place]).length}/${MAX_BASE_SIZE}`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`));
+  head.append(chip(`🏘 街區 ${(b.places ?? [b.place]).length}/${MAX_BASE_SIZE}`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`));
   box.append(head);
 
   // stock
@@ -1058,6 +1059,7 @@ function showHelp(after: () => void) {
       '📻 每日朝早會有一班倖存者出現，平時亦會陸續有人；有據點之後，部分人會自己行去據點加入。',
       '🗼 據點會起哨塔，隊長會派兵上塔（狙擊手優先），夜晚或者有危險就全部上。',
       '🚨 塔上面嘅兵睇到探照燈照到嘅範圍（建築物會擋住）。見到喪屍入據點或者埋緊嚟就會發警報：附近平民走去主建築門口躲，得閒嘅兵會過去頂住。',
+      '🔫 有工程兵就可以起自動炮台：自己射 5 格內嘅喪屍、用據點彈藥；畀喪屍打爛咗，工程兵整得快，平民都整得但慢一半。',
       '📣 勳章強化「防守通報」：路障被打就算冇哨塔都會叫兵去頂；升級之後會報埋有幾多隻、按數量派兵。',
       '🤖 選單入面嘅「自動指揮」開咗（預設開）就由 AI 用錢空投兵同物資，你可以淨係睇；想自己控制就閂咗佢。',
       '🦍 第 3 日開始有大隻佬（好硬、打爛路障快），第 4 日開始有爆炸屍（近身會爆，連喪屍都炸埋）。',

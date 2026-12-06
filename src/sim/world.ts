@@ -13,7 +13,7 @@ import { Perks, perk } from './perks';
 import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
 import { runnerStep } from './supply';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
-import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage } from './territory';
+import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage, workSpot } from './territory';
 
 // ── tuning ──────────────────────────────────────────────────────────────
 export const TICKS_PER_SECOND = 10; // sim ticks per real second at 1x
@@ -993,13 +993,13 @@ function actCivilian(world: World, h: Human) {
         const job = nextJobFor(world, h.x, h.y, wallMax(world));
         if (job && job.tile !== h.targetId) {
           h.targetId = job.tile;
-          pathTo(world, h, job.tile);
+          pathTo(world, h, workSpot(world, job.tile));
         } else if (!job) h.targetId = -1;
       }
       if (h.targetId >= 0) {
-        const c = tileCenter(map, h.targetId);
+        const c = tileCenter(map, workSpot(world, h.targetId));
         if (Math.hypot(c.x - h.x, c.y - h.y) > 1.3 * TILE) {
-          if (h.path.length === 0) pathTo(world, h, h.targetId);
+          if (h.path.length === 0) pathTo(world, h, workSpot(world, h.targetId));
           followPath(world, h, SPEED.civilian * 1.2);
           return;
         }
@@ -1014,10 +1014,11 @@ function actCivilian(world: World, h: Human) {
 
     // workers at a farm / workshop / clinic walk there and stay close by
     if (state.base && h.site !== undefined && h.site >= 0 && h.job !== 'build') {
-      const c = tileCenter(map, h.site);
+      const spot = workSpot(world, h.site);
+      const c = tileCenter(map, spot);
       const dd = Math.hypot(c.x - h.x, c.y - h.y);
       if (dd > 1.4 * TILE) {
-        if (h.path.length === 0 || (state.tick + h.id) % 40 === 0) pathTo(world, h, h.site);
+        if (h.path.length === 0 || (state.tick + h.id) % 40 === 0) pathTo(world, h, spot);
         followPath(world, h, SPEED.civilian * 1.1);
       } else if (h.path.length) followPath(world, h, SPEED.civilian * 0.4);
       else if (rng.next() < 0.02) moveToward(world, h, c.x + (rng.next() - 0.5) * TILE * 1.6, c.y + (rng.next() - 0.5) * TILE * 1.6, SPEED.civilian * 0.4);

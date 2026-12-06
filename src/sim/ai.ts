@@ -25,7 +25,7 @@ import {
 } from './world';
 import { writeBoard, squadOf, knownThreatNear } from './squads';
 import { pickBaseSite, wallMax, towerBonus, towerAt, towerHit, FOUND_WORK } from './base';
-import { nextJobFor, workOn, wallCoverage } from './territory';
+import { nextJobFor, workOn, wallCoverage, workSpot } from './territory';
 import { alarmFor } from './alarm';
 
 type Weights = Record<'fight' | 'flee' | 'scavenge' | 'rescue' | 'order', number>;
@@ -144,7 +144,7 @@ export function decideSoldier(world: World, h: Human) {
   if (state.base) {
     job = nextJobFor(world, h.x, h.y, wallMax(world), h.cls ?? 'rifle');
     if (job) {
-      const c = tileCenter(world.map, job.tile);
+      const c = tileCenter(world.map, workSpot(world, job.tile));
       const far = Math.hypot(c.x - h.x, c.y - h.y) > 20 * TILE ? 0.3 : 1;
       const wall = job.kind === 'repair' ? state.barricades.find((b) => b.tile === job!.tile) : undefined;
       const urgency = job.kind === 'build' ? 0.55 : 1 - (wall?.hp ?? 0) / wallMax(world);
@@ -322,7 +322,7 @@ export function decideSoldier(world: World, h: Human) {
       h.reason = job!.kind === 'build' ? '幫手起路障 / 哨塔' : '修路障';
       if (prev !== 'repair' || h.targetId !== job!.tile) {
         h.targetId = job!.tile;
-        pathTo(world, h, job!.tile);
+        pathTo(world, h, workSpot(world, job!.tile));
       }
       break;
     case 'man':
@@ -468,7 +468,7 @@ export function actSoldier(world: World, h: Human) {
         h.targetId = -1;
         break;
       }
-      const c = tileCenter(map, h.targetId);
+      const c = tileCenter(map, workSpot(world, h.targetId));
       if (h.targetId < 0 || Math.hypot(c.x - h.x, c.y - h.y) > 1.3 * TILE) break;
       // rifle 0.65 · engineer ~2 (a civilian is 1)
       const r = workOn(world, h.targetId, statsOf(world, h).repair * 2.6, wallMax(world), h.cls ?? 'rifle');

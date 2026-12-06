@@ -30,11 +30,11 @@ import { Hud, Speed, el } from './ui/hud';
 import { logText, logTime, ACTION_LABEL } from './ui/logText';
 import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from './sim/classes';
-import { MAP_LABEL, MAP_DESC, MapKind } from './sim/map';
+import { MAP_LABEL, MAP_DESC, MapKind, placeFloors } from './sim/map';
 import { PERKS, PERK_COST, MAX_PERK } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
-import { SITE_SLOTS, SITE_JOB } from './sim/territory';
+import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
+import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile } from './sim/territory';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { MAX_BASE_SIZE } from './sim/world';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta } from './save/save';
@@ -298,20 +298,17 @@ function openDropMenu(x: number, y: number) {
   const onLand = !!s.base && !!world.territory[tile];
   const buildHere = (resume: () => void) => {
     const kinds = [
-      ['farm', '🌱 菜園'],
-      ['workshop', '🔧 工場'],
-      ['clinic', '⛑ 醫療站'],
       ['tower', '🗼 哨塔'],
       ['turret', '🔫 自動炮台'],
       ['tent', '⛺ 醫療帳篷'],
     ] as const;
     hud.sheet(
       '🔨 喺度起',
-      `建材 ${s.base?.materials ?? 0}。菜園 / 工場 / 醫療站即刻俾錢；哨塔、炮台起嘅時候先俾。平民會行過嚟起（炮台要工程兵）。`,
+      `建材 ${s.base?.materials ?? 0}。起嘅時候先扣建材；平民會行過嚟起（炮台要工程兵、帳篷要醫護兵）。菜園 / 工場 / 醫療站要撳據點嘅大廈，起喺大廈入面。`,
       [
         ...kinds.map(([k, label]) => {
           const why = placeProblem(world, k, tile);
-          const cost = k === 'tower' ? '8 建材（起時扣）' : k === 'turret' ? '10 建材（工程兵起時扣）' : k === 'tent' ? '10 建材（醫護兵起時扣）' : `${PROJECTS[k].cost} 建材`;
+          const cost = k === 'tower' ? '8 建材（起時扣）' : k === 'turret' ? '10 建材（工程兵起時扣）' : '10 建材（醫護兵起時扣）';
           return {
             label: why ? `${label}　✖ ${why}` : `${label}　${cost}`,
             disabled: !!why,
@@ -329,10 +326,45 @@ function openDropMenu(x: number, y: number) {
       resume,
     );
   };
+  const floorsFree = (place: number) => placeFloors(world.map.places[place]) - roomsUsed(world, place).length;
+  const buildInside = (place: number, resume: () => void) => {
+    const kinds = [
+      ['farm', '🌱 菜園'],
+      ['workshop', '🔧 工場'],
+      ['clinic', '⛑ 醫療站'],
+    ] as const;
+    const free = floorsFree(place);
+    hud.sheet(
+      `🏢 ${world.map.places[place].name}`,
+      `${placeFloors(world.map.places[place])} 層，仲有 ${free} 層空；每層可以做一個工作間（3 個工位）。建材 ${s.base?.materials ?? 0}，即刻扣；平民會行去門口起。大廈越高，層數越多。`,
+      [
+        ...kinds.map(([k, label]) => {
+          const cost = PROJECTS[k].cost;
+          const why = free <= 0 ? '每層都用晒' : (s.base?.materials ?? 0) < cost ? `建材唔夠（要 ${cost}）` : null;
+          return {
+            label: why ? `${label}　✖ ${why}` : `${label}　${cost} 建材`,
+            disabled: !!why,
+            onClick: () => {
+              const err = placeIndoor(world, k, place);
+              hud.toast(err ?? `${label}會起喺${world.map.places[place].name}入面`);
+              dirty = true;
+              resume();
+            },
+          };
+        }),
+        { label: '取消', onClick: resume },
+      ],
+      undefined,
+      resume,
+    );
+  };
   pauseFor((resume) => {
     const buttons = [
       ...(s.base ? [{ label: '🏠 據點詳情', onClick: () => openBase(resume) }] : []),
       ...(onLand ? [{ label: '🔨 喺度起建築', onClick: () => buildHere(resume) }] : []),
+      ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace)
+        ? [{ label: `🏢 喺${world.map.places[basePlace].name}入面起（${floorsFree(basePlace)}/${placeFloors(world.map.places[basePlace])} 層空）`, onClick: () => buildInside(basePlace, resume) }]
+        : []),
       ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace) && nestSpots(world).includes(world.map.places[basePlace].door)
         ? [
             {
@@ -500,7 +532,8 @@ function updatePanel() {
 const SITE_NAME = { farm: '🌱 菜園', workshop: '🔧 工場', clinic: '⛑ 醫療站' } as const;
 function siteName(tile: number) {
   const st = world.state.base?.sites?.find((x) => x.tile === tile);
-  return st ? SITE_NAME[st.kind] : '工作建築';
+  const i = placeOfTile(world.map, tile);
+  return (st ? SITE_NAME[st.kind] : '工作建築') + (i >= 0 ? `（${world.map.places[i].name}）` : '');
 }
 
 // ── priority ──

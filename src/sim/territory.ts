@@ -4,7 +4,7 @@
 //
 // Walls start as blueprints. Builders (civilians, and idle soldiers) walk over and build
 // them piece by piece, paying materials — like villagers in Age of Empires.
-import { TILE, GameMap } from './map';
+import { TILE, GameMap, placeFloors } from './map';
 import { tileCenter, tileIndex, walkableTile } from './nav';
 import type { World, Barricade } from './world';
 import { TURRET_REPAIR, turretStats, tentStats } from './turrets';
@@ -199,6 +199,54 @@ export function towerSite(world: World): number {
   return best;
 }
 
+/** Room k of a building: a tile inside its footprint (its key, never walked on). */
+export const roomTile = (map: GameMap, place: number, k: number) => {
+  const p = map.places[place];
+  return (p.y + 1 + Math.floor(k / (p.w - 2))) * map.w + p.x + 1 + (k % (p.w - 2));
+};
+/** The building whose footprint holds this tile, or -1. */
+export function placeOfTile(map: GameMap, tile: number): number {
+  const x = tile % map.w;
+  const y = Math.floor(tile / map.w);
+  return map.places.findIndex((p) => x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h);
+}
+/** Where people stand to work at / build something: a building's door for rooms inside it, else the tile. */
+export function workSpot(world: World, tile: number): number {
+  const i = placeOfTile(world.map, tile);
+  return i >= 0 ? world.map.places[i].door : tile;
+}
+/** Kinds that go inside buildings, one per floor. */
+export const INDOOR: BuildKind[] = ['farm', 'workshop', 'clinic', 'armory'];
+/** Rooms in use (built or planned) in one building. */
+export function roomsUsed(world: World, place: number): number[] {
+  const base = world.state.base;
+  if (!base) return [];
+  return [...(base.sites ?? []).map((x) => x.tile), ...(base.blueprints ?? []).filter((b) => INDOOR.includes(b.kind)).map((b) => b.tile), ...(base.armory !== undefined ? [base.armory] : [])].filter(
+    (t) => placeOfTile(world.map, t) === place,
+  );
+}
+/** A free floor in an owned building (in this one if given; else the nearest to the main building), or -1. */
+export function freeRoom(world: World, place?: number): number {
+  const base = world.state.base;
+  if (!base) return -1;
+  const home = tileCenter(world.map, base.door);
+  const places = place !== undefined ? [place] : ownedPlaces(world).sort((a, b) => {
+    const ca = tileCenter(world.map, world.map.places[a].door);
+    const cb = tileCenter(world.map, world.map.places[b].door);
+    return Math.hypot(ca.x - home.x, ca.y - home.y) - Math.hypot(cb.x - home.x, cb.y - home.y);
+  });
+  for (const i of places) {
+    const used = new Set(roomsUsed(world, i));
+    for (let k = 0; k < placeFloors(world.map.places[i]); k++) {
+      const t = roomTile(world.map, i, k);
+      if (!used.has(t)) return t;
+    }
+  }
+  return -1;
+}
+/** Floors free across all owned buildings. */
+export const freeRooms = (world: World) => ownedPlaces(world).reduce((n, i) => n + placeFloors(world.map.places[i]) - roomsUsed(world, i).length, 0);
+
 /** Where to put a farm / workshop / clinic: inside the walls, near the main building, not on top of anything. */
 export function facilitySite(world: World): number {
   const { map, state } = world;
@@ -240,7 +288,7 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, cl
     const only = BUILDER_CLASS[bp.kind];
     if (only && only !== cls) continue; // class-only buildings: turret (engineer), tent (medic), sniper nest (sniper)
     if (!bp.paid && mat < BUILD_COST[bp.kind]) continue; // can't afford to start it
-    const c = tileCenter(world.map, bp.tile);
+    const c = tileCenter(world.map, workSpot(world, bp.tile));
     const score = Math.hypot(c.x - x, c.y - y) - (bp.queued ? 10000 : 0) - (bp.paid ? 200 : 0);
     if (score < bestScore) {
       bestScore = score;

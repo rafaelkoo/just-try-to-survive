@@ -13,7 +13,7 @@ import { perk } from './perks';
 import { supplyTargets } from './supply';
 import { turretStats, tentStats } from './turrets';
 import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_GUARD, TRAIN_COST } from './skills';
-import { annexCandidates, towerSite, facilitySite, borderTiles, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
+import { annexCandidates, towerSite, facilitySite, freeRoom, freeRooms, placeOfTile, workSpot, INDOOR, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
 export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train' | 'supply';
 export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3' | 'tent' | 'tent2' | 'nest' | 'nest2' | 'armory' | 'armor' | 'mags' | 'ap';
@@ -135,9 +135,10 @@ export const towerHit = (world: World, h: Human) => {
 export const maxTowers = (world: World) => 1 + owned(world);
 /** How many of each work building the land allows. */
 export const siteLimit = (world: World, k: SiteKind) => (k === 'farm' ? 2 * owned(world) : k === 'workshop' ? owned(world) : 1);
+/** Free floors for workplaces across the base's buildings (each floor holds one). */
+export { freeRooms };
 const sitesPlanned = (world: World, k: SiteKind) =>
   (world.state.base?.sites ?? []).filter((x) => x.kind === k).length + (world.state.base?.blueprints ?? []).filter((b) => b.kind === k).length;
-const borderTilesSet = (world: World) => new Set(borderTiles(world));
 const isSiteKind = (p: string): p is SiteKind => p === 'farm' || p === 'workshop' || p === 'clinic';
 export const SITE_MODE_LABEL: Record<Site['mode'], string> = { auto: '🤖 自動', on: '✅ 長開', off: '⏸ 停用' };
 
@@ -162,8 +163,26 @@ function ensureSites(world: World) {
   base.sites ??= [];
   for (const k of ['farm', 'workshop', 'clinic'] as const) {
     if (!base.facilities!.includes(k) || sitesPlanned(world, k) > 0) continue;
-    const t = facilitySite(world);
+    const t = freeRoom(world);
     if (t >= 0) base.sites.push({ kind: k, tile: t, mode: 'auto' });
+  }
+  // older saves: farms / workshops / clinics / the armory stood on the street — move them indoors
+  const out = (t: number) => placeOfTile(world.map, t) < 0;
+  for (const x of base.sites) {
+    if (!out(x.tile)) continue;
+    const t = freeRoom(world);
+    if (t < 0) continue;
+    for (const h of world.state.humans) if (h.site === x.tile) h.site = -1;
+    x.tile = t;
+  }
+  for (const bp of base.blueprints ?? []) {
+    if (!INDOOR.includes(bp.kind) || !out(bp.tile)) continue;
+    const t = freeRoom(world);
+    if (t >= 0) bp.tile = t;
+  }
+  if (base.armory !== undefined && out(base.armory)) {
+    const t = freeRoom(world);
+    if (t >= 0) base.armory = t;
   }
 }
 
@@ -359,7 +378,7 @@ export function baseTick(world: World) {
       // at their farm / workshop / clinic: ×2 (they have to be standing there)
       let atSite = 1;
       if (h.site !== undefined && h.site >= 0) {
-        const c = tileCenter(world.map, h.site);
+        const c = tileCenter(world.map, workSpot(world, h.site));
         if (Math.hypot(c.x - h.x, c.y - h.y) < 2.2 * TILE) atSite = 2;
         else continue; // still walking over
       }
@@ -539,11 +558,11 @@ function available(world: World): Project[] {
     if (p === 'tent2') return (base.tents?.length ?? 0) > 0 && !built.includes('tent2');
     if (p === 'nest') return hasClass(world, 'sniper') && nestSpots(world).length > 0;
     if (p === 'nest2') return (base.towers ?? []).some((t) => t.nest) && !built.includes('nest2');
-    if (p === 'armory') return !armoryPlanned(world) && facilitySite(world) >= 0;
+    if (p === 'armory') return !armoryPlanned(world) && freeRoom(world) >= 0;
     if (RESEARCH.includes(p)) return built.includes('armory') && !built.includes(p) && (p !== 'ap' || built.includes('armor'));
     if (p === 'turret2') return (base.turrets?.length ?? 0) > 0 && !built.includes('turret2');
     if (p === 'turret3') return built.includes('turret2') && !built.includes('turret3');
-    if (isSiteKind(p)) return sitesPlanned(world, p) < siteLimit(world, p) && facilitySite(world) >= 0;
+    if (isSiteKind(p)) return sitesPlanned(world, p) < siteLimit(world, p) && freeRoom(world) >= 0;
     return !built.includes(p) && (p !== 'walls3' || built.includes('walls2'));
   });
 }
@@ -655,7 +674,7 @@ function completeProject(world: World, p: Project) {
     return;
   }
   if (p === 'tent' || p === 'armory') {
-    const t = facilitySite(world);
+    const t = p === 'armory' ? freeRoom(world) : facilitySite(world);
     if (t >= 0) {
       base.blueprints!.push({ tile: t, kind: p, work: 0, paid: p === 'armory', queued: true });
       const c = tileCenter(world.map, t);
@@ -703,8 +722,8 @@ function completeProject(world: World, p: Project) {
     return;
   }
   if (isSiteKind(p)) {
-    // AoE style: paid now, then the builders walk over and put it up
-    const t = facilitySite(world);
+    // AoE style: paid now, then the builders walk to the building and fit out a floor
+    const t = freeRoom(world);
     if (t >= 0) {
       base.blueprints!.push({ tile: t, kind: p, work: 0, paid: true, queued: true });
       const c = tileCenter(world.map, t);
@@ -731,7 +750,7 @@ function completeProject(world: World, p: Project) {
 
 /** Player order: queue a project; the base saves up and builds it before its own plans. */
 /** Can a work building or tower go on this tile? Returns why not, or null. */
-export function placeProblem(world: World, kind: SiteKind | 'tower' | 'turret' | 'tent', tile: number): string | null {
+export function placeProblem(world: World, kind: 'tower' | 'turret' | 'tent', tile: number): string | null {
   const { state, map } = world;
   const base = state.base;
   if (!base) return '未有據點';
@@ -748,27 +767,35 @@ export function placeProblem(world: World, kind: SiteKind | 'tower' | 'turret' |
     if (!hasEngineer(world)) return '要有工程兵先起得';
     if (state.barricades.some((b) => b.tile === tile)) return '唔可以起喺路障上面';
     if (turretsPlanned(world) >= maxTurrets(world)) return `炮台已經夠數（上限 ${maxTurrets(world)}）`;
-  } else if (kind !== 'tower') {
-    if (borderTilesSet(world).has(tile) || state.barricades.some((b) => b.tile === tile)) return '街口係起路障嘅位';
-    if (ownedPlaces(world).some((i) => map.places[i].door === tile)) return '唔可以擋住門口';
-    if (sitesPlanned(world, kind) >= siteLimit(world, kind)) return `${PROJECTS[kind].label}已經夠數（上限 ${siteLimit(world, kind)}）`;
   } else if (towersPlanned(world) >= maxTowers(world)) return `哨塔已經夠數（上限 ${maxTowers(world)}）`;
-  const cost = kind === 'tower' || kind === 'turret' || kind === 'tent' ? BUILD_COST[kind] : PROJECTS[kind].cost;
+  const cost = BUILD_COST[kind];
   if ((base.materials ?? 0) < cost) return `建材唔夠（要 ${cost}，有 ${base.materials ?? 0}）`;
   return null;
 }
 
 /** Player: put a work building (paid now) or a tower (paid when built) here, AoE style. */
-export function placeBuilding(world: World, kind: SiteKind | 'tower' | 'turret' | 'tent', tile: number): string | null {
+export function placeBuilding(world: World, kind: 'tower' | 'turret' | 'tent', tile: number): string | null {
   const why = placeProblem(world, kind, tile);
   if (why) return why;
   const base = world.state.base!;
-  if (kind === 'tower' || kind === 'turret' || kind === 'tent') base.blueprints!.push({ tile, kind, work: 0, paid: false, queued: true });
-  else {
-    base.materials! -= PROJECTS[kind].cost;
-    base.blueprints!.push({ tile, kind, work: 0, paid: true, queued: true });
-  }
+  base.blueprints!.push({ tile, kind, work: 0, paid: false, queued: true });
   const c = tileCenter(world.map, tile);
+  log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'siteBlueprint', kind, work: BUILD_WORK[kind], player: 1 } });
+  return null;
+}
+
+/** Player: fit out the next free floor of this owned building as a farm / workshop / clinic (paid now). */
+export function placeIndoor(world: World, kind: SiteKind, place: number): string | null {
+  const base = world.state.base;
+  if (!base) return '未有據點';
+  if (!ownedPlaces(world).includes(place)) return '要係據點嘅建築';
+  const t = freeRoom(world, place);
+  if (t < 0) return '呢座每層都用晒';
+  const cost = PROJECTS[kind].cost;
+  if ((base.materials ?? 0) < cost) return `建材唔夠（要 ${cost}，有 ${base.materials ?? 0}）`;
+  base.materials! -= cost;
+  base.blueprints!.push({ tile: t, kind, work: 0, paid: true, queued: true });
+  const c = tileCenter(world.map, workSpot(world, t));
   log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'siteBlueprint', kind, work: BUILD_WORK[kind], player: 1 } });
   return null;
 }

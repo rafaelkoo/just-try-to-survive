@@ -40,6 +40,16 @@ export interface Place {
   door: number;
 }
 
+/** Floors of a building (2–6): key buildings fixed, homes from a hash of where they stand. One workplace per floor. */
+const KEY_FLOORS: Partial<Record<PlaceKind, number>> = { supermarket: 2, police: 4, hospital: 6 };
+export function placeFloors(p: Place): number {
+  const k = KEY_FLOORS[p.kind];
+  if (k) return k;
+  let h = (p.x * 73856093) ^ (p.y * 19349663) ^ (p.id * 83492791);
+  h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
+  return 2 + (((h ^ (h >>> 15)) >>> 0) % 5);
+}
+
 export interface GameMap {
   kind: MapKind;
   w: number;

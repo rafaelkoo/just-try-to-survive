@@ -3,12 +3,12 @@
 //   stencils, a sunken river with cyan shoreline, painter-sorted units, additive neon glow,
 //   a night darkness mask that only base lamps, flashlights, searchlights, muzzle flashes,
 //   fires and lightning cut through, plus rain and storms. No emoji on the map.
-import { GameMap, TILE, T } from '../sim/map';
+import { GameMap, TILE, T, placeFloors } from '../sim/map';
 import { tileCenter } from '../sim/nav';
 import { Rng } from '../sim/rng';
 import { World, Human, TICKS_PER_DAY } from '../sim/world';
 import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
-import { BUILD_WORK, BuildKind, SiteKind } from '../sim/territory';
+import { BUILD_WORK, BuildKind, SiteKind, INDOOR, placeOfTile, roomTile, workSpot } from '../sim/territory';
 import { turretStats, tentStats } from '../sim/turrets';
 import { Camera } from '../ui/camera';
 import { Projector, Pt } from './projection';
@@ -63,6 +63,7 @@ const SPR = {
   fire: glow(128, [[0, 'rgba(255,245,190,0.98)'], [0.2, 'rgba(255,138,36,0.68)'], [0.52, 'rgba(225,58,14,0.24)'], [1, 'rgba(150,20,0,0)']]),
 };
 
+type Room = { kind: SiteKind | 'armory'; mode: 'auto' | 'on' | 'off'; busy: boolean; done?: number; plan?: number; queued?: boolean } | null;
 interface Bld { i: number; x: number; y: number; w: number; h: number; height: number; seed: number; kind: string }
 interface Rect { x: number; y: number; w: number; h: number }
 interface Park extends Rect { trees: [number, number, number][] }
@@ -133,14 +134,13 @@ export class Renderer {
   buildMapLayer(map: GameMap) {
     this.map = map;
     const rng = new Rng(map.w * 7919 + map.h * 31 + map.places.length);
-    const KEY_H: Record<string, number> = { police: 52, hospital: 74, supermarket: 34 };
     this.blds = map.places.map((p, i) => ({
       i,
       x: p.x * TILE + 4,
       y: p.y * TILE + 4,
       w: p.w * TILE - 8,
       h: p.h * TILE - 8,
-      height: KEY_H[p.kind] ?? Math.round(28 + rng.next() * 54),
+      height: 12 + 12 * placeFloors(p), // one storey per workplace floor
       seed: i * 13 + 7,
       kind: p.kind,
     }));
@@ -413,14 +413,36 @@ export class Renderer {
       });
     }
     for (const bp of base?.blueprints ?? []) {
+      if (INDOOR.includes(bp.kind) && placeOfTile(map, bp.tile) >= 0) continue; // fitted out inside: shown on the roof
       const c = tileCenter(map, bp.tile);
       push(c.x, c.y, () => this.drawBlueprint(c.x, c.y, bp.kind, bp.work / BUILD_WORK[bp.kind], !!bp.queued, wallI));
     }
+    // workplaces inside buildings: one lit cell per floor on the roof
+    for (const i of owned) {
+      const b = this.blds[i];
+      const floors = placeFloors(map.places[i]);
+      const cells: Room[] = [];
+      for (let k = 0; k < floors; k++) {
+        const t = roomTile(map, i, k);
+        const st = base?.sites?.find((x) => x.tile === t);
+        const bp = base?.blueprints?.find((x) => x.tile === t);
+        if (st) {
+          const door = tileCenter(map, workSpot(world, t));
+          const busy = state.humans.some((h) => h.kind === 'civilian' && h.site === t && Math.abs(h.x - door.x) + Math.abs(h.y - door.y) < 2.5 * TILE);
+          cells.push({ kind: st.kind, mode: st.mode, busy });
+        } else if (base?.armory === t) cells.push({ kind: 'armory', mode: 'on', busy: false, done: (['armor', 'mags', 'ap'] as const).filter((x) => base.facilities?.includes(x)).length });
+        else if (bp) cells.push({ kind: bp.kind as SiteKind | 'armory', mode: 'auto', busy: false, plan: bp.work / BUILD_WORK[bp.kind], queued: !!bp.queued });
+        else cells.push(null);
+      }
+      push(b.x + b.w / 2, b.y + b.h / 2, () => this.drawRooms(b, cells, phase, now), 1);
+      if (cells.some((c) => c?.busy)) lights.push({ x: b.x + b.w / 2, y: b.y + 10, z: b.height, r: 60 });
+    }
+    // older saves that still have a workplace standing on the street
     for (const st of base?.sites ?? []) {
+      if (placeOfTile(map, st.tile) >= 0) continue;
       const c = tileCenter(map, st.tile);
       const busy = state.humans.some((h) => h.kind === 'civilian' && h.site === st.tile && Math.abs(h.x - c.x) + Math.abs(h.y - c.y) < 2.5 * TILE);
       push(c.x, c.y, () => this.drawSite(c.x, c.y, st.kind, st.mode, busy, phase));
-      if (busy) lights.push({ x: c.x, y: c.y, z: 10, r: 62 });
     }
     const tst = turretStats(world);
     for (const tu of base?.turrets ?? []) {
@@ -447,7 +469,7 @@ export class Renderer {
       push(c.x, c.y, () => this.drawTent(c.x, c.y, tn.hp / tnst.hp, tnst.radius, tnst.up, now), 3);
       if (tn.hp > 0) lights.push({ x: c.x, y: c.y, z: 8, r: 70 });
     }
-    if (base?.armory !== undefined) {
+    if (base?.armory !== undefined && placeOfTile(map, base.armory) < 0) {
       const c = tileCenter(map, base.armory);
       const f = base.facilities ?? [];
       push(c.x, c.y, () => this.drawArmory(c.x, c.y, (['armor', 'mags', 'ap'] as const).filter((k) => f.includes(k)).length), 3);
@@ -471,6 +493,10 @@ export class Renderer {
       if (h.id === opt.selected) selected = h;
       const p = pos(h);
       if (h.kind === 'civilian') {
+        if (h.site !== undefined && h.site >= 0 && h.job !== 'build' && h.id !== opt.selected && placeOfTile(map, h.site) >= 0) {
+          const d = tileCenter(map, workSpot(world, h.site));
+          if (Math.hypot(d.x - h.x, d.y - h.y) < 1.6 * TILE) continue; // working indoors
+        }
         push(p.x, p.y, () => this.drawCivilian(p.x, p.y, h));
         continue;
       }
@@ -1239,6 +1265,70 @@ export class Renderer {
       ctx.drawImage(kind === 'farm' ? SPR.green : kind === 'clinic' ? SPR.crimson : SPR.amber, pt.x - sz / 2, pt.y - sz / 2, sz, sz);
       ctx.restore();
     }
+  }
+
+  /** One cell per floor along the roof's north edge: what each floor is used for (empty floors dim). */
+  private drawRooms(b: Bld, cells: Room[], phase: Phase, now: number) {
+    const { ctx, P } = this;
+    const n = cells.length;
+    const sz = 12;
+    const gap = 3;
+    const x0 = b.x + (b.w - (n * (sz + gap) - gap)) / 2;
+    const y0 = b.y + 6;
+    const z = b.height + 0.6;
+    const COL: Record<string, string> = { farm: '#5fbf5a', workshop: '#f0b443', clinic: '#ff5a7e', armory: '#a8c070' };
+    const night = phase === 'night';
+    cells.forEach((c, k) => {
+      const x = x0 + k * (sz + gap);
+      const pts = [P.project(x, y0, z), P.project(x + sz, y0, z), P.project(x + sz, y0 + sz, z), P.project(x, y0 + sz, z)];
+      if (!c) {
+        this.poly(pts, 'rgba(255,255,255,0.05)', 'rgba(220,235,255,0.22)', 0.8);
+        return;
+      }
+      const col = COL[c.kind];
+      if (c.plan !== undefined) {
+        ctx.save();
+        ctx.setLineDash([2, 2]);
+        this.poly(pts, 'rgba(56,214,245,0.06)', c.queued ? 'rgba(240,180,67,0.9)' : 'rgba(56,214,245,0.8)', 1.1);
+        ctx.restore();
+        const f = Math.max(0, Math.min(1, c.plan));
+        if (f > 0) this.poly([P.project(x, y0 + sz * (1 - f), z), P.project(x + sz, y0 + sz * (1 - f), z), pts[2], pts[3]], 'rgba(56,214,245,0.35)');
+        return;
+      }
+      ctx.globalAlpha = c.mode === 'off' ? 0.35 : night && !c.busy ? 0.7 : 1;
+      this.poly(pts, col, 'rgba(0,0,0,0.35)', 0.8);
+      // glyph
+      const m = P.project(x + sz / 2, y0 + sz / 2, z + 0.2);
+      const a = 3.2 * m.s;
+      ctx.fillStyle = 'rgba(10,14,20,0.75)';
+      ctx.strokeStyle = 'rgba(10,14,20,0.75)';
+      ctx.lineWidth = Math.max(1, 1.2 * m.s);
+      if (c.kind === 'clinic') {
+        ctx.fillRect(m.x - a * 0.3, m.y - a, a * 0.6, a * 2);
+        ctx.fillRect(m.x - a, m.y - a * 0.3, a * 2, a * 0.6);
+      } else if (c.kind === 'workshop') {
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, a * 0.8, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (c.kind === 'farm') {
+        ctx.beginPath();
+        ctx.ellipse(m.x, m.y, a * 0.5, a, 0.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        for (let i = 0; i < 3; i++) {
+          ctx.fillStyle = i < (c.done ?? 0) ? '#ffe08a' : 'rgba(10,14,20,0.6)';
+          ctx.fillRect(m.x - a + i * a * 0.75, m.y - a * 0.3, a * 0.5, a * 0.6);
+        }
+      }
+      ctx.globalAlpha = 1;
+      if (c.busy && c.mode !== 'off') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const g = 22 * m.s * (0.9 + 0.1 * Math.sin(now / 400 + k));
+        ctx.drawImage(c.kind === 'farm' ? SPR.green : c.kind === 'clinic' ? SPR.crimson : SPR.amber, m.x - g / 2, m.y - g / 2, g, g);
+        ctx.restore();
+      }
+    });
   }
 
   /** Where a sniper nest on this door's building sits: on the roof, near the door side. */

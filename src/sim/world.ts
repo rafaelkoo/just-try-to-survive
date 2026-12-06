@@ -9,7 +9,7 @@ import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads'
 import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedStats } from './classes';
 import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, towerAt } from './base';
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
-import { Blueprint, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage } from './territory';
+import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage } from './territory';
 
 // ── tuning ──────────────────────────────────────────────────────────────
 export const TICKS_PER_SECOND = 10; // sim ticks per real second at 1x
@@ -102,6 +102,8 @@ export interface Human {
   skill?: Skill; // what they did before the outbreak (civilians, and militia who were civilians)
   trainDone?: number; // tick militia training finishes
   militia?: boolean; // a civilian who was trained to fight
+  site?: number; // tile of the farm / workshop / clinic they work at (-1 / undefined: none)
+  jobLock?: Job; // the player pinned this person to a job
   seekBase?: boolean; // heard about the base and is walking there
 }
 
@@ -162,6 +164,7 @@ export interface Base {
   level?: number; // walls level 1–3
   materials?: number;
   facilities?: Project[];
+  sites?: Site[]; // farms / workshops / clinics standing on the land
   project?: Project | null; // what the base is saving materials for
   work?: Record<Job, number>; // work done towards the next unit of each product
   places?: number[]; // every building the base owns (first = the main one, holds the store)
@@ -575,8 +578,12 @@ export function replanWalls(world: World, prebuilt = false) {
 }
 
 /** Log a finished piece; announce when the whole wall line is closed. */
-export function builtLog(world: World, kind: 'wall' | 'tower', tile: number, by: string) {
+export function builtLog(world: World, kind: BuildKind, tile: number, by: string) {
   const c = tileCenter(world.map, tile);
+  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic') {
+    log(world, { type: 'built', level: 'major', who: by, x: c.x, y: c.y, data: { project: kind } });
+    return;
+  }
   if (kind === 'tower') {
     log(world, { type: 'built', level: 'major', who: by, x: c.x, y: c.y, data: { project: 'tower', n: world.state.base?.towers?.length ?? 0 } });
     return;
@@ -924,12 +931,24 @@ function actCivilian(world: World, h: Human) {
         }
         const r = workOn(world, h.targetId, state.base.fed === false ? 0.5 : 1, wallMax(world));
         if (r !== 'working') {
-          if (r === 'wall' || r === 'tower') builtLog(world, r, h.targetId, h.name);
+          if (r !== 'stopped' && r !== 'repaired') builtLog(world, r, h.targetId, h.name);
           h.targetId = -1;
         }
         return;
       }
     } else if (h.targetId >= 0 && h.kind === 'civilian') h.targetId = -1;
+
+    // workers at a farm / workshop / clinic walk there and stay close by
+    if (state.base && h.site !== undefined && h.site >= 0 && h.job !== 'build') {
+      const c = tileCenter(map, h.site);
+      const dd = Math.hypot(c.x - h.x, c.y - h.y);
+      if (dd > 1.4 * TILE) {
+        if (h.path.length === 0 || (state.tick + h.id) % 40 === 0) pathTo(world, h, h.site);
+        followPath(world, h, SPEED.civilian * 1.1);
+      } else if (h.path.length) followPath(world, h, SPEED.civilian * 0.4);
+      else if (rng.next() < 0.02) moveToward(world, h, c.x + (rng.next() - 0.5) * TILE * 1.6, c.y + (rng.next() - 0.5) * TILE * 1.6, SPEED.civilian * 0.4);
+      return;
+    }
 
     // with a stronghold, followers shelter inside it and work
     if (state.base) {

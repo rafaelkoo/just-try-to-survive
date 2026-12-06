@@ -31,7 +31,8 @@ import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind } from './sim/map';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted } from './sim/base';
+import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit } from './sim/base';
+import { SITE_SLOTS, SITE_JOB } from './sim/territory';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { MAX_BASE_SIZE } from './sim/world';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta } from './save/save';
@@ -388,7 +389,7 @@ function updatePanel() {
         h.job === 'train'
           ? `🪖 受訓做民兵，仲有 ${Math.max(0, Math.ceil(((h.trainDone ?? 0) - world.state.tick) / 60))} 個鐘`
           : h.job
-          ? `喺據點做嘢：${JOB_LABEL[h.job]}${SKILL_JOB[skillOf(h)] === h.job ? '（本行，快 50%）' : ''}`
+          ? `喺據點做嘢：${JOB_LABEL[h.job]}${h.site !== undefined && h.site >= 0 ? `（喺${siteName(h.site)}，×2）` : ''}${SKILL_JOB[skillOf(h)] === h.job ? '（本行，快 50%）' : ''}${h.jobLock ? '　📌 你派嘅' : ''}`
           : h.recruited
             ? world.state.base
               ? '喺據點等位做嘢（要擴建）'
@@ -418,7 +419,26 @@ function updatePanel() {
     updatePanel();
   };
   actions.append(followBtn);
+  if (h.kind === 'civilian' && h.recruited && world.state.base && h.job !== 'train') {
+    const order: (Job | undefined)[] = [undefined, 'farm', 'ammo', 'build', 'med'];
+    const jobBtn = el('button', h.jobLock ? 'btn on' : 'btn', h.jobLock ? `📌 ${JOB_LABEL[h.jobLock]}` : '🤖 指揮官派工');
+    jobBtn.onclick = () => {
+      let next = order[(order.indexOf(h.jobLock) + 1) % order.length];
+      if (next === 'med' && !(world.state.base?.sites ?? []).some((x) => x.kind === 'clinic') && !(world.state.base?.places ?? []).some((i) => world.map.places[i].kind === 'hospital')) next = undefined;
+      lockJob(world, h, next);
+      hud.toast(next ? `${h.name} 固定做：${JOB_LABEL[next]}` : `${h.name} 交返畀指揮官派工`);
+      dirty = true;
+      updatePanel();
+    };
+    actions.append(jobBtn);
+  }
   p.append(actions);
+}
+
+const SITE_NAME = { farm: '🌱 菜園', workshop: '🔧 工場', clinic: '⛑ 醫療站' } as const;
+function siteName(tile: number) {
+  const st = world.state.base?.sites?.find((x) => x.tile === tile);
+  return st ? SITE_NAME[st.kind] : '工作建築';
 }
 
 // ── priority ──
@@ -631,8 +651,30 @@ function openBase(back: () => void) {
     pj.append(el('div', 'line', `全部起好晒　·　建材 ${b.materials ?? 0}（每 10 份賣 $40）`));
   }
   const fac = el('div', 'chips2');
-  for (const f of ['walls2', 'farm', 'workshop', 'clinic', 'walls3'] as const) fac.append(chip(`${(b.facilities ?? []).includes(f) ? '✅' : '⬜'} ${PROJECTS[f].label}`, (b.facilities ?? []).includes(f)));
+  for (const f of ['walls2', 'walls3'] as const) fac.append(chip(`${(b.facilities ?? []).includes(f) ? '✅' : '⬜'} ${PROJECTS[f].label}`, (b.facilities ?? []).includes(f)));
   pj.append(fac);
+
+  // work buildings (AoE style): built by civilians, staffed when needed
+  const ws = section('工作建築');
+  const sites = b.sites ?? [];
+  const building = (b.blueprints ?? []).filter((x) => x.kind === 'farm' || x.kind === 'workshop' || x.kind === 'clinic');
+  if (!sites.length && !building.length) ws.append(el('div', 'muted', '未有。據點夠建材就會畫藍圖，平民行去起。'));
+  for (const st of sites) {
+    const job = SITE_JOB[st.kind];
+    const n = world.state.humans.filter((h) => h.kind === 'civilian' && h.site === st.tile && h.job === job).length;
+    const row = el('div', 'siterow');
+    const btn = el('button', st.mode === 'auto' ? 'btn' : 'btn on', SITE_MODE_LABEL[st.mode]);
+    btn.onclick = () => {
+      const m = cycleSiteMode(world, st.tile);
+      hud.toast(m === 'auto' ? '自動：缺嘢或者有閒人先派人去' : m === 'on' ? '長開：一直派滿人' : '停用：唔派人去');
+      dirty = true;
+      openBase(back);
+    };
+    row.append(el('span', undefined, `${SITE_NAME[st.kind]}　${n}/${SITE_SLOTS} 人`), btn);
+    ws.append(row);
+  }
+  for (const bp of building) ws.append(el('div', 'line', `🏗 ${SITE_NAME[bp.kind as 'farm']} 起緊 ${Math.round((bp.work / (bp.kind === 'clinic' ? 150 : 120)) * 100)}%`));
+  ws.append(el('div', 'muted', `上限：菜園 ${siteLimit(world, 'farm')}、工場 ${siteLimit(world, 'workshop')}、醫療站 1。撳掣轉：自動 → 長開 → 停用`));
 
   // buildings owned
   const bl = section('建築');

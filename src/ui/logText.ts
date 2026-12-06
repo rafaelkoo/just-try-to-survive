@@ -72,6 +72,7 @@ export function logText(e: LogEvent): string {
     case 'founding':
       return `🔨 ${e.who} 決定喺${d.place}起據點，開始搬嘢封路`;
     case 'plan':
+      if (d.project === 'siteBlueprint') return `📐 據點畫咗${PROJECTS[d.kind as Project]?.label ?? d.kind}藍圖，平民會去起`;
       if (d.project === 'towerSite') return `📋 據點畫咗哨塔藍圖，平民起好要 ${d.cost} 建材`;
       if (d.project === 'annex') return `📋 據點儲緊建材買隔籬嘅${d.target}（要 ${d.cost} 建材）`;
       return `📋 據點下一個工程：${PROJECTS[d.project as Project]?.label ?? d.project}（要 ${d.cost} 建材）`;
@@ -79,6 +80,7 @@ export function logText(e: LogEvent): string {
       if (d.project === 'annex') return `🏘 據點買埋隔籬嘅${d.name}（${d.bonus}），而家有 ${d.cap} 個平民位`;
       if (d.project === 'expand') return `🏗 據點擴建咗，而家可以容納 ${d.cap} 個平民做嘢`;
       if (d.project === 'tower') return `🗼 起好第 ${d.n} 座哨塔，隊長會派人上去`;
+      if (d.project === 'farm' || d.project === 'workshop' || d.project === 'clinic') return `🏗 ${e.who ?? '平民'}起好${PROJECTS[d.project as Project].label}，缺嘢或者有閒人就會派人去做`;
       return `✅ 據點完成：${PROJECTS[d.project as Project].label}——${PROJECTS[d.project as Project].desc}`;
     case 'materials':
       return `🪵 ${e.who} 喺${d.place}執到建材帶返據點`;

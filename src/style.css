@@ -242,3 +242,6 @@ html, body {
 .cambar .btn { flex: none; min-height: 38px; font-size: 13px; }
 .cambar .btn.view { padding: 0 12px; color: var(--cyan); border-color: rgba(56, 214, 245, 0.35); }
 .cambar .btn.icon { width: 44px; font-size: 18px; }
+
+.siterow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }
+.siterow .btn { flex: 0 0 auto; min-height: 36px; padding: 0 12px; font-size: 13px; }

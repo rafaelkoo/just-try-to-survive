@@ -8,16 +8,32 @@ import { TILE, GameMap } from './map';
 import { tileCenter, tileIndex, walkableTile } from './nav';
 import type { World, Barricade } from './world';
 
+export type SiteKind = 'farm' | 'workshop' | 'clinic';
+export type BuildKind = 'wall' | 'tower' | SiteKind;
+
+/** A work building on the base's land (AoE farm / workshop): workers stand there to get ×2. */
+export interface Site {
+  kind: SiteKind;
+  tile: number;
+  /** auto: the commander staffs it when its stock is short or hands are spare; on: always staffed; off: left empty */
+  mode: 'auto' | 'on' | 'off';
+}
+/** Workers per site. */
+export const SITE_SLOTS = 3;
+/** The civilian job each site is for. */
+export const SITE_JOB = { farm: 'farm', workshop: 'ammo', clinic: 'med' } as const;
+
 export interface Blueprint {
   tile: number;
-  kind: 'wall' | 'tower';
+  kind: BuildKind;
   work: number; // done so far
   paid: boolean; // materials taken
   queued?: boolean; // ordered by the player: built first
 }
 
-export const BUILD_WORK = { wall: 40, tower: 90 };
-export const BUILD_COST = { wall: 1, tower: 8 };
+export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, farm: 120, workshop: 120, clinic: 150 };
+/** Paid when a builder starts. Work buildings are paid for when the project is placed. */
+export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, farm: 0, workshop: 0, clinic: 0 };
 export const STREET = 2; // street width around a block
 export const REPAIR_RATE = 1.5; // wall hp per tick for one civilian
 export const REPAIR_PER_MATERIAL = 25; // hp repaired per material
@@ -158,7 +174,7 @@ export function towerSite(world: World): number {
   const { map, state } = world;
   const base = state.base!;
   const mask = world.territory;
-  const taken = new Set([...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile)]);
+  const taken = new Set([...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile)]);
   const walls = [...state.barricades.map((b) => b.tile), ...(base.blueprints ?? []).filter((b) => b.kind === 'wall').map((b) => b.tile)];
   const wallSet = new Set(walls);
   let best = -1;
@@ -174,6 +190,34 @@ export function towerSite(world: World): number {
     for (const o of taken) spread = Math.min(spread, Math.max(Math.abs((o % map.w) - x), Math.abs(Math.floor(o / map.w) - y)));
     if (spread > bestScore) {
       bestScore = spread;
+      best = t;
+    }
+  }
+  return best;
+}
+
+/** Where to put a farm / workshop / clinic: inside the walls, near the main building, not on top of anything. */
+export function facilitySite(world: World): number {
+  const { map, state } = world;
+  const base = state.base!;
+  const mask = world.territory;
+  const border = new Set(borderTiles(world));
+  const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile)];
+  const doors = new Set(ownedPlaces(world).map((i) => map.places[i].door));
+  const home = tileCenter(map, base.door);
+  let best = -1;
+  let bestScore = Infinity;
+  for (let t = 0; t < mask.length; t++) {
+    if (!mask[t] || border.has(t) || doors.has(t) || state.barricades.some((b) => b.tile === t)) continue;
+    const x = t % map.w;
+    const y = Math.floor(t / map.w);
+    let spread = 99;
+    for (const o of taken) spread = Math.min(spread, Math.max(Math.abs((o % map.w) - x), Math.abs(Math.floor(o / map.w) - y)));
+    if (spread < 2) continue;
+    const c = tileCenter(map, t);
+    const score = Math.hypot(c.x - home.x, c.y - home.y);
+    if (score < bestScore) {
+      bestScore = score;
       best = t;
     }
   }
@@ -215,7 +259,7 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number): {
  * One tick of work on a tile by someone standing next to it. `rate` 1 for a civilian,
  * more for engineers. 'working' = keep going; anything else = this job is over.
  */
-export type WorkResult = 'working' | 'stopped' | 'repaired' | 'wall' | 'tower';
+export type WorkResult = 'working' | 'stopped' | 'repaired' | BuildKind;
 export function workOn(world: World, tile: number, rate: number, maxHp: number): WorkResult {
   const { state } = world;
   const base = state.base!;
@@ -230,7 +274,11 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number):
     if (bp.work < BUILD_WORK[bp.kind]) return 'working';
     base.blueprints = base.blueprints!.filter((b) => b !== bp);
     if (bp.kind === 'wall') state.barricades.push({ tile, hp: maxHp });
-    else base.towers!.push({ tile, guard: -1 });
+    else if (bp.kind === 'tower') base.towers!.push({ tile, guard: -1 });
+    else {
+      (base.sites ??= []).push({ kind: bp.kind, tile, mode: 'auto' });
+      if (!base.facilities!.includes(bp.kind)) base.facilities!.push(bp.kind);
+    }
     return bp.kind;
   }
   const wall = state.barricades.find((b) => b.tile === tile);

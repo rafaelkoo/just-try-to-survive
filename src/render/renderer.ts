@@ -8,7 +8,7 @@ import { tileCenter } from '../sim/nav';
 import { Rng } from '../sim/rng';
 import { World, Human, TICKS_PER_DAY } from '../sim/world';
 import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
-import { BUILD_WORK } from '../sim/territory';
+import { BUILD_WORK, BuildKind, SiteKind } from '../sim/territory';
 import { Camera } from '../ui/camera';
 import { Projector, Pt } from './projection';
 
@@ -28,6 +28,8 @@ type Weather = 'clear' | 'rain' | 'storm';
 const BLOCK = 9;
 const ROAD = 2;
 const TOWER_Z = 30;
+const SITE_R = 12; // half-size of a farm / workshop / clinic footprint (spills a little past its tile)
+const SITE_H: Record<'farm' | 'workshop' | 'clinic', number> = { farm: 9, workshop: 14, clinic: 16 };
 const BRIDGE_Z = 5;
 const WATER_Z = -11;
 
@@ -408,6 +410,12 @@ export class Renderer {
     for (const bp of base?.blueprints ?? []) {
       const c = tileCenter(map, bp.tile);
       push(c.x, c.y, () => this.drawBlueprint(c.x, c.y, bp.kind, bp.work / BUILD_WORK[bp.kind], !!bp.queued, wallI));
+    }
+    for (const st of base?.sites ?? []) {
+      const c = tileCenter(map, st.tile);
+      const busy = state.humans.some((h) => h.kind === 'civilian' && h.site === st.tile && Math.abs(h.x - c.x) + Math.abs(h.y - c.y) < 2.5 * TILE);
+      push(c.x, c.y, () => this.drawSite(c.x, c.y, st.kind, st.mode, busy, phase));
+      if (busy) lights.push({ x: c.x, y: c.y, z: 10, r: 62 });
     }
     const towers = base?.towers ?? [];
     towers.forEach((t, k) => {
@@ -1000,10 +1008,6 @@ export class Renderer {
       this.ctx.beginPath();
       this.ctx.arc(star.x, star.y, 3.2 * r0.s, 0, Math.PI * 2);
       this.ctx.fill();
-      const fac = world.state.base?.facilities ?? [];
-      if (fac.includes('farm')) this.poly([qp(0.08, 0.12), qp(0.27, 0.12), qp(0.27, 0.34), qp(0.08, 0.34)], 'rgba(76,195,90,0.28)', 'rgba(115,235,125,0.65)', 1.1);
-      if (fac.includes('clinic')) this.poly([qp(0.78, 0.12), qp(0.92, 0.12), qp(0.92, 0.36), qp(0.78, 0.36)], 'rgba(255,85,120,0.24)', 'rgba(255,120,155,0.7)', 1.1);
-      if (fac.includes('workshop')) this.poly([qp(0.08, 0.66), qp(0.27, 0.66), qp(0.27, 0.88), qp(0.08, 0.88)], 'rgba(245,185,75,0.2)', 'rgba(250,200,105,0.75)', 1.1);
       this.tag(b.x + b.w / 2, b.y + b.h * 0.85, H + 6, `${place.name} · 據點${'★'.repeat(world.state.base?.level ?? 1)}`, '#dff6ff');
     } else if (owned) {
       this.tag(b.x + b.w / 2, b.y + b.h / 2, H + 6, place.name, '#dff6ff');
@@ -1076,7 +1080,7 @@ export class Renderer {
     ctx.restore();
   }
 
-  private drawBlueprint(x: number, y: number, kind: 'wall' | 'tower', f: number, queued: boolean, lvl: number) {
+  private drawBlueprint(x: number, y: number, kind: BuildKind, f: number, queued: boolean, lvl: number) {
     const { ctx } = this;
     const col = queued ? 'rgba(240,180,67,0.9)' : 'rgba(56,214,245,0.8)';
     ctx.save();
@@ -1094,12 +1098,63 @@ export class Renderer {
         ctx.lineWidth = Math.max(2, 4 * pt.s);
         ctx.beginPath(); ctx.moveTo(pt.x, pt.y); ctx.lineTo(top.x, top.y); ctx.stroke();
       }
-    } else {
+    } else if (kind === 'wall') {
       this.rect(x - 7, y - 7, 14, 14, 0.5, undefined, col, 1.2);
       ctx.setLineDash([]);
       if (f > 0) this.box(x - 7, y - 7, 14, 14, 0, WALL_H[lvl] * f, 'rgba(56,214,245,0.35)', 'rgba(56,214,245,0.18)', col);
+    } else {
+      // farm / workshop / clinic: a bigger footprint with scaffolding rising
+      const r = SITE_R;
+      this.rect(x - r, y - r, r * 2, r * 2, 0.5, 'rgba(56,214,245,0.05)', col, 1.4);
+      ctx.setLineDash([]);
+      if (f > 0) this.box(x - r + 2, y - r + 2, r * 2 - 4, r * 2 - 4, 0, SITE_H[kind as SiteKind] * f, 'rgba(56,214,245,0.28)', 'rgba(56,214,245,0.14)', col);
+      const pt = this.P.project(x, y, SITE_H[kind as SiteKind] + 6);
+      ctx.fillStyle = col;
+      ctx.font = `700 ${Math.max(9, 10 * pt.s)}px system-ui,sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${Math.round(f * 100)}%`, pt.x, pt.y);
     }
     ctx.restore();
+  }
+
+  /** A farm / workshop / clinic on the base's land; lit and busy when people work there. */
+  private drawSite(x: number, y: number, kind: SiteKind, mode: 'auto' | 'on' | 'off', busy: boolean, phase: Phase) {
+    const { ctx, P } = this;
+    const r = SITE_R;
+    const night = phase === 'night';
+    const off = mode === 'off';
+    ctx.globalAlpha = off ? 0.55 : 1;
+    if (kind === 'farm') {
+      // raised beds under a low glass roof
+      this.rect(x - r, y - r, r * 2, r * 2, 0.4, night ? '#1f2d1d' : '#2c4228', 'rgba(115,235,125,0.5)', 1.2);
+      for (let k = 0; k < 3; k++) this.box(x - r + 3, y - r + 3 + k * 7.5, r * 2 - 6, 4.5, 0, 2.5, busy ? '#5fbf5a' : '#3f7a3c', '#284a26', 'rgba(0,0,0,0)');
+      this.box(x - r + 1, y - r + 1, r * 2 - 2, r * 2 - 2, SITE_H.farm - 1, SITE_H.farm, 'rgba(160,235,190,0.16)', 'rgba(120,200,150,0.08)', 'rgba(115,235,125,0.7)');
+    } else if (kind === 'workshop') {
+      this.box(x - r + 1, y - r + 1, r * 2 - 2, r * 2 - 2, 0, SITE_H.workshop, night ? '#4a3a1f' : '#5e4a28', night ? '#2c2214' : '#3a2e1a', 'rgba(250,200,105,0.85)');
+      const top = P.project(x, y, SITE_H.workshop);
+      ctx.strokeStyle = 'rgba(250,200,105,0.9)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(top.x, top.y, 4.5 * top.s, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      this.box(x - r + 1, y - r + 1, r * 2 - 2, r * 2 - 2, 0, SITE_H.clinic, night ? '#4b4f58' : '#cfd6df', night ? '#2b2e35' : '#8e96a3', 'rgba(255,120,155,0.8)');
+      const top = P.project(x, y, SITE_H.clinic);
+      ctx.fillStyle = '#ff5a7e';
+      const a = 5 * top.s;
+      ctx.fillRect(top.x - a * 0.3, top.y - a, a * 0.6, a * 2);
+      ctx.fillRect(top.x - a, top.y - a * 0.3, a * 2, a * 0.6);
+    }
+    ctx.globalAlpha = 1;
+    if (busy && !off) {
+      const pt = P.project(x, y, SITE_H[kind] + 4);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const sz = 30 * pt.s;
+      ctx.drawImage(kind === 'farm' ? SPR.green : kind === 'clinic' ? SPR.crimson : SPR.amber, pt.x - sz / 2, pt.y - sz / 2, sz, sz);
+      ctx.restore();
+    }
   }
 
   private drawTower(x: number, y: number) {

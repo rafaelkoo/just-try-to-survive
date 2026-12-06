@@ -453,7 +453,7 @@ export function actSoldier(world: World, h: Human) {
       // rifle 0.65 · engineer ~2 (a civilian is 1)
       const r = workOn(world, h.targetId, statsOf(world, h).repair * 2.6, wallMax(world));
       if (r !== 'working') {
-        if (r === 'wall' || r === 'tower') builtLog(world, r, h.targetId, h.name);
+        if (r !== 'stopped' && r !== 'repaired') builtLog(world, r, h.targetId, h.name);
         h.action = 'idle';
         h.targetId = -1;
       }

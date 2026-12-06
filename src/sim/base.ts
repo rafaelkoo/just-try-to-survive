@@ -10,7 +10,7 @@ import { tileCenter, tileIndex } from './nav';
 import type { World, Human, Base } from './world';
 import { log, insideBase, replanWalls, promoteToSoldier, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
 import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_GUARD, TRAIN_COST } from './skills';
-import { annexCandidates, towerSite, wallCoverage, ownedPlaces, BUILD_COST } from './territory';
+import { annexCandidates, towerSite, facilitySite, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
 export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train';
 export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'walls3' | 'annex' | 'tower';
@@ -19,9 +19,9 @@ export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫
 
 export const PROJECTS: Record<Project, { label: string; cost: number; desc: string }> = {
   walls2: { label: '🧱 加固路障', cost: 15, desc: '所有路障 30 → 50 滴血' },
-  farm: { label: '🌱 菜園', cost: 12, desc: '種菜嘅平民產量 ×2' },
-  workshop: { label: '🔧 工場', cost: 12, desc: '整子彈嘅平民產量 ×2' },
-  clinic: { label: '⛑ 醫療站', cost: 15, desc: '平民可以整醫療包' },
+  farm: { label: '🌱 菜園', cost: 12, desc: `平民去起；${SITE_SLOTS} 個位，喺度種菜產量 ×2。每個街區可以有一個` },
+  workshop: { label: '🔧 工場', cost: 12, desc: `平民去起；${SITE_SLOTS} 個位，喺度整子彈產量 ×2。每兩個街區一個` },
+  clinic: { label: '⛑ 醫療站', cost: 15, desc: `平民去起；${SITE_SLOTS} 個位，平民可以喺度整醫療包` },
   walls3: { label: '🔩 鋼板路障', cost: 30, desc: '所有路障 50 → 75 滴血' },
   tower: { label: '🗼 哨塔', cost: 0, desc: `平民去起（${BUILD_COST.tower} 建材）。隊長派兵上塔：射程 +3 格、命中 +15%、受傷減半` },
   annex: { label: '🏘 收埋隔籬街區', cost: 15, desc: '領地擴大到隔籬街區：+6 個平民位、存貨上限加大、多一座哨塔；圍牆會重新規劃到新街口' },
@@ -102,6 +102,39 @@ export function towerAt(world: World, h: { x: number; y: number }) {
 export const towerBonus = (world: World, h: Human) => (towerAt(world, h) ? 3 * TILE : 0);
 /** Towers allowed: 2 with one block, +1 per extra block. */
 export const maxTowers = (world: World) => 1 + owned(world);
+/** How many of each work building the land allows. */
+export const siteLimit = (world: World, k: SiteKind) => (k === 'farm' ? owned(world) : k === 'workshop' ? Math.ceil(owned(world) / 2) : 1);
+const sitesPlanned = (world: World, k: SiteKind) =>
+  (world.state.base?.sites ?? []).filter((x) => x.kind === k).length + (world.state.base?.blueprints ?? []).filter((b) => b.kind === k).length;
+const isSiteKind = (p: string): p is SiteKind => p === 'farm' || p === 'workshop' || p === 'clinic';
+export const SITE_MODE_LABEL: Record<Site['mode'], string> = { auto: '🤖 自動', on: '✅ 長開', off: '⏸ 停用' };
+
+/** Player: cycle a work building auto → always on → off. */
+export function cycleSiteMode(world: World, tile: number): Site['mode'] | null {
+  const site = world.state.base?.sites?.find((x) => x.tile === tile);
+  if (!site) return null;
+  site.mode = site.mode === 'auto' ? 'on' : site.mode === 'on' ? 'off' : 'auto';
+  assignJobs(world);
+  return site.mode;
+}
+
+/** Player: pin a civilian to a job, or give them back to the commander (undefined). */
+export function lockJob(world: World, h: Human, job: Job | undefined) {
+  h.jobLock = job;
+  assignJobs(world);
+}
+
+/** Old saves had facilities as upgrades with no building: give them a standing site. */
+function ensureSites(world: World) {
+  const base = world.state.base!;
+  base.sites ??= [];
+  for (const k of ['farm', 'workshop', 'clinic'] as const) {
+    if (!base.facilities!.includes(k) || sitesPlanned(world, k) > 0) continue;
+    const t = facilitySite(world);
+    if (t >= 0) base.sites.push({ kind: k, tile: t, mode: 'auto' });
+  }
+}
+
 const towersPlanned = (world: World) => (world.state.base?.towers?.length ?? 0) + (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'tower').length;
 
 // ── founding ─────────────────────────────────────────────────────────────
@@ -139,7 +172,7 @@ export function assignJobs(world: World) {
   // trainees keep training wherever they are; they don't take a work place
   const trainees = state.humans.filter((h) => h.kind === 'civilian' && h.job === 'train');
   const workers = inside.filter((h) => h.job !== 'train').slice(0, cap);
-  for (const h of state.humans) if (h.kind === 'civilian' && h.job !== 'train' && !workers.includes(h)) h.job = undefined;
+  for (const h of state.humans) if (h.kind === 'civilian' && h.job !== 'train' && !workers.includes(h)) (h.job = undefined), (h.site = -1);
   void trainees;
   const stock = state.stock[base.place];
   const CAP = stockCap(world);
@@ -149,25 +182,68 @@ export function assignJobs(world: World) {
   const projectCostNow = base.project ? projectCost(world, base.project) : 0;
   const count: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0 };
   const prev = new Map(workers.map((w) => [w.id, w.job]));
+  const hasClinic = (base.sites ?? []).some((x) => x.kind === 'clinic' && x.mode !== 'off');
+  const want: Record<Job, number> = {
+    train: -1, // training is started by trainMilitia, never handed out here
+    farm: (1 - stock.food / CAP.food) * (0.6 + sols * 0.2),
+    ammo: (1 - stock.ammo / CAP.ammo) * (0.6 + sols * 0.2),
+    // builders: put up blueprints and fix walls (AoE villagers); when there's nothing to build they make materials
+    build: 0.25 + Math.min(0.9, blueprints * 0.08) + Math.min(0.6, wallsHurt * 0.15) + (base.project && base.materials! < projectCostNow ? 0.3 : 0),
+    med: hasClinic || ownsKind(world, 'hospital') ? (1 - stock.med / CAP.med) * 0.6 : -1,
+  };
+  // work buildings: open slots. 'on' sites are filled first, 'off' ones never; 'auto' ones when
+  // their stock is short or someone has nothing better to do.
+  const sites = base.sites ?? [];
+  const free = new Map<number, number>(sites.filter((x) => x.mode !== 'off').map((x) => [x.tile, SITE_SLOTS]));
+  const takeSite = (job: Job, onlyOn = false): number => {
+    let pick: Site | undefined;
+    for (const x of sites) {
+      if (SITE_JOB[x.kind] !== job || x.mode === 'off' || (onlyOn && x.mode !== 'on')) continue;
+      if ((free.get(x.tile) ?? 0) <= 0) continue;
+      if (!pick || (x.mode === 'on' && pick.mode !== 'on')) pick = x;
+    }
+    if (!pick) return -1;
+    free.set(pick.tile, free.get(pick.tile)! - 1);
+    return pick.tile;
+  };
+  for (const w of workers) w.site = -1;
+
+  // 1. people the player pinned to a job
+  const rest: Human[] = [];
   for (const w of workers) {
-    // how much each job is wanted, minus a little for every worker already on it
-    const want: Record<Job, number> = {
-      train: -1, // training is started by trainMilitia, never handed out here
-      farm: (1 - stock.food / CAP.food) * (0.6 + sols * 0.2),
-      ammo: (1 - stock.ammo / CAP.ammo) * (0.6 + sols * 0.2),
-      // builders: put up blueprints and fix walls (AoE villagers); when there's nothing to build they make materials
-      build: 0.25 + Math.min(0.9, blueprints * 0.08) + Math.min(0.6, wallsHurt * 0.15) + (base.project && base.materials! < projectCostNow ? 0.3 : 0),
-      med: hasFacility(world, 'clinic') || ownsKind(world, 'hospital') ? (1 - stock.med / CAP.med) * 0.6 : -1,
-    };
-    // people lean towards their own trade (a farmer farms unless the base badly needs something else)
+    if (w.jobLock && w.jobLock !== 'train' && want[w.jobLock] >= 0) {
+      w.job = w.jobLock;
+      w.site = takeSite(w.jobLock);
+      count[w.job]++;
+    } else rest.push(w);
+  }
+  // 2. always-on sites get their people (best at the trade first)
+  for (const x of sites) {
+    if (x.mode !== 'on') continue;
+    const job = SITE_JOB[x.kind] as Job;
+    if (want[job] < 0) continue;
+    while ((free.get(x.tile) ?? 0) > 0) {
+      const i = rest.findIndex((w) => SKILL_JOB[skillOf(w)] === job);
+      const w = rest.splice(i >= 0 ? i : 0, 1)[0];
+      if (!w) break;
+      w.job = job;
+      w.site = x.tile;
+      free.set(x.tile, free.get(x.tile)! - 1);
+      count[job]++;
+    }
+  }
+  // 3. everyone else: what the base needs most, leaning to their own trade and to a free work building
+  for (const w of rest) {
     const own = SKILL_JOB[skillOf(w)];
-    const score = (j: Job) => want[j] - count[j] * 0.35 + (j === own ? 0.25 : 0);
+    const siteFree = (j: Job) => sites.some((x) => SITE_JOB[x.kind] === j && x.mode === 'auto' && (free.get(x.tile) ?? 0) > 0);
+    const score = (j: Job) => want[j] - count[j] * 0.35 + (j === own ? 0.25 : 0) + (want[j] > 0.05 && siteFree(j) ? 0.15 : 0);
     let job: Job = 'build';
     for (const j of Object.keys(want) as Job[]) {
       if (want[j] < 0) continue; // job not available (e.g. medicine needs a clinic)
       if (score(j) > score(job)) job = j;
     }
     w.job = job;
+    if (job !== 'build') w.site = takeSite(job);
     count[job]++;
   }
   for (const w of workers) {
@@ -213,7 +289,14 @@ export function baseTick(world: World) {
     if (h.kind === 'civilian' && h.recruited && h.job) {
       if (h.job === 'train') continue;
       if (h.job === 'build' && h.targetId >= 0) continue;
-      now[h.job] += effort * (SKILL_JOB[skillOf(h)] === h.job ? SKILL_BONUS : 1);
+      // at their farm / workshop / clinic: ×2 (they have to be standing there)
+      let atSite = 1;
+      if (h.site !== undefined && h.site >= 0) {
+        const c = tileCenter(world.map, h.site);
+        if (Math.hypot(c.x - h.x, c.y - h.y) < 2.2 * TILE) atSite = 2;
+        else continue; // still walking over
+      }
+      now[h.job] += effort * atSite * (SKILL_JOB[skillOf(h)] === h.job ? SKILL_BONUS : 1);
     } else if (h.kind === 'civilian' && h.recruited) {
       // no work place yet: they still pull planks and scrap out of the rubble (half speed)
       now.build += 0.5 * effort;
@@ -224,9 +307,9 @@ export function baseTick(world: World) {
   work.med += now.med;
   work.build += now.build;
 
-  // facilities double output; owning a supermarket / police station / hospital adds ×1.5
-  const farmRate = PRODUCE_TICKS / ((hasFacility(world, 'farm') ? 2 : 1) * (ownsKind(world, 'supermarket') ? 1.5 : 1));
-  const ammoRate = PRODUCE_TICKS / ((hasFacility(world, 'workshop') ? 2 : 1) * (ownsKind(world, 'police') ? 1.5 : 1));
+  // owning a supermarket / police station / hospital adds ×1.5 (work buildings' ×2 is per worker, above)
+  const farmRate = PRODUCE_TICKS / (ownsKind(world, 'supermarket') ? 1.5 : 1);
+  const ammoRate = PRODUCE_TICKS / (ownsKind(world, 'police') ? 1.5 : 1);
   const medRate = MED_TICKS / (ownsKind(world, 'hospital') ? 1.5 : 1);
   while (work.farm >= farmRate) {
     work.farm -= farmRate;
@@ -247,6 +330,7 @@ export function baseTick(world: World) {
 
   finishTraining(world);
   if (state.tick % 30 === 0) {
+    ensureSites(world);
     buildOrder(world);
     trainMilitia(world);
   }
@@ -335,6 +419,7 @@ function available(world: World): Project[] {
   return (Object.keys(PROJECTS) as Project[]).filter((p) => {
     if (p === 'annex') return base.places!.length < MAX_BASE_SIZE && pickAnnex(world) >= 0;
     if (p === 'tower') return towersPlanned(world) < maxTowers(world) && towerSite(world) >= 0;
+    if (isSiteKind(p)) return sitesPlanned(world, p) < siteLimit(world, p) && facilitySite(world) >= 0;
     return !built.includes(p) && (p !== 'walls3' || built.includes('walls2'));
   });
 }
@@ -382,8 +467,9 @@ function buildOrder(world: World) {
     const built = base.facilities!;
     const rule: Record<Project, number> = {
       // economy first when it is short, but only small things until the walls are closed
-      farm: 0.4 + (1 - stock.food / CAP.food),
-      workshop: 0.4 + (1 - stock.ammo / CAP.ammo),
+      // a (another) farm / workshop when there's none yet, or the ones there are full of workers
+      farm: sitesPlanned(world, 'farm') === 0 ? 0.4 + (1 - stock.food / CAP.food) : sitesFull(world, 'farm') ? 0.15 + (1 - stock.food / CAP.food) : 0,
+      workshop: sitesPlanned(world, 'workshop') === 0 ? 0.4 + (1 - stock.ammo / CAP.ammo) : sitesFull(world, 'workshop') ? 0.15 + (1 - stock.ammo / CAP.ammo) : 0,
       // defence once the line is (nearly) closed
       tower: lineDone ? 0.6 + breaches * 0.2 - towersPlanned(world) * 0.12 : 0,
       walls2: lineDone ? 0.7 + breaches * 0.4 : 0,
@@ -446,6 +532,16 @@ function completeProject(world: World, p: Project) {
     base.annexTarget = undefined;
     return;
   }
+  if (isSiteKind(p)) {
+    // AoE style: paid now, then the builders walk over and put it up
+    const t = facilitySite(world);
+    if (t >= 0) {
+      base.blueprints!.push({ tile: t, kind: p, work: 0, paid: true, queued: true });
+      const c = tileCenter(world.map, t);
+      log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'siteBlueprint', kind: p, work: BUILD_WORK[p] } });
+    } else base.materials! += projectCost(world, p); // nowhere to put it: refund
+    return;
+  }
   base.facilities!.push(p);
   if (p === 'walls2' || p === 'walls3') {
     base.level = p === 'walls2' ? 2 : 3;
@@ -457,6 +553,15 @@ function completeProject(world: World, p: Project) {
 }
 
 /** Player order: queue a project; the base saves up and builds it before its own plans. */
+/** Every slot of every working site of this kind is taken. */
+function sitesFull(world: World, k: SiteKind) {
+  const sites = (world.state.base?.sites ?? []).filter((x) => x.kind === k && x.mode !== 'off');
+  if (!sites.length) return false;
+  const job = SITE_JOB[k];
+  const at = world.state.humans.filter((h) => h.kind === 'civilian' && h.job === job && h.site !== undefined && h.site >= 0).length;
+  return at >= sites.length * SITE_SLOTS;
+}
+
 export function queueOrder(world: World, p: Project): boolean {
   const base = world.state.base;
   if (!base) return false;

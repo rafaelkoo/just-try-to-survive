@@ -3,7 +3,7 @@
 //   stencils, a sunken river with cyan shoreline, painter-sorted units, additive neon glow,
 //   a night darkness mask that only base lamps, flashlights, searchlights, muzzle flashes,
 //   fires and lightning cut through, plus rain and storms. No emoji on the map.
-import { GameMap, TILE, T, placeFloors } from '../sim/map';
+import { GameMap, TILE, T, placeFloors, placeRooms } from '../sim/map';
 import { tileCenter } from '../sim/nav';
 import { Rng } from '../sim/rng';
 import { World, Human, TICKS_PER_DAY } from '../sim/world';
@@ -420,9 +420,9 @@ export class Renderer {
     // workplaces inside buildings: one lit cell per floor on the roof
     for (const i of owned) {
       const b = this.blds[i];
-      const floors = placeFloors(map.places[i]);
+      const rooms = placeRooms(map.places[i]);
       const cells: Room[] = [];
-      for (let k = 0; k < floors; k++) {
+      for (let k = 0; k < rooms; k++) {
         const t = roomTile(map, i, k);
         const st = base?.sites?.find((x) => x.tile === t);
         const bp = base?.blueprints?.find((x) => x.tile === t);
@@ -1270,16 +1270,18 @@ export class Renderer {
   /** One cell per floor along the roof's north edge: what each floor is used for (empty floors dim). */
   private drawRooms(b: Bld, cells: Room[], phase: Phase, now: number) {
     const { ctx, P } = this;
-    const n = cells.length;
-    const sz = 12;
+    // a grid along the roof's north side: up to 6 a row, smaller cells when there are many
+    const cols = Math.min(cells.length, 6);
+    const sz = cells.length > 12 ? 9 : 12;
     const gap = 3;
-    const x0 = b.x + (b.w - (n * (sz + gap) - gap)) / 2;
-    const y0 = b.y + 6;
+    const x0 = b.x + (b.w - (cols * (sz + gap) - gap)) / 2;
+    const yTop = b.y + 6;
     const z = b.height + 0.6;
     const COL: Record<string, string> = { farm: '#5fbf5a', workshop: '#f0b443', clinic: '#ff5a7e', armory: '#a8c070' };
     const night = phase === 'night';
     cells.forEach((c, k) => {
-      const x = x0 + k * (sz + gap);
+      const x = x0 + (k % cols) * (sz + gap);
+      const y0 = yTop + Math.floor(k / cols) * (sz + gap);
       const pts = [P.project(x, y0, z), P.project(x + sz, y0, z), P.project(x + sz, y0 + sz, z), P.project(x, y0 + sz, z)];
       if (!c) {
         this.poly(pts, 'rgba(255,255,255,0.05)', 'rgba(220,235,255,0.22)', 0.8);

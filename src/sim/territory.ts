@@ -4,7 +4,7 @@
 //
 // Walls start as blueprints. Builders (civilians, and idle soldiers) walk over and build
 // them piece by piece, paying materials — like villagers in Age of Empires.
-import { TILE, GameMap, placeFloors } from './map';
+import { TILE, GameMap, placeRooms } from './map';
 import { tileCenter, tileIndex, walkableTile } from './nav';
 import type { World, Barricade } from './world';
 import { TURRET_REPAIR, turretStats, tentStats } from './turrets';
@@ -237,15 +237,15 @@ export function freeRoom(world: World, place?: number): number {
   });
   for (const i of places) {
     const used = new Set(roomsUsed(world, i));
-    for (let k = 0; k < placeFloors(world.map.places[i]); k++) {
+    for (let k = 0; k < placeRooms(world.map.places[i]); k++) {
       const t = roomTile(world.map, i, k);
       if (!used.has(t)) return t;
     }
   }
   return -1;
 }
-/** Floors free across all owned buildings. */
-export const freeRooms = (world: World) => ownedPlaces(world).reduce((n, i) => n + placeFloors(world.map.places[i]) - roomsUsed(world, i).length, 0);
+/** Workplace rooms free across all owned buildings. */
+export const freeRooms = (world: World) => ownedPlaces(world).reduce((n, i) => n + placeRooms(world.map.places[i]) - roomsUsed(world, i).length, 0);
 
 /** Where to put a farm / workshop / clinic: inside the walls, near the main building, not on top of anything. */
 export function facilitySite(world: World): number {

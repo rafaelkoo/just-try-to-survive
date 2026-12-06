@@ -790,7 +790,7 @@ export function placeIndoor(world: World, kind: SiteKind, place: number): string
   if (!base) return '未有據點';
   if (!ownedPlaces(world).includes(place)) return '要係據點嘅建築';
   const t = freeRoom(world, place);
-  if (t < 0) return '呢座每層都用晒';
+  if (t < 0) return '呢座嘅工作間全部用晒';
   const cost = PROJECTS[kind].cost;
   if ((base.materials ?? 0) < cost) return `建材唔夠（要 ${cost}，有 ${base.materials ?? 0}）`;
   base.materials! -= cost;

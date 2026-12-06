@@ -30,7 +30,7 @@ import { Hud, Speed, el } from './ui/hud';
 import { logText, logTime, ACTION_LABEL } from './ui/logText';
 import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from './sim/classes';
-import { MAP_LABEL, MAP_DESC, MapKind, placeFloors } from './sim/map';
+import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map';
 import { PERKS, PERK_COST, MAX_PERK } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
 import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
@@ -326,7 +326,7 @@ function openDropMenu(x: number, y: number) {
       resume,
     );
   };
-  const floorsFree = (place: number) => placeFloors(world.map.places[place]) - roomsUsed(world, place).length;
+  const floorsFree = (place: number) => placeRooms(world.map.places[place]) - roomsUsed(world, place).length;
   const buildInside = (place: number, resume: () => void) => {
     const kinds = [
       ['farm', '🌱 菜園'],
@@ -336,11 +336,11 @@ function openDropMenu(x: number, y: number) {
     const free = floorsFree(place);
     hud.sheet(
       `🏢 ${world.map.places[place].name}`,
-      `${placeFloors(world.map.places[place])} 層，仲有 ${free} 層空；每層可以做一個工作間（3 個工位）。建材 ${s.base?.materials ?? 0}，即刻扣；平民會行去門口起。大廈越高，層數越多。`,
+      `${placeFloors(world.map.places[place])} 層、佔地 ${world.map.places[place].w}×${world.map.places[place].h} 格，可以做 ${placeRooms(world.map.places[place])} 個工作間（每間 3 個工位），仲有 ${free} 間空。大廈越高、佔地越大，間數越多。建材 ${s.base?.materials ?? 0}，即刻扣；平民會行去門口起。`,
       [
         ...kinds.map(([k, label]) => {
           const cost = PROJECTS[k].cost;
-          const why = free <= 0 ? '每層都用晒' : (s.base?.materials ?? 0) < cost ? `建材唔夠（要 ${cost}）` : null;
+          const why = free <= 0 ? '全部都用晒' : (s.base?.materials ?? 0) < cost ? `建材唔夠（要 ${cost}）` : null;
           return {
             label: why ? `${label}　✖ ${why}` : `${label}　${cost} 建材`,
             disabled: !!why,
@@ -363,7 +363,7 @@ function openDropMenu(x: number, y: number) {
       ...(s.base ? [{ label: '🏠 據點詳情', onClick: () => openBase(resume) }] : []),
       ...(onLand ? [{ label: '🔨 喺度起建築', onClick: () => buildHere(resume) }] : []),
       ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace)
-        ? [{ label: `🏢 喺${world.map.places[basePlace].name}入面起（${floorsFree(basePlace)}/${placeFloors(world.map.places[basePlace])} 層空）`, onClick: () => buildInside(basePlace, resume) }]
+        ? [{ label: `🏢 喺${world.map.places[basePlace].name}入面起（${floorsFree(basePlace)}/${placeRooms(world.map.places[basePlace])} 間空）`, onClick: () => buildInside(basePlace, resume) }]
         : []),
       ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace) && nestSpots(world).includes(world.map.places[basePlace].door)
         ? [

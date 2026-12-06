@@ -38,16 +38,28 @@ export interface Place {
   h: number;
   /** road tile just below the building — where units stand to search it */
   door: number;
+  /** storeys, when the map knows them (a real-city map); otherwise worked out from the position */
+  floors?: number;
 }
 
 /** Floors of a building (2–6): key buildings fixed, homes from a hash of where they stand. One workplace per floor. */
 const KEY_FLOORS: Partial<Record<PlaceKind, number>> = { supermarket: 2, police: 4, hospital: 6 };
 export function placeFloors(p: Place): number {
+  if (p.floors) return p.floors;
   const k = KEY_FLOORS[p.kind];
   if (k) return k;
   let h = (p.x * 73856093) ^ (p.y * 19349663) ^ (p.id * 83492791);
   h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
   return 2 + (((h ^ (h >>> 15)) >>> 0) % 5);
+}
+
+/** Tiles of floor space one workplace needs (a 7×7 block → 1 per storey). */
+export const ROOM_AREA = 25;
+/** Workplaces a building can hold: storeys × how many fit on each storey's footprint.
+ * Capped by the tiles inside its footprint (each room is keyed by one of them). */
+export function placeRooms(p: Place): number {
+  const perFloor = Math.max(1, Math.floor((p.w * p.h) / ROOM_AREA));
+  return Math.min((p.w - 2) * (p.h - 2), placeFloors(p) * perFloor);
 }
 
 export interface GameMap {

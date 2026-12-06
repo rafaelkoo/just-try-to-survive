@@ -2,7 +2,7 @@
 // Plain DOM, no framework.
 import type { Priority } from '../sim/world';
 
-export type Speed = 0 | 1 | 2 | 4;
+export type Speed = 0 | 1 | 2 | 4 | 10;
 
 export const PRIORITY_LABEL: Record<Priority, string> = {
   balanced: '⚖️ 平衡',
@@ -80,6 +80,7 @@ export class Hud {
       [1, '1x'],
       [2, '2x'],
       [4, '4x'],
+      [10, '10x'],
     ];
     for (const [s, label] of labels) {
       const b = el('button', 'btn', label);

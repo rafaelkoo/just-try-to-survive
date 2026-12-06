@@ -210,11 +210,20 @@ html, body {
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
 }
+.topbar .clock { white-space: nowrap; }
 .topbar .clock::before {
   content: ''; width: 8px; height: 8px; border-radius: 50%;
   background: var(--green); box-shadow: 0 0 8px var(--green);
 }
 .topbar .counts { color: var(--text); }
+.topbar { flex-direction: column; align-items: stretch; }
+.topbar .toprow { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.topbar .baseline {
+  align-self: flex-start; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  padding: 4px 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
+  font-size: 12px; font-weight: 600; color: var(--text);
+}
+.topbar .baseline.hidden { display: none; }
 .bottombar {
   background: linear-gradient(to top, rgba(10, 12, 16, 0.94), rgba(10, 12, 16, 0.72));
   border-top: 1px solid var(--line);

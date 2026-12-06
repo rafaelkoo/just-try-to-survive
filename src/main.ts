@@ -131,6 +131,13 @@ function updateTopbar() {
   const sol = s.humans.filter((h) => h.kind === 'soldier').length;
   const fol = s.humans.filter((h) => h.recruited).length;
   hud.setMoney(s.money, `🪖${sol} 👥${fol} 🧟${s.zombies.length}`);
+  const b = s.base;
+  if (!b) return hud.setBaseLine('');
+  const cur = currentTech(world);
+  const hasLab = (b.sites ?? []).some((x) => x.kind === 'lab');
+  const res = !hasLab ? '🔬 —' : cur ? `🔬 ${Math.min(b.research?.points ?? 0, cur.cost)}/${cur.cost}` : '🔬 ✅';
+  const ex = s.expedition ? ` 🚙 ${Math.max(0, Math.ceil((s.expedition.back - s.tick) / 60))}h` : '';
+  hud.setBaseLine(`🪵 ${b.materials ?? 0} 🔩 ${b.metal ?? 0} 🧱 ${b.brick ?? 0} 🧪 ${b.samples ?? 0} ${res}${ex}`);
 }
 
 async function save(reason: string) {

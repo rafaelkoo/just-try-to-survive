@@ -38,6 +38,14 @@ export class Hud {
   private clock = el('div', 'clock', '第 1 日 08:00');
   private money = el('div', 'money', '');
   private counts = el('div', 'counts', '');
+  private baseLine = el('div', 'baseline hidden', '');
+  /** Last text set on each element (textContent can't be compared: emoji in it become icons). */
+  private last = new Map<HTMLElement, string>();
+  private put(e: HTMLElement, text: string) {
+    if (this.last.get(e) === text) return;
+    this.last.set(e, text);
+    e.textContent = text;
+  }
   private ticker = el('div', 'ticker');
   private toastEl = el('div', 'toast');
   private priorityBtn = el('button', 'btn wide', PRIORITY_LABEL.balanced);
@@ -51,7 +59,9 @@ export class Hud {
     const top = el('div', 'topbar');
     const right = el('div', 'right');
     right.append(this.money, this.counts);
-    top.append(this.clock, right);
+    const row = el('div', 'toprow');
+    row.append(this.clock, right);
+    top.append(row, this.baseLine);
 
     const bottom = el('div', 'bottombar');
     const row1 = el('div', 'row');
@@ -99,13 +109,19 @@ export class Hud {
 
 
   setClock(text: string) {
-    if (this.clock.textContent !== text) this.clock.textContent = text;
+    this.put(this.clock, text);
   }
 
   setMoney(money: number, counts: string) {
     const m = `$${money}`;
-    if (this.money.textContent !== m) this.money.textContent = m;
-    if (this.counts.textContent !== counts) this.counts.textContent = counts;
+    this.put(this.money, m);
+    this.put(this.counts, counts);
+  }
+
+  /** Second top row: the base's materials, research and expedition (hidden without a base). */
+  setBaseLine(text: string) {
+    this.baseLine.classList.toggle('hidden', !text);
+    this.put(this.baseLine, text);
   }
 
   setPriority(p: Priority) {

@@ -10,7 +10,7 @@ import { tileCenter, tileIndex } from './nav';
 import type { World, Human, Base } from './world';
 import { log, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
 import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_GUARD, TRAIN_COST } from './skills';
-import { annexCandidates, towerSite, facilitySite, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
+import { annexCandidates, towerSite, facilitySite, borderTiles, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
 export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train';
 export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'walls3' | 'annex' | 'tower';
@@ -103,9 +103,10 @@ export const towerBonus = (world: World, h: Human) => (towerAt(world, h) ? 3 * T
 /** Towers allowed: 2 with one block, +1 per extra block. */
 export const maxTowers = (world: World) => 1 + owned(world);
 /** How many of each work building the land allows. */
-export const siteLimit = (world: World, k: SiteKind) => (k === 'farm' ? owned(world) : k === 'workshop' ? Math.ceil(owned(world) / 2) : 1);
+export const siteLimit = (world: World, k: SiteKind) => (k === 'farm' ? 2 * owned(world) : k === 'workshop' ? owned(world) : 1);
 const sitesPlanned = (world: World, k: SiteKind) =>
   (world.state.base?.sites ?? []).filter((x) => x.kind === k).length + (world.state.base?.blueprints ?? []).filter((b) => b.kind === k).length;
+const borderTilesSet = (world: World) => new Set(borderTiles(world));
 const isSiteKind = (p: string): p is SiteKind => p === 'farm' || p === 'workshop' || p === 'clinic';
 export const SITE_MODE_LABEL: Record<Site['mode'], string> = { auto: '🤖 自動', on: '✅ 長開', off: '⏸ 停用' };
 
@@ -404,8 +405,8 @@ function trainMilitia(world: World) {
 
 // ── survivors taken in for food (the AoE town centre making villagers) ──
 /** Food per survivor, and how long until they turn up at the main building. */
-export const RECRUIT_FOOD = 3;
-export const RECRUIT_TICKS = 480;
+export const RECRUIT_FOOD = 2;
+export const RECRUIT_TICKS = 240;
 
 function recruitRule(world: World) {
   const { state } = world;
@@ -416,7 +417,7 @@ function recruitRule(world: World) {
   const civs = state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
   // the AI only takes people in when there's a work place for them and food to spare
   const room = civs < baseCapacity(world);
-  const spare = stock.food >= RECRUIT_FOOD + Math.ceil(civs / 4);
+  const spare = stock.food >= RECRUIT_FOOD + Math.ceil(civs / 6);
   if (ordered ? stock.food < RECRUIT_FOOD : !(room && spare)) return;
   stock.food -= RECRUIT_FOOD;
   if (ordered) base.recruitOrders! -= 1;
@@ -599,6 +600,41 @@ function completeProject(world: World, p: Project) {
 }
 
 /** Player order: queue a project; the base saves up and builds it before its own plans. */
+/** Can a work building or tower go on this tile? Returns why not, or null. */
+export function placeProblem(world: World, kind: SiteKind | 'tower', tile: number): string | null {
+  const { state, map } = world;
+  const base = state.base;
+  if (!base) return '未有據點';
+  if (!world.territory[tile]) return '要起喺據點範圍入面（淡藍色地）';
+  const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile)];
+  const x = tile % map.w;
+  const y = Math.floor(tile / map.w);
+  if (taken.some((o) => Math.max(Math.abs((o % map.w) - x), Math.abs(Math.floor(o / map.w) - y)) < 2)) return '太貼其他建築';
+  if (kind !== 'tower') {
+    if (borderTilesSet(world).has(tile) || state.barricades.some((b) => b.tile === tile)) return '街口係起路障嘅位';
+    if (ownedPlaces(world).some((i) => map.places[i].door === tile)) return '唔可以擋住門口';
+    if (sitesPlanned(world, kind) >= siteLimit(world, kind)) return `${PROJECTS[kind].label}已經夠數（上限 ${siteLimit(world, kind)}）`;
+  } else if (towersPlanned(world) >= maxTowers(world)) return `哨塔已經夠數（上限 ${maxTowers(world)}）`;
+  const cost = kind === 'tower' ? BUILD_COST.tower : PROJECTS[kind].cost;
+  if ((base.materials ?? 0) < cost) return `建材唔夠（要 ${cost}，有 ${base.materials ?? 0}）`;
+  return null;
+}
+
+/** Player: put a work building (paid now) or a tower (paid when built) here, AoE style. */
+export function placeBuilding(world: World, kind: SiteKind | 'tower', tile: number): string | null {
+  const why = placeProblem(world, kind, tile);
+  if (why) return why;
+  const base = world.state.base!;
+  if (kind === 'tower') base.blueprints!.push({ tile, kind: 'tower', work: 0, paid: false, queued: true });
+  else {
+    base.materials! -= PROJECTS[kind].cost;
+    base.blueprints!.push({ tile, kind, work: 0, paid: true, queued: true });
+  }
+  const c = tileCenter(world.map, tile);
+  log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'siteBlueprint', kind, work: BUILD_WORK[kind], player: 1 } });
+  return null;
+}
+
 /** Every slot of every working site of this kind is taken. */
 function sitesFull(world: World, k: SiteKind) {
   const sites = (world.state.base?.sites ?? []).filter((x) => x.kind === k && x.mode !== 'off');

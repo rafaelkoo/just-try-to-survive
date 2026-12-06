@@ -33,8 +33,8 @@ export const START_MONEY = 150;
 export const AIRDROP_DELAY = 20;
 export const SEARCH_TICKS = 20;
 export const CRATE_UNITS = 3;
-export const CIVILIANS_AT_START = 24;
-export const CIVILIANS_WANDERING_MAX = 8; // keep topping up stray survivors to this many
+export const CIVILIANS_AT_START = 14;
+export const CIVILIANS_WANDERING_MAX = 4; // keep topping up stray survivors to this many (every 6 hours)
 export const ARRIVAL_REWARD = 20; // a survivor who finds the base on their own
 export const ZOMBIES_AT_START = 20;
 export const NO_SOLDIER_GRACE = 180; // ticks (3 game hours) to airdrop a new soldier
@@ -716,7 +716,7 @@ function survivors(world: World) {
   const spawnCiv = (x: number, y: number) => {
     const h = makeHuman(world, 'civilian', x, y);
     // once there is a base, some have heard about it and head there on their own
-    if (state.base && rng.next() < 0.5) h.seekBase = true;
+    if (state.base && rng.next() < 0.2) h.seekBase = true;
     state.humans.push(h);
     return h;
   };
@@ -727,7 +727,7 @@ function survivors(world: World) {
     }
     return randomWalkablePoint(world);
   };
-  if (state.tick % 180 === 0) {
+  if (state.tick % 360 === 0) {
     const wandering = state.humans.filter((h) => h.kind === 'civilian' && !h.recruited).length;
     if (wandering < CIVILIANS_WANDERING_MAX) {
       const p = safeSpot();
@@ -736,7 +736,7 @@ function survivors(world: World) {
   }
   const minuteOfDay = (state.tick + 8 * 60) % TICKS_PER_DAY;
   if (day >= 2 && minuteOfDay === 6 * 60) {
-    const n = Math.min(7, 3 + Math.floor(day / 2));
+    const n = Math.min(4, 2 + Math.floor(day / 3));
     const p = safeSpot();
     for (let i = 0; i < n; i++) spawnCiv(p.x + (rng.next() - 0.5) * 10, p.y + (rng.next() - 0.5) * 10);
     log(world, { type: 'survivors', level: 'major', x: p.x, y: p.y, data: { n } });

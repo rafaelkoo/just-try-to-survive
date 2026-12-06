@@ -72,7 +72,7 @@ export function logText(e: LogEvent): string {
     case 'founding':
       return `🔨 ${e.who} 決定喺${d.place}起據點，開始搬嘢封路`;
     case 'plan':
-      if (d.project === 'siteBlueprint') return `📐 據點畫咗${PROJECTS[d.kind as Project]?.label ?? d.kind}藍圖，平民會去起`;
+      if (d.project === 'siteBlueprint') return `📐 ${d.player ? '你' : '據點'}畫咗${d.kind === 'tower' ? '🗼 哨塔' : PROJECTS[d.kind as Project]?.label ?? d.kind}藍圖，平民會去起`;
       if (d.project === 'towerSite') return `📋 據點畫咗哨塔藍圖，平民起好要 ${d.cost} 建材`;
       if (d.project === 'annex') return `📋 據點儲緊建材買隔籬嘅${d.target}（要 ${d.cost} 建材）`;
       return `📋 據點下一個工程：${PROJECTS[d.project as Project]?.label ?? d.project}（要 ${d.cost} 建材）`;
@@ -117,7 +117,7 @@ export function logText(e: LogEvent): string {
     case 'train':
       return `🪖 ${e.who}（${SKILL_LABEL[d.skill as Skill]}）開始受訓做民兵${d.player ? '（你落嘅單）' : ''}`;
     case 'recruit':
-      return `📻 據點用 ${d.food} 份糧收留緊一個倖存者${d.player ? '（你落嘅單）' : ''}，8 個鐘後到`;
+      return `📻 據點用 ${d.food} 份糧收留緊一個倖存者${d.player ? '（你落嘅單）' : ''}，4 個鐘後到`;
     case 'recruited':
       return `🙋 ${e.who}（${SKILL_LABEL[d.skill as Skill] ?? '平民'}）嚟到據點，加入做嘢`;
     case 'trained':

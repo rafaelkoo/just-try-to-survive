@@ -294,9 +294,12 @@ function manTowers(world: World, squad: Squad, free: Human[], prevRoles: Map<num
     // keep the tower they already hold, else the closest empty one
     let t = base.towers.find((w) => w.guard === m.id);
     if (!t) {
+      // rooftop nests are for snipers only, and snipers take them first
+      const sniper = m.cls === 'sniper';
       t = base.towers
-        .filter((w) => w.guard === -1)
+        .filter((w) => w.guard === -1 && (!w.nest || sniper))
         .sort((a, b) => {
+          if (sniper && !!a.nest !== !!b.nest) return a.nest ? -1 : 1;
           const ca = tileCenter(world.map, a.tile);
           const cb = tileCenter(world.map, b.tile);
           return Math.hypot(ca.x - m.x, ca.y - m.y) - Math.hypot(cb.x - m.x, cb.y - m.y);

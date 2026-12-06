@@ -11,12 +11,12 @@ import type { World, Human, Base } from './world';
 import { log, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
 import { perk } from './perks';
 import { supplyTargets } from './supply';
-import { turretStats } from './turrets';
+import { turretStats, tentStats } from './turrets';
 import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_GUARD, TRAIN_COST } from './skills';
 import { annexCandidates, towerSite, facilitySite, borderTiles, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
 export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train' | 'supply';
-export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3';
+export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3' | 'tent' | 'tent2' | 'nest' | 'nest2' | 'armory' | 'armor' | 'mags' | 'ap';
 
 export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫 整子彈', build: '🔨 起嘢 / 修路障', med: '⛑ 整藥', train: '🪖 受訓做民兵', supply: '🎒 送彈藥' };
 
@@ -30,6 +30,14 @@ export const PROJECTS: Record<Project, { label: string; cost: number; desc: stri
   turret: { label: '🔫 自動炮台', cost: 0, desc: `工程兵去起（${BUILD_COST.turret} 建材）。自己射 5 格內嘅喪屍；彈匣 10 發，靠平民（送彈藥）由據點攞 1 份彈藥送過去；會畀喪屍打爛，工程兵整得快，平民都整得但慢一半` },
   turret2: { label: '🔫 炮台 Mk2', cost: 20, desc: '所有炮台：血 40 → 60、射程 5 → 6 格、射快啲' },
   turret3: { label: '🔫 炮台 Mk3', cost: 35, desc: '所有炮台：血 60 → 80、命中 55% → 65%、傷害 ×2（打大隻佬快一倍）' },
+  tent: { label: '⛺ 野戰醫療帳篷', cost: 0, desc: `醫護兵去起（${BUILD_COST.tent} 建材）。3 格內嘅兵慢慢回血；會畀喪屍打爛，醫護兵 / 工程兵整得快` },
+  tent2: { label: '⛺ 帳篷升級', cost: 20, desc: '所有帳篷：血 50 → 70、範圍 3 → 4 格、回血快 75%、平民都醫埋' },
+  nest: { label: '🎯 天台狙擊點', cost: 0, desc: `狙擊手去起（${BUILD_COST.nest} 建材），擺喺據點建築天台。只有狙擊手會上去：射程 +5 格、命中 +15%、喪屍咬唔到` },
+  nest2: { label: '🎯 狙擊點升級', cost: 20, desc: '所有狙擊點：射程再 +2 格、命中再 +10%' },
+  armory: { label: '🛡 軍械庫', cost: 12, desc: '平民去起。起好之後可以研究步兵裝備（防彈衣、擴大彈匣、穿甲彈）' },
+  armor: { label: '🦺 防彈衣', cost: 15, desc: '步兵受傷少 25%' },
+  mags: { label: '🔋 擴大彈匣', cost: 15, desc: '步兵每發子彈用少 30% 彈藥' },
+  ap: { label: '💥 穿甲彈', cost: 25, desc: '步兵傷害 1 → 2（打大隻佬快一倍）' },
   annex: { label: '🏘 收埋隔籬街區', cost: 15, desc: '領地擴大到隔籬街區：+6 個平民位、存貨上限加大、多一座哨塔；圍牆會重新規劃到新街口' },
 };
 
@@ -37,7 +45,9 @@ const owned = (world: World) => world.state.base?.places?.length ?? 1;
 /** Civilians who can work: 6 per block. */
 export const baseCapacity = (world: World) => 6 * owned(world);
 /** Each extra block costs more: 15, 25, 35… materials (walls on the new line cost extra). */
-export const projectCost = (world: World, p: Project) => (p === 'annex' ? 15 + 10 * (owned(world) - 1) : PROJECTS[p].cost);
+export const projectCost = (world: World, p: Project) =>
+  p === 'annex' ? 15 + 10 * (owned(world) - 1) : RESEARCH.includes(p) ? Math.round(PROJECTS[p].cost * (1 - 0.2 * perk(world.state.perks, 'armory'))) : PROJECTS[p].cost;
+const RESEARCH: Project[] = ['armor', 'mags', 'ap'];
 /** What a block adds when it has one of these buildings. */
 export const ANNEX_BONUS: Record<string, string> = {
   supermarket: '種菜 ×1.5',
@@ -87,6 +97,7 @@ export function normaliseBase(b: Base) {
   if ((b.project as string) === 'expand') b.project = null; // old ring-expansion project
   b.towers ??= [];
   b.turrets ??= [];
+  b.tents ??= [];
   b.materials ??= 0;
   b.facilities ??= [];
   b.project ??= null;
@@ -107,7 +118,19 @@ export function towerAt(world: World, h: { x: number; y: number }) {
   return b.towers.find((w) => w.tile === t);
 }
 /** Extra gun range for a soldier standing on a tower. */
-export const towerBonus = (world: World, h: Human) => (towerAt(world, h) ? (3 + perk(world.state.perks, 'lookout')) * TILE : 0);
+export const towerBonus = (world: World, h: Human) => {
+  const t = towerAt(world, h);
+  if (!t) return 0;
+  if (t.nest) return (5 + (world.state.base?.facilities?.includes('nest2') ? 2 : 0) + perk(world.state.perks, 'nest')) * TILE;
+  return (3 + perk(world.state.perks, 'lookout')) * TILE;
+};
+/** Extra hit chance up on a tower / nest. */
+export const towerHit = (world: World, h: Human) => {
+  const t = towerAt(world, h);
+  if (!t) return 0;
+  if (t.nest) return 0.15 + (world.state.base?.facilities?.includes('nest2') ? 0.1 : 0) + 0.05 * perk(world.state.perks, 'nest');
+  return 0.15;
+};
 /** Towers allowed: 2 with one block, +1 per extra block. */
 export const maxTowers = (world: World) => 1 + owned(world);
 /** How many of each work building the land allows. */
@@ -147,10 +170,25 @@ function ensureSites(world: World) {
 /** Turrets allowed: 2 per block. */
 export const maxTurrets = (world: World) => 2 * owned(world);
 const turretsPlanned = (world: World) => (world.state.base?.turrets?.length ?? 0) + (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'turret').length;
+const hasClass = (world: World, cls: string) => world.state.humans.some((h) => h.kind === 'soldier' && h.cls === cls);
+const tentsPlanned = (world: World) => (world.state.base?.tents?.length ?? 0) + (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'tent').length;
+/** Tents allowed: 1 per block. */
+export const maxTents = (world: World) => owned(world);
+/** Owned buildings with no sniper nest yet (nests sit at a building's door, drawn on its roof). */
+export function nestSpots(world: World): number[] {
+  const base = world.state.base;
+  if (!base) return [];
+  const used = new Set([...(base.towers ?? []).filter((t) => t.nest).map((t) => t.tile), ...(base.blueprints ?? []).filter((b) => b.kind === 'nest').map((b) => b.tile)]);
+  return ownedPlaces(world)
+    .map((i) => world.map.places[i].door)
+    .filter((d) => !used.has(d));
+}
+/** A spot on the land for the armory. */
+const armoryPlanned = (world: World) => world.state.base?.armory !== undefined || (world.state.base?.blueprints ?? []).some((b) => b.kind === 'armory');
 /** Turrets need an engineer to build them. */
 export const hasEngineer = (world: World) => world.state.humans.some((h) => h.kind === 'soldier' && h.cls === 'engineer');
 
-const towersPlanned = (world: World) => (world.state.base?.towers?.length ?? 0) + (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'tower').length;
+const towersPlanned = (world: World) => (world.state.base?.towers ?? []).filter((t) => !t.nest).length + (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'tower').length;
 
 // ── founding ─────────────────────────────────────────────────────────────
 const PLACE_VALUE: Record<string, number> = { police: 1.25, supermarket: 1.2, hospital: 1.05, house: 0.7 };
@@ -497,6 +535,12 @@ function available(world: World): Project[] {
     if (p === 'annex') return base.places!.length < MAX_BASE_SIZE && pickAnnex(world) >= 0;
     if (p === 'tower') return towersPlanned(world) < maxTowers(world) && towerSite(world) >= 0;
     if (p === 'turret') return hasEngineer(world) && turretsPlanned(world) < maxTurrets(world) && towerSite(world) >= 0;
+    if (p === 'tent') return hasClass(world, 'medic') && tentsPlanned(world) < maxTents(world) && facilitySite(world) >= 0;
+    if (p === 'tent2') return (base.tents?.length ?? 0) > 0 && !built.includes('tent2');
+    if (p === 'nest') return hasClass(world, 'sniper') && nestSpots(world).length > 0;
+    if (p === 'nest2') return (base.towers ?? []).some((t) => t.nest) && !built.includes('nest2');
+    if (p === 'armory') return !armoryPlanned(world) && facilitySite(world) >= 0;
+    if (RESEARCH.includes(p)) return built.includes('armory') && !built.includes(p) && (p !== 'ap' || built.includes('armor'));
     if (p === 'turret2') return (base.turrets?.length ?? 0) > 0 && !built.includes('turret2');
     if (p === 'turret3') return built.includes('turret2') && !built.includes('turret3');
     if (isSiteKind(p)) return sitesPlanned(world, p) < siteLimit(world, p) && facilitySite(world) >= 0;
@@ -558,6 +602,14 @@ function buildOrder(world: World) {
       tower: lineDone ? 0.6 + breaches * 0.2 - towersPlanned(world) * 0.12 : 0,
       turret: lineDone ? 0.75 + breaches * 0.15 - turretsPlanned(world) * 0.08 : 0,
       turret2: 0.35 + (base.turrets?.length ?? 0) * 0.08,
+      tent: lineDone ? 0.6 : 0,
+      tent2: 0.3 + (base.tents?.length ?? 0) * 0.08,
+      nest: lineDone ? 0.7 : 0,
+      nest2: 0.3 + (base.towers ?? []).filter((t) => t.nest).length * 0.08,
+      armory: lineDone ? 0.65 : 0,
+      armor: 0.6,
+      mags: 0.5,
+      ap: 0.45,
       turret3: 0.25 + (base.turrets?.length ?? 0) * 0.06,
       walls2: lineDone ? 0.7 + breaches * 0.4 : 0,
       walls3: lineDone ? 0.3 + breaches * 0.3 : 0,
@@ -602,6 +654,24 @@ function completeProject(world: World, p: Project) {
     }
     return;
   }
+  if (p === 'tent' || p === 'armory') {
+    const t = facilitySite(world);
+    if (t >= 0) {
+      base.blueprints!.push({ tile: t, kind: p, work: 0, paid: p === 'armory', queued: true });
+      const c = tileCenter(world.map, t);
+      log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'siteBlueprint', kind: p, work: BUILD_WORK[p] } });
+    }
+    return;
+  }
+  if (p === 'nest') {
+    const spot = nestSpots(world)[0];
+    if (spot !== undefined) {
+      base.blueprints!.push({ tile: spot, kind: 'nest', work: 0, paid: false, queued: true });
+      const c = tileCenter(world.map, spot);
+      log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'siteBlueprint', kind: 'nest', work: BUILD_WORK.nest } });
+    }
+    return;
+  }
   if (p === 'turret') {
     const t = towerSite(world);
     if (t >= 0) {
@@ -643,7 +713,9 @@ function completeProject(world: World, p: Project) {
     return;
   }
   const turretHpBefore = turretStats(world).hp;
+  const tentHpBefore = tentStats(world).hp;
   base.facilities!.push(p);
+  if (p === 'tent2') for (const t of base.tents ?? []) if (t.hp > 0) t.hp += tentStats(world).hp - tentHpBefore;
   if (p === 'turret2' || p === 'turret3') {
     const gain = turretStats(world).hp - turretHpBefore;
     for (const t of base.turrets ?? []) if (t.hp > 0) t.hp += gain;
@@ -659,16 +731,20 @@ function completeProject(world: World, p: Project) {
 
 /** Player order: queue a project; the base saves up and builds it before its own plans. */
 /** Can a work building or tower go on this tile? Returns why not, or null. */
-export function placeProblem(world: World, kind: SiteKind | 'tower' | 'turret', tile: number): string | null {
+export function placeProblem(world: World, kind: SiteKind | 'tower' | 'turret' | 'tent', tile: number): string | null {
   const { state, map } = world;
   const base = state.base;
   if (!base) return '未有據點';
   if (!world.territory[tile]) return '要起喺據點範圍入面（淡藍色地）';
-  const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile), ...(base.turrets ?? []).map((t) => t.tile)];
+  const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile), ...(base.turrets ?? []).map((t) => t.tile), ...(base.tents ?? []).map((t) => t.tile), ...(base.armory !== undefined ? [base.armory] : [])];
   const x = tile % map.w;
   const y = Math.floor(tile / map.w);
   if (taken.some((o) => Math.max(Math.abs((o % map.w) - x), Math.abs(Math.floor(o / map.w) - y)) < 2)) return '太貼其他建築';
-  if (kind === 'turret') {
+  if (kind === 'tent') {
+    if (!hasClass(world, 'medic')) return '要有醫護兵先起得';
+    if (state.barricades.some((b) => b.tile === tile)) return '唔可以起喺路障上面';
+    if (tentsPlanned(world) >= maxTents(world)) return `帳篷已經夠數（上限 ${maxTents(world)}）`;
+  } else if (kind === 'turret') {
     if (!hasEngineer(world)) return '要有工程兵先起得';
     if (state.barricades.some((b) => b.tile === tile)) return '唔可以起喺路障上面';
     if (turretsPlanned(world) >= maxTurrets(world)) return `炮台已經夠數（上限 ${maxTurrets(world)}）`;
@@ -677,23 +753,36 @@ export function placeProblem(world: World, kind: SiteKind | 'tower' | 'turret', 
     if (ownedPlaces(world).some((i) => map.places[i].door === tile)) return '唔可以擋住門口';
     if (sitesPlanned(world, kind) >= siteLimit(world, kind)) return `${PROJECTS[kind].label}已經夠數（上限 ${siteLimit(world, kind)}）`;
   } else if (towersPlanned(world) >= maxTowers(world)) return `哨塔已經夠數（上限 ${maxTowers(world)}）`;
-  const cost = kind === 'tower' || kind === 'turret' ? BUILD_COST[kind] : PROJECTS[kind].cost;
+  const cost = kind === 'tower' || kind === 'turret' || kind === 'tent' ? BUILD_COST[kind] : PROJECTS[kind].cost;
   if ((base.materials ?? 0) < cost) return `建材唔夠（要 ${cost}，有 ${base.materials ?? 0}）`;
   return null;
 }
 
 /** Player: put a work building (paid now) or a tower (paid when built) here, AoE style. */
-export function placeBuilding(world: World, kind: SiteKind | 'tower' | 'turret', tile: number): string | null {
+export function placeBuilding(world: World, kind: SiteKind | 'tower' | 'turret' | 'tent', tile: number): string | null {
   const why = placeProblem(world, kind, tile);
   if (why) return why;
   const base = world.state.base!;
-  if (kind === 'tower' || kind === 'turret') base.blueprints!.push({ tile, kind, work: 0, paid: false, queued: true });
+  if (kind === 'tower' || kind === 'turret' || kind === 'tent') base.blueprints!.push({ tile, kind, work: 0, paid: false, queued: true });
   else {
     base.materials! -= PROJECTS[kind].cost;
     base.blueprints!.push({ tile, kind, work: 0, paid: true, queued: true });
   }
   const c = tileCenter(world.map, tile);
   log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'siteBlueprint', kind, work: BUILD_WORK[kind], player: 1 } });
+  return null;
+}
+
+/** Player: put a sniper nest on this owned building's roof. */
+export function placeNest(world: World, place: number): string | null {
+  const base = world.state.base;
+  if (!base) return '未有據點';
+  if (!ownedPlaces(world).includes(place)) return '要係據點嘅建築';
+  if (!hasClass(world, 'sniper')) return '要有狙擊手先起得';
+  const door = world.map.places[place].door;
+  if (!nestSpots(world).includes(door)) return '呢座已經有狙擊點';
+  if ((base.materials ?? 0) < BUILD_COST.nest) return `建材唔夠（要 ${BUILD_COST.nest}，有 ${base.materials ?? 0}）`;
+  base.blueprints!.push({ tile: door, kind: 'nest', work: 0, paid: false, queued: true });
   return null;
 }
 

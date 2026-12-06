@@ -7,10 +7,12 @@
 import { TILE, GameMap } from './map';
 import { tileCenter, tileIndex, walkableTile } from './nav';
 import type { World, Barricade } from './world';
-import { TURRET_REPAIR, turretStats } from './turrets';
+import { TURRET_REPAIR, turretStats, tentStats } from './turrets';
 
 export type SiteKind = 'farm' | 'workshop' | 'clinic';
-export type BuildKind = 'wall' | 'tower' | 'turret' | SiteKind;
+export type BuildKind = 'wall' | 'tower' | 'turret' | 'tent' | 'nest' | 'armory' | SiteKind;
+/** Who can build what: class-only buildings. */
+export const BUILDER_CLASS: Partial<Record<BuildKind, string>> = { turret: 'engineer', tent: 'medic', nest: 'sniper' };
 
 /** A work building on the base's land (AoE farm / workshop): workers stand there to get ×2. */
 export interface Site {
@@ -32,9 +34,9 @@ export interface Blueprint {
   queued?: boolean; // ordered by the player: built first
 }
 
-export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, farm: 120, workshop: 120, clinic: 150 };
+export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, tent: 90, nest: 80, armory: 140, farm: 120, workshop: 120, clinic: 150 };
 /** Paid when a builder starts. Work buildings are paid for when the project is placed. */
-export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, turret: 10, farm: 0, workshop: 0, clinic: 0 };
+export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, turret: 10, tent: 10, nest: 8, armory: 0, farm: 0, workshop: 0, clinic: 0 };
 export const STREET = 2; // street width around a block
 export const REPAIR_RATE = 1.5; // wall hp per tick for one civilian
 export const REPAIR_PER_MATERIAL = 25; // hp repaired per material
@@ -175,7 +177,7 @@ export function towerSite(world: World): number {
   const { map, state } = world;
   const base = state.base!;
   const mask = world.territory;
-  const taken = new Set([...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile), ...(base.turrets ?? []).map((t) => t.tile)]);
+  const taken = new Set([...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile), ...(base.turrets ?? []).map((t) => t.tile), ...(base.tents ?? []).map((t) => t.tile), ...(base.armory !== undefined ? [base.armory] : [])]);
   const walls = [...state.barricades.map((b) => b.tile), ...(base.blueprints ?? []).filter((b) => b.kind === 'wall').map((b) => b.tile)];
   const wallSet = new Set(walls);
   let best = -1;
@@ -203,7 +205,7 @@ export function facilitySite(world: World): number {
   const base = state.base!;
   const mask = world.territory;
   const border = new Set(borderTiles(world));
-  const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile), ...(base.turrets ?? []).map((t) => t.tile)];
+  const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile), ...(base.turrets ?? []).map((t) => t.tile), ...(base.tents ?? []).map((t) => t.tile), ...(base.armory !== undefined ? [base.armory] : [])];
   const doors = new Set(ownedPlaces(world).map((i) => map.places[i].door));
   const home = tileCenter(map, base.door);
   let best = -1;
@@ -226,7 +228,8 @@ export function facilitySite(world: World): number {
 }
 
 /** Closest piece of work for a builder: player-queued first, then blueprints, then damaged walls. */
-export function nextJobFor(world: World, x: number, y: number, maxHp: number, engineer = false): { tile: number; kind: 'build' | 'repair' } | null {
+export function nextJobFor(world: World, x: number, y: number, maxHp: number, cls = 'civilian'): { tile: number; kind: 'build' | 'repair' } | null {
+  const engineer = cls === 'engineer';
   const { state } = world;
   const base = state.base;
   if (!base) return null;
@@ -234,7 +237,8 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, en
   let best: { tile: number; kind: 'build' | 'repair' } | null = null;
   let bestScore = Infinity;
   for (const bp of base.blueprints ?? []) {
-    if (bp.kind === 'turret' && !engineer) continue; // only engineers can put a turret together
+    const only = BUILDER_CLASS[bp.kind];
+    if (only && only !== cls) continue; // class-only buildings: turret (engineer), tent (medic), sniper nest (sniper)
     if (!bp.paid && mat < BUILD_COST[bp.kind]) continue; // can't afford to start it
     const c = tileCenter(world.map, bp.tile);
     const score = Math.hypot(c.x - x, c.y - y) - (bp.queued ? 10000 : 0) - (bp.paid ? 200 : 0);
@@ -245,7 +249,17 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, en
   }
   if (best) return best;
   if (mat < 1) return best;
-  // broken or damaged turrets: engineers first (they're much faster), but anyone can help
+  // broken or damaged turrets and tents: engineers / medics first (they're much faster), but anyone can help
+  const tentMax = tentStats(world).hp;
+  for (const t of base.tents ?? []) {
+    if (t.hp >= tentMax * 0.75) continue;
+    const c = tileCenter(world.map, t.tile);
+    const score = Math.hypot(c.x - x, c.y - y) + t.hp * 3 - (cls === 'medic' || engineer ? 300 : 0);
+    if (score < bestScore) {
+      bestScore = score;
+      best = { tile: t.tile, kind: 'repair' };
+    }
+  }
   for (const t of base.turrets ?? []) {
     if (t.hp >= turretStats(world).hp * 0.75) continue;
     const c = tileCenter(world.map, t.tile);
@@ -272,8 +286,8 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, en
  * more for engineers. 'working' = keep going; anything else = this job is over.
  */
 export type WorkResult = 'working' | 'stopped' | 'repaired' | BuildKind;
-/** `skilled`: an engineer (civilians repair turrets at half speed). */
-export function workOn(world: World, tile: number, rate: number, maxHp: number, skilled = false): WorkResult {
+/** `cls`: who is working (engineers fix turrets at full speed, medics / engineers tents; others at half). */
+export function workOn(world: World, tile: number, rate: number, maxHp: number, cls = 'civilian'): WorkResult {
   const { state } = world;
   const base = state.base!;
   const bp = base.blueprints?.find((b) => b.tile === tile);
@@ -289,17 +303,37 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
     if (bp.kind === 'wall') state.barricades.push({ tile, hp: maxHp });
     else if (bp.kind === 'tower') base.towers!.push({ tile, guard: -1 });
     else if (bp.kind === 'turret') (base.turrets ??= []).push({ tile, hp: turretStats(world).hp, cd: 0, mag: 1 });
-    else {
+    else if (bp.kind === 'tent') (base.tents ??= []).push({ tile, hp: tentStats(world).hp });
+    else if (bp.kind === 'nest') base.towers!.push({ tile, guard: -1, nest: true });
+    else if (bp.kind === 'armory') {
+      base.armory = tile;
+      if (!base.facilities!.includes('armory')) base.facilities!.push('armory');
+    }
+    else if (bp.kind === 'farm' || bp.kind === 'workshop' || bp.kind === 'clinic') {
       (base.sites ??= []).push({ kind: bp.kind, tile, mode: 'auto' });
       if (!base.facilities!.includes(bp.kind)) base.facilities!.push(bp.kind);
     }
     return bp.kind;
   }
+  const tent = base.tents?.find((t) => t.tile === tile);
+  if (tent) {
+    const maxT = tentStats(world).hp;
+    if (tent.hp >= maxT) return 'repaired';
+    const gain = Math.min(maxT - tent.hp, TURRET_REPAIR * rate * (cls === 'medic' || cls === 'engineer' ? 1 : 0.5));
+    base.repairDebt = (base.repairDebt ?? 0) + gain / REPAIR_PER_MATERIAL;
+    if (base.repairDebt >= 1) {
+      if ((base.materials ?? 0) < 1) return 'stopped';
+      base.materials! -= 1;
+      base.repairDebt -= 1;
+    }
+    tent.hp += gain;
+    return tent.hp >= maxT ? 'repaired' : 'working';
+  }
   const turret = base.turrets?.find((t) => t.tile === tile);
   if (turret) {
     const maxT = turretStats(world).hp;
     if (turret.hp >= maxT) return 'repaired';
-    const gain = Math.min(maxT - turret.hp, TURRET_REPAIR * rate * (skilled ? 1 : 0.5));
+    const gain = Math.min(maxT - turret.hp, TURRET_REPAIR * rate * (cls === 'engineer' ? 1 : 0.5));
     base.repairDebt = (base.repairDebt ?? 0) + gain / REPAIR_PER_MATERIAL;
     if (base.repairDebt >= 1) {
       if ((base.materials ?? 0) < 1) return 'stopped';

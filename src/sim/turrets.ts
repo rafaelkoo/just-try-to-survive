@@ -101,3 +101,53 @@ export function turretInReach(world: World, x: number, y: number, reach: number)
   }
   return undefined;
 }
+
+// ── medic field tents ──────────────────────────────────────────────────────
+export interface Tent {
+  tile: number;
+  hp: number;
+}
+
+/** Tent stats: in-game upgrade (tent2) and the medal perk together. */
+export function tentStats(world: World) {
+  const up = world.state.base?.facilities?.includes('tent2') ?? false;
+  const lv = perk(world.state.perks, 'tent');
+  return {
+    up,
+    hp: (up ? 70 : 50) * (1 + 0.2 * lv),
+    radius: (up ? 4 : 3) * TILE,
+    /** hp per tick for a soldier inside */
+    heal: (up ? 0.0035 : 0.002) * (1 + 0.25 * lv),
+    civilians: up,
+  };
+}
+
+/** Every 5 ticks: soldiers (and, upgraded, civilians) near a standing tent heal. */
+export function tentsTick(world: World) {
+  const { state, map } = world;
+  const tents = state.base?.tents;
+  if (!tents?.length || state.tick % 5) return;
+  const st = tentStats(world);
+  for (const t of tents) {
+    if (t.hp <= 0) continue;
+    const c = tileCenter(map, t.tile);
+    for (const h of state.humans) {
+      if (h.hp >= 1 || (h.kind === 'civilian' && !st.civilians)) continue;
+      if (Math.abs(h.x - c.x) > st.radius || Math.abs(h.y - c.y) > st.radius) continue;
+      if (Math.hypot(h.x - c.x, h.y - c.y) > st.radius) continue;
+      h.hp = Math.min(1, h.hp + st.heal * 5);
+    }
+  }
+}
+
+/** A turret or tent this zombie can claw at, if any. */
+export function structureInReach(world: World, x: number, y: number, reach: number): { obj: { hp: number; tile: number }; what: 'turret' | 'tent' } | undefined {
+  const t = turretInReach(world, x, y, reach);
+  if (t) return { obj: t, what: 'turret' };
+  for (const tn of world.state.base?.tents ?? []) {
+    if (tn.hp <= 0) continue;
+    const c = tileCenter(world.map, tn.tile);
+    if (Math.abs(c.x - x) < reach && Math.abs(c.y - y) < reach) return { obj: tn, what: 'tent' };
+  }
+  return undefined;
+}

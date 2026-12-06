@@ -24,7 +24,7 @@ import {
   recruit,
 } from './world';
 import { writeBoard, squadOf, knownThreatNear } from './squads';
-import { pickBaseSite, wallMax, towerBonus, towerAt, FOUND_WORK } from './base';
+import { pickBaseSite, wallMax, towerBonus, towerAt, towerHit, FOUND_WORK } from './base';
 import { nextJobFor, workOn, wallCoverage } from './territory';
 import { alarmFor } from './alarm';
 
@@ -142,7 +142,7 @@ export function decideSoldier(world: World, h: Human) {
   // (civilians do most of it; engineers love it)
   let job: { tile: number; kind: 'build' | 'repair' } | null = null;
   if (state.base) {
-    job = nextJobFor(world, h.x, h.y, wallMax(world), h.cls === 'engineer');
+    job = nextJobFor(world, h.x, h.y, wallMax(world), h.cls ?? 'rifle');
     if (job) {
       const c = tileCenter(world.map, job.tile);
       const far = Math.hypot(c.x - h.x, c.y - h.y) > 20 * TILE ? 0.3 : 1;
@@ -326,7 +326,7 @@ export function decideSoldier(world: World, h: Human) {
       }
       break;
     case 'man':
-      h.reason = towerAt(world, h) ? '喺哨塔睇守' : '隊長叫我上哨塔';
+      h.reason = towerAt(world, h)?.nest ? '喺天台狙擊點睇守' : towerAt(world, h) ? '喺哨塔睇守' : '隊長叫我上哨塔';
       if (!towerAt(world, h) && (prev !== 'man' || h.path.length === 0)) pathTo(world, h, h.roleTarget!);
       break;
     case 'alarm': {
@@ -392,7 +392,7 @@ function shoot(world: World, h: Human, z: Zombie) {
   h.shootCd = cls.cooldown;
   h.ammo -= cls.ammoPerShot;
   world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, sniper: h.cls === 'sniper' });
-  if (rng.next() < cls.hit + (towerAt(world, h) ? 0.15 : 0)) {
+  if (rng.next() < cls.hit + towerHit(world, h)) {
     z.hp -= cls.damage;
     z.lastHitBy = h.id;
   }
@@ -471,7 +471,7 @@ export function actSoldier(world: World, h: Human) {
       const c = tileCenter(map, h.targetId);
       if (h.targetId < 0 || Math.hypot(c.x - h.x, c.y - h.y) > 1.3 * TILE) break;
       // rifle 0.65 · engineer ~2 (a civilian is 1)
-      const r = workOn(world, h.targetId, statsOf(world, h).repair * 2.6, wallMax(world), h.cls === 'engineer');
+      const r = workOn(world, h.targetId, statsOf(world, h).repair * 2.6, wallMax(world), h.cls ?? 'rifle');
       if (r !== 'working') {
         if (r !== 'stopped' && r !== 'repaired') builtLog(world, r, h.targetId, h.name);
         h.action = 'idle';

@@ -9,7 +9,7 @@ import { Rng } from '../sim/rng';
 import { World, Human, TICKS_PER_DAY } from '../sim/world';
 import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
 import { BUILD_WORK, BuildKind, SiteKind } from '../sim/territory';
-import { turretStats } from '../sim/turrets';
+import { turretStats, tentStats } from '../sim/turrets';
 import { Camera } from '../ui/camera';
 import { Projector, Pt } from './projection';
 
@@ -30,7 +30,7 @@ const BLOCK = 9;
 const ROAD = 2;
 const TOWER_Z = 30;
 const SITE_R = 12; // half-size of a farm / workshop / clinic footprint (spills a little past its tile)
-const SITE_H: Record<'farm' | 'workshop' | 'clinic', number> = { farm: 9, workshop: 14, clinic: 16 };
+const SITE_H: Record<string, number> = { farm: 9, workshop: 14, clinic: 16, tent: 11, armory: 15, nest: 6 };
 const BRIDGE_Z = 5;
 const WATER_Z = -11;
 
@@ -427,13 +427,31 @@ export class Renderer {
       const c = tileCenter(map, tu.tile);
       push(c.x, c.y, () => this.drawTurret(c.x, c.y, tu.hp / tst.hp, tu.tile, now, tu.mag ?? 1, tst.mk), 3);
     }
-    const towers = base?.towers ?? [];
-    towers.forEach((t, k) => {
+    // sniper nests sit on a building's roof; regular towers on the street
+    const towers = (base?.towers ?? []).filter((t) => !t.nest);
+    for (const t of base?.towers ?? []) {
+      if (!t.nest) continue;
+      const r = this.nestPos(t.tile);
+      if (!r) continue;
+      push(r.cx, r.cy, () => this.drawNest(r.x, r.y, r.z, t.guard >= 0, world.state.base?.facilities?.includes('nest2') ?? false), 2);
+      if (t.guard >= 0) lights.push({ x: r.x, y: r.y, z: r.z, r: 55 });
+    }
+    towers.forEach((t) => {
       const c = tileCenter(map, t.tile);
       push(c.x, c.y, () => this.drawTower(c.x, c.y), 4);
       if (t.guard >= 0) lights.push({ x: c.x, y: c.y, z: TOWER_Z, r: 65 });
-      void k;
     });
+    const tnst = tentStats(world);
+    for (const tn of base?.tents ?? []) {
+      const c = tileCenter(map, tn.tile);
+      push(c.x, c.y, () => this.drawTent(c.x, c.y, tn.hp / tnst.hp, tnst.radius, tnst.up, now), 3);
+      if (tn.hp > 0) lights.push({ x: c.x, y: c.y, z: 8, r: 70 });
+    }
+    if (base?.armory !== undefined) {
+      const c = tileCenter(map, base.armory);
+      const f = base.facilities ?? [];
+      push(c.x, c.y, () => this.drawArmory(c.x, c.y, (['armor', 'mags', 'ap'] as const).filter((k) => f.includes(k)).length), 3);
+    }
     for (const cr of state.crates) {
       push(cr.x, cr.y, () => this.drawCrate(cr.x, cr.y, 0, cr.need));
       lights.push({ x: cr.x, y: cr.y, z: 6, r: 32 });
@@ -457,10 +475,14 @@ export class Renderer {
         continue;
       }
       const tw = towerAt(world, h);
-      const z = tw ? TOWER_Z : 0;
+      const nest = tw?.nest ? this.nestPos(tw.tile) : null;
+      const z = nest ? nest.z : tw ? TOWER_Z : 0;
+      const sx = nest ? nest.x : p.x;
+      const sy = nest ? nest.y : p.y;
       const ang = this.aimOf(world, h, now);
-      soldierPos.push({ h, x: p.x, y: p.y, z, ang });
-      push(p.x, p.y, () => this.drawSoldier(p.x, p.y, z, h, leaders.has(h.id), gScale, cam.pitch), z ? 5 : 0);
+      soldierPos.push({ h, x: sx, y: sy, z, ang });
+      if (nest) push(nest.cx, nest.cy, () => this.drawSoldier(sx, sy, z, h, leaders.has(h.id), gScale, cam.pitch), 3);
+      else push(p.x, p.y, () => this.drawSoldier(p.x, p.y, z, h, leaders.has(h.id), gScale, cam.pitch), z ? 5 : 0);
     }
     for (const z of state.zombies) {
       const p = pos(z);
@@ -1216,6 +1238,80 @@ export class Renderer {
       const sz = 30 * pt.s;
       ctx.drawImage(kind === 'farm' ? SPR.green : kind === 'clinic' ? SPR.crimson : SPR.amber, pt.x - sz / 2, pt.y - sz / 2, sz, sz);
       ctx.restore();
+    }
+  }
+
+  /** Where a sniper nest on this door's building sits: on the roof, near the door side. */
+  private nestPos(doorTile: number) {
+    const i = this.map!.places.findIndex((p) => p.door === doorTile);
+    if (i < 0) return null;
+    const b = this.blds[i];
+    return { x: b.x + b.w / 2, y: b.y + b.h - 16, z: b.height + 1, cx: b.x + b.w / 2, cy: b.y + b.h / 2 };
+  }
+
+  /** Sandbag ring on a roof; brighter when a sniper is up there. */
+  private drawNest(x: number, y: number, z: number, manned: boolean, up: boolean) {
+    const { ctx, P } = this;
+    const pt = P.project(x, y, z);
+    if (!this.onScreen(pt)) return;
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      const q = P.project(x + Math.cos(a) * 9, y + Math.sin(a) * 9, z + 1.5);
+      ctx.fillStyle = up ? '#8aa0b4' : '#9b8a66';
+      ctx.beginPath();
+      ctx.ellipse(q.x, q.y, 3 * q.s, 2 * q.s, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = manned ? '#7ceeff' : 'rgba(124,238,255,0.35)';
+    ctx.lineWidth = 1.2;
+    this.ellipse(pt, 11);
+    ctx.stroke();
+  }
+
+  /** Field tent: white canvas with a red cross, a soft heal ring when standing. */
+  private drawTent(x: number, y: number, f: number, radius: number, up: boolean, now: number) {
+    const { ctx, P } = this;
+    const broken = f <= 0;
+    const r = 9;
+    const h = up ? 12 : 10;
+    const g = [P.project(x - r, y - r, 0), P.project(x + r, y - r, 0), P.project(x + r, y + r, 0), P.project(x - r, y + r, 0)];
+    const ridgeA = P.project(x - r, y, h);
+    const ridgeB = P.project(x + r, y, h);
+    const canvas = broken ? '#5a5050' : '#e7ecf1';
+    const shade = broken ? '#3d3535' : '#b6bfca';
+    this.poly([g[0], g[1], ridgeB, ridgeA], shade);
+    this.poly([g[3], g[2], ridgeB, ridgeA], canvas, 'rgba(0,0,0,0.25)', 0.8);
+    if (!broken) {
+      const c = P.project(x, y + r * 0.5, h * 0.5);
+      const a = 3.5 * c.s;
+      ctx.fillStyle = '#ff4f6d';
+      ctx.fillRect(c.x - a * 0.3, c.y - a, a * 0.6, a * 2);
+      ctx.fillRect(c.x - a, c.y - a * 0.3, a * 2, a * 0.6);
+      // heal radius
+      const gp = P.project(x, y, 0.5);
+      ctx.strokeStyle = `rgba(255,120,155,${0.25 + 0.15 * Math.sin(now / 600)})`;
+      ctx.lineWidth = 1.2;
+      this.ellipse(gp, radius);
+      ctx.stroke();
+      if (f < 0.99) {
+        const top = P.project(x, y, h + 4);
+        const w = 14 * top.s;
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(top.x - w / 2, top.y, w, 2.5 * top.s);
+        ctx.fillStyle = f > 0.5 ? '#6fe38a' : f > 0.25 ? '#f0b443' : '#ff4f6d';
+        ctx.fillRect(top.x - w / 2, top.y, w * f, 2.5 * top.s);
+      }
+    }
+  }
+
+  /** Armory: a squat olive bunker with one light per finished research. */
+  private drawArmory(x: number, y: number, done: number) {
+    const { ctx, P } = this;
+    this.box(x - 10, y - 9, 20, 18, 0, 13, '#4b5a3c', '#2f3826', 'rgba(170,200,120,0.6)');
+    const top = P.project(x, y, 13);
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i < done ? '#f5b841' : 'rgba(255,255,255,0.15)';
+      ctx.fillRect(top.x - 7 * top.s + i * 5 * top.s, top.y - 1.5 * top.s, 3.5 * top.s, 3 * top.s);
     }
   }
 

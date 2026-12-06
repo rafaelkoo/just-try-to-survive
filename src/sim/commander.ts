@@ -93,5 +93,8 @@ function pickClass(world: World, sols: Human[], allowed: SoldierClass[]): { cls:
   const turretRoom = (state.base?.turrets?.length ?? 0) < 2 * blocks;
   if (ok('engineer') && lineDone && turretRoom && has('engineer') < Math.ceil(blocks / 2)) return { cls: 'engineer', why: '要工程兵起自動炮台' };
   if (ok('medic') && avgHp < 0.6 && has('medic') === 0) return { cls: 'medic', why: '隊員傷得多' };
+  // a closed base with room for a field tent wants a medic to put it up
+  const tentRoom = (state.base?.tents?.length ?? 0) < blocks;
+  if (ok('medic') && lineDone && tentRoom && has('medic') === 0) return { cls: 'medic', why: '要醫護兵起醫療帳篷' };
   return { cls: 'rifle', why: `增援（${CLASSES.rifle.label}）` };
 }

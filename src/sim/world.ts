@@ -10,7 +10,7 @@ import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedSt
 import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, towerAt } from './base';
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
 import { Perks, perk } from './perks';
-import { Turret, turretsTick, turretInReach, TURRET_SHOOTER } from './turrets';
+import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
 import { runnerStep } from './supply';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
 import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage } from './territory';
@@ -185,8 +185,10 @@ export interface Base {
   recruitOrders?: number; // survivors the player asked for
   fromPlayer?: boolean; // current project came from the player
   repairDebt?: number; // fraction of a material owed for repairs
-  towers?: { tile: number; guard: number }[]; // guard = soldier id or -1
+  towers?: { tile: number; guard: number; nest?: boolean }[]; // guard = soldier id or -1; nest = sniper rooftop post at a building's door
   turrets?: Turret[]; // engineers' auto turrets
+  tents?: Tent[]; // medics' field tents
+  armory?: number; // tile of the armory (riflemen research)
   turretAmmo?: number; // shots' worth of ammo loaded (1 = 10 shots)
   hunger?: number; // meals owed by the civilians
   fed?: boolean; // false when the last meal found an empty larder
@@ -473,6 +475,14 @@ export const classOf = (h: Human) => CLASSES[h.cls ?? 'rifle'];
 export const statsOf = (world: World, h: Human) => {
   const st = upgradedStats(h.cls ?? 'rifle', world.state.upgrades);
   if (h.militia) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
+  if ((h.cls ?? 'rifle') === 'rifle') {
+    // armory research and the armory perk: riflemen only
+    const f = world.state.base?.facilities ?? [];
+    if (f.includes('armor')) st.armor = Math.min(0.8, st.armor + 0.25);
+    if (f.includes('mags')) st.ammoPerShot *= 0.7;
+    if (f.includes('ap')) st.damage += 1;
+    st.hit += 0.03 * perk(world.state.perks, 'armory');
+  }
   return st;
 };
 
@@ -597,7 +607,7 @@ export function replanWalls(world: World, prebuilt = false) {
 /** Log a finished piece; announce when the whole wall line is closed. */
 export function builtLog(world: World, kind: BuildKind, tile: number, by: string) {
   const c = tileCenter(world.map, tile);
-  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic' || kind === 'turret') {
+  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic' || kind === 'turret' || kind === 'tent' || kind === 'nest' || kind === 'armory') {
     log(world, { type: 'built', level: 'major', who: by, x: c.x, y: c.y, data: { project: kind } });
     return;
   }
@@ -770,6 +780,7 @@ export function step(world: World): void {
   if (state.base) {
     baseTick(world);
     turretsTick(world);
+    tentsTick(world);
     if (state.tick % 30 === 15) assignJobs(world);
   }
 
@@ -1103,7 +1114,7 @@ function explode(world: World, z: Zombie) {
     const c = tileCenter(world.map, b.tile);
     if (Math.hypot(c.x - z.x, c.y - z.y) <= BLAST.radius + TILE / 2) hitWall(world, b, BLAST.wall);
   }
-  for (const t of state.base?.turrets ?? []) {
+  for (const t of [...(state.base?.turrets ?? []), ...(state.base?.tents ?? [])]) {
     const c = tileCenter(world.map, t.tile);
     if (Math.hypot(c.x - z.x, c.y - z.y) <= BLAST.radius + TILE / 2) t.hp = Math.max(0, t.hp - BLAST.wall);
   }
@@ -1129,18 +1140,18 @@ function actZombie(world: World, z: Zombie) {
   }
 
   // a turret right here and nobody closer: tear it up
-  const tur = turretInReach(world, z.x, z.y, TILE * 0.9);
+  const tur = structureInReach(world, z.x, z.y, TILE * 0.9);
   if (tur && !(target && td <= ZOMBIE_REACH)) {
     if (z.atkCd === 0) {
       if (z.kind === 'bomber') {
         explode(world, z);
         return;
       }
-      tur.hp = Math.max(0, tur.hp - stats.wallDamage);
+      tur.obj.hp = Math.max(0, tur.obj.hp - stats.wallDamage);
       z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
-      if (tur.hp === 0) {
-        const c = tileCenter(map, tur.tile);
-        log(world, { type: 'turretdown', level: 'major', x: c.x, y: c.y });
+      if (tur.obj.hp === 0) {
+        const c = tileCenter(map, tur.obj.tile);
+        log(world, { type: 'turretdown', level: 'major', x: c.x, y: c.y, data: { what: tur.what } });
       }
     }
     return;
@@ -1157,7 +1168,7 @@ function actZombie(world: World, z: Zombie) {
       const armor = target.kind === 'soldier' ? statsOf(world, target).armor : 0;
       // up on a tower is harder to reach (lookout perk: even more); defenders answering a call are braced (defence perk)
       const onTower = target.kind === 'soldier' && towerAt(world, target);
-      const towerCut = onTower ? 0.5 * (1 - 0.1 * perk(state.perks, 'lookout')) : 1;
+      const towerCut = onTower ? (onTower.nest ? 0 : 0.5 * (1 - 0.1 * perk(state.perks, 'lookout'))) : 1; // a rooftop nest is out of reach
       const braced = target.kind === 'soldier' && target.action === 'alarm' ? 1 - 0.12 * perk(state.perks, 'defence') : 1;
       target.hp -= bite * towerCut * braced * (1 - armor);
       z.atkCd = ZOMBIE_ATTACK_COOLDOWN;

@@ -33,7 +33,7 @@ import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from '
 import { MAP_LABEL, MAP_DESC, MapKind } from './sim/map';
 import { PERKS, PERK_COST, MAX_PERK } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
+import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
 import { SITE_SLOTS, SITE_JOB } from './sim/territory';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { MAX_BASE_SIZE } from './sim/world';
@@ -303,6 +303,7 @@ function openDropMenu(x: number, y: number) {
       ['clinic', '⛑ 醫療站'],
       ['tower', '🗼 哨塔'],
       ['turret', '🔫 自動炮台'],
+      ['tent', '⛺ 醫療帳篷'],
     ] as const;
     hud.sheet(
       '🔨 喺度起',
@@ -310,7 +311,7 @@ function openDropMenu(x: number, y: number) {
       [
         ...kinds.map(([k, label]) => {
           const why = placeProblem(world, k, tile);
-          const cost = k === 'tower' ? '8 建材（起時扣）' : k === 'turret' ? '10 建材（工程兵起時扣）' : `${PROJECTS[k].cost} 建材`;
+          const cost = k === 'tower' ? '8 建材（起時扣）' : k === 'turret' ? '10 建材（工程兵起時扣）' : k === 'tent' ? '10 建材（醫護兵起時扣）' : `${PROJECTS[k].cost} 建材`;
           return {
             label: why ? `${label}　✖ ${why}` : `${label}　${cost}`,
             disabled: !!why,
@@ -332,6 +333,19 @@ function openDropMenu(x: number, y: number) {
     const buttons = [
       ...(s.base ? [{ label: '🏠 據點詳情', onClick: () => openBase(resume) }] : []),
       ...(onLand ? [{ label: '🔨 喺度起建築', onClick: () => buildHere(resume) }] : []),
+      ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace) && nestSpots(world).includes(world.map.places[basePlace].door)
+        ? [
+            {
+              label: `🎯 喺${world.map.places[basePlace].name}天台起狙擊點　8 建材（狙擊手起時扣）`,
+              onClick: () => {
+                const err = placeNest(world, basePlace);
+                hud.toast(err ?? '狙擊點藍圖畫好，狙擊手會去起');
+                dirty = true;
+                resume();
+              },
+            },
+          ]
+        : []),
       ...annexChoices(world)
         .filter((c) => c.place === basePlace)
         .map((c) => ({
@@ -667,7 +681,7 @@ function openBase(back: () => void) {
 
   // header chips
   const head = el('div', 'chips2');
-  head.append(chip(`🏘 街區 ${(b.places ?? [b.place]).length}/${MAX_BASE_SIZE}`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`));
+  head.append(chip(`🏘 街區 ${(b.places ?? [b.place]).length}/${MAX_BASE_SIZE}`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`), chip(`⛺ 帳篷 ${(b.tents ?? []).filter((t) => t.hp > 0).length}/${maxTents(world)}`), chip(`🎯 狙擊點 ${(b.towers ?? []).filter((t) => t.nest).length}`));
   box.append(head);
 
   // stock
@@ -699,7 +713,7 @@ function openBase(back: () => void) {
     pj.append(el('div', 'line', `全部起好晒　·　建材 ${b.materials ?? 0}（每 10 份賣 $40）`));
   }
   const fac = el('div', 'chips2');
-  for (const f of ['walls2', 'walls3', 'turret2', 'turret3'] as const) fac.append(chip(`${(b.facilities ?? []).includes(f) ? '✅' : '⬜'} ${PROJECTS[f].label}`, (b.facilities ?? []).includes(f)));
+  for (const f of ['walls2', 'walls3', 'turret2', 'turret3', 'tent2', 'nest2', 'armory', 'armor', 'mags', 'ap'] as const) fac.append(chip(`${(b.facilities ?? []).includes(f) ? '✅' : '⬜'} ${PROJECTS[f].label}`, (b.facilities ?? []).includes(f)));
   pj.append(fac);
 
   // work buildings (AoE style): built by civilians, staffed when needed
@@ -1060,6 +1074,7 @@ function showHelp(after: () => void) {
       '🗼 據點會起哨塔，隊長會派兵上塔（狙擊手優先），夜晚或者有危險就全部上。',
       '🚨 塔上面嘅兵睇到探照燈照到嘅範圍（建築物會擋住）。見到喪屍入據點或者埋緊嚟就會發警報：附近平民走去主建築門口躲，得閒嘅兵會過去頂住。',
       '🎒 平民可以做「送彈藥」：由主建築門口攞彈藥，送去據點附近冇乜子彈嘅兵同炮台。炮台只靠佢哋補彈。',
+      '⛺ 醫護兵可以起野戰醫療帳篷：附近嘅兵慢慢回血。🎯 狙擊手可以喺據點建築天台起狙擊點：射得更遠、喪屍咬唔到。🛡 軍械庫起好之後可以研究步兵裝備。',
       '🔫 有工程兵就可以起自動炮台：自己射 5 格內嘅喪屍、彈藥靠平民送（或者勳章強化「炮台自動供彈」）；畀喪屍打爛咗，工程兵整得快，平民都整得但慢一半。',
       '📣 勳章強化「防守通報」：路障被打就算冇哨塔都會叫兵去頂；升級之後會報埋有幾多隻、按數量派兵。',
       '🤖 選單入面嘅「自動指揮」開咗（預設開）就由 AI 用錢空投兵同物資，你可以淨係睇；想自己控制就閂咗佢。',

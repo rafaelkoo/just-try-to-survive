@@ -5,6 +5,7 @@ import { NEED_LABEL } from '../sim/ai';
 import { ROLE_LABEL, Role } from '../sim/squads';
 import { CLASSES, SoldierClass } from '../sim/classes';
 import { PROJECTS, Project, JOB_LABEL, Job } from '../sim/base';
+import { SKILL_LABEL, Skill } from '../sim/skills';
 
 const ACTION_LABEL: Record<string, string> = {
   idle: '巡邏',
@@ -71,6 +72,7 @@ export function logText(e: LogEvent): string {
     case 'founding':
       return `🔨 ${e.who} 決定喺${d.place}起據點，開始搬嘢封路`;
     case 'plan':
+      if (d.project === 'towerSite') return `📋 據點畫咗哨塔藍圖，平民起好要 ${d.cost} 建材`;
       if (d.project === 'annex') return `📋 據點儲緊建材買隔籬嘅${d.target}（要 ${d.cost} 建材）`;
       return `📋 據點下一個工程：${PROJECTS[d.project as Project]?.label ?? d.project}（要 ${d.cost} 建材）`;
     case 'built':
@@ -106,6 +108,14 @@ export function logText(e: LogEvent): string {
       return `⚠️ 冇兵喇！${d.hours} 個鐘內空降新兵，否則全軍覆沒`;
     case 'over':
       return `☠️ 全軍覆沒，撐到第 ${d.day} 日`;
+    case 'wallbuilt':
+      return `· ${e.who ?? '有人'} 起好一個路障`;
+    case 'closed':
+      return `🧱 所有街口封好晒（${d.walls} 個路障），據點圍起咗`;
+    case 'train':
+      return `🪖 ${e.who}（${SKILL_LABEL[d.skill as Skill]}）開始受訓做民兵${d.player ? '（你落嘅單）' : ''}`;
+    case 'trained':
+      return `🎖 ${e.who} 受訓完成，做咗${CLASSES[d.cls as SoldierClass].label}（民兵）`;
     default:
       return e.type;
   }

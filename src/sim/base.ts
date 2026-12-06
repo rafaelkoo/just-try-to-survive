@@ -8,13 +8,14 @@
 import { TILE } from './map';
 import { tileCenter, tileIndex } from './nav';
 import type { World, Human, Base } from './world';
-import { log, insideBase, replanWalls, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
+import { log, insideBase, replanWalls, promoteToSoldier, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
+import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_GUARD, TRAIN_COST } from './skills';
 import { annexCandidates, towerSite, wallCoverage, ownedPlaces, BUILD_COST } from './territory';
 
-export type Job = 'farm' | 'ammo' | 'build' | 'med';
+export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train';
 export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'walls3' | 'annex' | 'tower';
 
-export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫 整子彈', build: '🔨 起嘢 / 修路障', med: '⛑ 整藥' };
+export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫 整子彈', build: '🔨 起嘢 / 修路障', med: '⛑ 整藥', train: '🪖 受訓做民兵' };
 
 export const PROJECTS: Record<Project, { label: string; cost: number; desc: string }> = {
   walls2: { label: '🧱 加固路障', cost: 15, desc: '所有路障 30 → 50 滴血' },
@@ -83,7 +84,9 @@ export function normaliseBase(b: Base) {
   b.facilities ??= [];
   b.project ??= null;
   b.orders ??= [];
-  b.work ??= { farm: 0, ammo: 0, build: 0, med: 0 };
+  b.work ??= { farm: 0, ammo: 0, build: 0, med: 0, train: 0 };
+  b.work.train ??= 0;
+  b.trainOrders ??= 0;
 }
 
 export const wallMax = (world: World) => WALL_HP[world.state.base?.level ?? 1];
@@ -133,29 +136,36 @@ export function assignJobs(world: World) {
   const inside = state.humans.filter((h) => h.kind === 'civilian' && h.recruited && insideBase(world, h.x, h.y));
   // only as many as the base has room for get a job; the rest wait for more land
   const cap = baseCapacity(world);
-  const workers = inside.slice(0, cap);
-  for (const h of state.humans) if (h.kind === 'civilian' && !workers.includes(h)) h.job = undefined;
+  // trainees keep training wherever they are; they don't take a work place
+  const trainees = state.humans.filter((h) => h.kind === 'civilian' && h.job === 'train');
+  const workers = inside.filter((h) => h.job !== 'train').slice(0, cap);
+  for (const h of state.humans) if (h.kind === 'civilian' && h.job !== 'train' && !workers.includes(h)) h.job = undefined;
+  void trainees;
   const stock = state.stock[base.place];
   const CAP = stockCap(world);
   const sols = state.humans.filter((h) => h.kind === 'soldier').length || 1;
   const blueprints = (base.blueprints ?? []).length;
   const wallsHurt = state.barricades.filter((b) => b.hp < wallMax(world) * 0.75).length;
   const projectCostNow = base.project ? projectCost(world, base.project) : 0;
-  const count: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0 };
+  const count: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0 };
   const prev = new Map(workers.map((w) => [w.id, w.job]));
   for (const w of workers) {
     // how much each job is wanted, minus a little for every worker already on it
     const want: Record<Job, number> = {
+      train: -1, // training is started by trainMilitia, never handed out here
       farm: (1 - stock.food / CAP.food) * (0.6 + sols * 0.2),
       ammo: (1 - stock.ammo / CAP.ammo) * (0.6 + sols * 0.2),
       // builders: put up blueprints and fix walls (AoE villagers); when there's nothing to build they make materials
       build: 0.25 + Math.min(0.9, blueprints * 0.08) + Math.min(0.6, wallsHurt * 0.15) + (base.project && base.materials! < projectCostNow ? 0.3 : 0),
       med: hasFacility(world, 'clinic') || ownsKind(world, 'hospital') ? (1 - stock.med / CAP.med) * 0.6 : -1,
     };
+    // people lean towards their own trade (a farmer farms unless the base badly needs something else)
+    const own = SKILL_JOB[skillOf(w)];
+    const score = (j: Job) => want[j] - count[j] * 0.35 + (j === own ? 0.25 : 0);
     let job: Job = 'build';
     for (const j of Object.keys(want) as Job[]) {
       if (want[j] < 0) continue; // job not available (e.g. medicine needs a clinic)
-      if (want[j] - count[j] * 0.35 > want[job] - count[job] * 0.35) job = j;
+      if (score(j) > score(job)) job = j;
     }
     w.job = job;
     count[job]++;
@@ -197,12 +207,13 @@ export function baseTick(world: World) {
 
   // production by workers on the land. Builders only make materials while they have
   // nothing to build (they are off building walls otherwise — see world.ts actCivilian).
-  const now: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0 };
+  const now: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0 };
   for (const h of state.humans) {
     if (!insideBase(world, h.x, h.y)) continue;
     if (h.kind === 'civilian' && h.recruited && h.job) {
+      if (h.job === 'train') continue;
       if (h.job === 'build' && h.targetId >= 0) continue;
-      now[h.job] += effort;
+      now[h.job] += effort * (SKILL_JOB[skillOf(h)] === h.job ? SKILL_BONUS : 1);
     } else if (h.kind === 'civilian' && h.recruited) {
       // no work place yet: they still pull planks and scrap out of the rubble (half speed)
       now.build += 0.5 * effort;
@@ -234,7 +245,83 @@ export function baseTick(world: World) {
     base.materials!++;
   }
 
-  if (state.tick % 30 === 0) buildOrder(world);
+  finishTraining(world);
+  if (state.tick % 30 === 0) {
+    buildOrder(world);
+    trainMilitia(world);
+  }
+}
+
+// ── militia: the commander turns civilians into soldiers when the base needs more guns ──
+/** Soldiers the base wants for the land it holds. */
+export const soldiersWanted = (world: World) => 2 * (world.state.base?.places?.length ?? 1) + 1;
+/** Militia alive at once: one per block the base holds (player orders included). */
+export const militiaCap = (world: World) => world.state.base?.places?.length ?? 1;
+
+function finishTraining(world: World) {
+  const { state } = world;
+  for (const h of state.humans) {
+    if (h.kind !== 'civilian' || h.job !== 'train' || h.trainDone === undefined || state.tick < h.trainDone) continue;
+    const want = SKILL_CLASS[skillOf(h)];
+    const cls = want && state.classes?.includes(want) ? want : 'rifle';
+    promoteToSoldier(world, h, cls);
+  }
+}
+
+function trainMilitia(world: World) {
+  const { state } = world;
+  const base = state.base!;
+  const stock = state.stock[base.place];
+  const civs = state.humans.filter((h) => h.kind === 'civilian' && h.recruited && insideBase(world, h.x, h.y));
+  const training = civs.filter((h) => h.job === 'train').length;
+  const workers = civs.length - training;
+  const soldiersNow = state.humans.filter((h) => h.kind === 'soldier').length;
+  const incoming = state.drops.filter((d) => d.what === 'soldier').length;
+  const ordered = (base.trainOrders ?? 0) > 0;
+  // the AI's own rule: short of soldiers for the land it holds, one or two at a time
+  // (not while the walls are broken: a trainee in a breached base just dies)
+  const breached = state.barricades.some((w) => w.hp <= 0);
+  const aiWants = soldiersNow + incoming + training < soldiersWanted(world) && training === 0 && !breached;
+  if (!ordered && !aiWants) return;
+  const militia = state.humans.filter((h) => h.kind === 'soldier' && h.militia).length;
+  if (militia + training >= militiaCap(world)) return;
+  // never strip the base of the people who keep it fed and walled
+  if (workers <= 3) return;
+  const spare = ordered ? base.materials! : base.materials! - blueprintDebt(world);
+  if (stock.ammo < TRAIN_COST.ammo || spare < TRAIN_COST.materials) return;
+  // pick: former guards first, then whoever's own trade is least needed right now
+  const pick = civs
+    .filter((h) => h.job !== 'train')
+    .sort((a, b) => rank(a) - rank(b))[0];
+  if (!pick) return;
+  stock.ammo -= TRAIN_COST.ammo;
+  base.materials! -= TRAIN_COST.materials;
+  if (ordered) base.trainOrders! -= 1;
+  pick.job = 'train';
+  pick.trainDone = state.tick + (skillOf(pick) === 'guard' ? TRAIN_TICKS_GUARD : TRAIN_TICKS);
+  pick.targetId = -1;
+  log(world, { type: 'train', level: 'major', who: pick.name, x: pick.x, y: pick.y, data: { skill: skillOf(pick), player: ordered ? 1 : 0 } });
+
+  function rank(h: Human) {
+    const sk = skillOf(h);
+    if (sk === 'guard') return 0;
+    const cap = stockCap(world);
+    const need: Record<string, number> = {
+      farmer: 1 - stock.food / cap.food,
+      mechanic: 1 - stock.ammo / cap.ammo,
+      nurse: 1 - stock.med / cap.med,
+      builder: Math.min(1, (base.blueprints?.length ?? 0) * 0.1),
+    };
+    return 1 + (need[sk] ?? 0.5);
+  }
+}
+
+/** Player order: train one more militia when the base can pay for it. */
+export function queueTrain(world: World): boolean {
+  const base = world.state.base;
+  if (!base) return false;
+  base.trainOrders = (base.trainOrders ?? 0) + 1;
+  return true;
 }
 
 /** Materials the unbuilt blueprints still need: kept aside before starting anything else. */

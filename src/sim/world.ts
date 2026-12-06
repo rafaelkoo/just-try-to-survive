@@ -8,6 +8,7 @@ import { autoCommand } from './commander';
 import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads';
 import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedStats } from './classes';
 import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, towerAt } from './base';
+import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
 import { Blueprint, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage } from './territory';
 
 // ── tuning ──────────────────────────────────────────────────────────────
@@ -98,6 +99,9 @@ export interface Human {
   leader: number; // soldier id being followed, or -1
   wanderCd: number;
   job?: Job; // civilian working in the base
+  skill?: Skill; // what they did before the outbreak (civilians, and militia who were civilians)
+  trainDone?: number; // tick militia training finishes
+  militia?: boolean; // a civilian who was trained to fight
   seekBase?: boolean; // heard about the base and is walking there
 }
 
@@ -165,6 +169,7 @@ export interface Base {
   annexTarget?: number; // block the base is saving up to buy
   blueprints?: Blueprint[]; // walls / towers waiting for builders
   orders?: Project[]; // player's build orders, done before the AI's own plan
+  trainOrders?: number; // militia the player asked for
   fromPlayer?: boolean; // current project came from the player
   repairDebt?: number; // fraction of a material owed for repairs
   towers?: { tile: number; guard: number }[]; // guard = soldier id or -1
@@ -386,7 +391,33 @@ export function makeHuman(world: World, kind: Human['kind'], x: number, y: numbe
     recruited: false,
     leader: -1,
     wanderCd: 0,
+    skill: kind === 'civilian' ? rng.pick(SKILLS) : undefined,
   };
+}
+
+/** A trained civilian picks up a rifle (or a medic's bag / an engineer's tools). */
+export function promoteToSoldier(world: World, h: Human, cls: SoldierClass) {
+  const { state } = world;
+  h.kind = 'soldier';
+  h.cls = cls;
+  h.militia = true;
+  h.job = undefined;
+  h.trainDone = undefined;
+  h.recruited = false;
+  h.leader = -1;
+  h.ammo = 1;
+  h.food = Math.max(h.food, 0.7);
+  h.meds = upgradedStats(cls, state.upgrades).meds;
+  h.action = 'idle';
+  h.reason = '';
+  h.path = [];
+  h.targetId = -1;
+  h.targetPlace = -1;
+  h.targetCrate = -1;
+  h.shootCd = 0;
+  h.busy = 0;
+  state.roster.push({ id: h.id, name: h.name, cls, kills: 0, rescues: 0, landed: state.tick, died: -1 });
+  log(world, { type: 'trained', level: 'major', who: h.name, x: h.x, y: h.y, data: { cls } });
 }
 
 function addSoldier(world: World, x: number, y: number, cls: SoldierClass): Human {
@@ -419,7 +450,11 @@ export function randomWalkablePoint(world: World) {
 export const soldiers = (s: WorldState) => s.humans.filter((h) => h.kind === 'soldier');
 export const classOf = (h: Human) => CLASSES[h.cls ?? 'rifle'];
 /** Class stats with the run's medal upgrades applied. */
-export const statsOf = (world: World, h: Human) => upgradedStats(h.cls ?? 'rifle', world.state.upgrades);
+export const statsOf = (world: World, h: Human) => {
+  const st = upgradedStats(h.cls ?? 'rifle', world.state.upgrades);
+  if (h.militia) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
+  return st;
+};
 
 export function placeNear(world: World, x: number, y: number, maxTiles = 3): string | undefined {
   let best: string | undefined;

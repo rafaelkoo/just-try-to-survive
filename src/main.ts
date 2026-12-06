@@ -31,7 +31,9 @@ import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind } from './sim/map';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { PROJECTS, JOB_LABEL, WALL_HP, Job, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS } from './sim/base';
+import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted } from './sim/base';
+import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
+import { MAX_BASE_SIZE } from './sim/world';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta } from './save/save';
 
 const AUTOSAVE_MS = 30_000;
@@ -383,8 +385,10 @@ function updatePanel() {
       el(
         'div',
         'muted',
-        h.job
-          ? `喺據點做嘢：${JOB_LABEL[h.job]}`
+        h.job === 'train'
+          ? `🪖 受訓做民兵，仲有 ${Math.max(0, Math.ceil(((h.trainDone ?? 0) - world.state.tick) / 60))} 個鐘`
+          : h.job
+          ? `喺據點做嘢：${JOB_LABEL[h.job]}${SKILL_JOB[skillOf(h)] === h.job ? '（本行，快 50%）' : ''}`
           : h.recruited
             ? world.state.base
               ? '喺據點等位做嘢（要擴建）'
@@ -394,6 +398,7 @@ function updatePanel() {
               : '平民：等緊人救',
       ),
     );
+    p.append(el('div', 'muted', `以前做：${SKILL_LABEL[skillOf(h)]}`));
   }
 
   const recent = world.state.log
@@ -594,7 +599,7 @@ function openBase(back: () => void) {
 
   // header chips
   const head = el('div', 'chips2');
-  head.append(chip(`🏘 建築 ${(b.places ?? [b.place]).length}/4`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`));
+  head.append(chip(`🏘 街區 ${(b.places ?? [b.place]).length}/${MAX_BASE_SIZE}`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`));
   box.append(head);
 
   // stock
@@ -653,18 +658,75 @@ function openBase(back: () => void) {
   const sheltering = s.humans.filter((h) => h.recruited).length;
   const pp = section(`平民　${workers.length}/${baseCapacity(world)} 個位`);
   const jobs = el('div', 'chips2');
-  for (const j of ['farm', 'ammo', 'build', 'med'] as Job[]) {
+  for (const j of ['farm', 'ammo', 'build', 'med', 'train'] as Job[]) {
     const n = workers.filter((h) => h.job === j).length;
     if (n) jobs.append(chip(`${JOB_LABEL[j]} ×${n}`));
   }
   if (!workers.length) jobs.append(el('span', 'muted', '未有平民喺據點做嘢'));
   pp.append(jobs);
   if (sheltering > workers.length) {
-    const full = (b.places ?? [b.place]).length >= 4;
+    const full = (b.places ?? [b.place]).length >= MAX_BASE_SIZE;
     pp.append(el('div', 'warn', full ? `${sheltering - workers.length} 個平民冇位做嘢（據點已經最大）` : `${sheltering - workers.length} 個平民等緊位，要買多座建築`));
   }
 
-  hud.sheet(`🏠 ${place.name}`, '', [{ label: '返回', primary: true, onClick: back }], box, back);
+  // orders the player has queued
+  const queued = (b.orders ?? []).map((o) => PROJECTS[o].label);
+  if (b.trainOrders) queued.push(`🪖 民兵 ×${b.trainOrders}`);
+  if (queued.length) section('你落咗嘅單').append(el('div', 'line', queued.join('　')));
+
+  hud.sheet(
+    `🏠 ${place.name}`,
+    '',
+    [
+      { label: '🔨 落單', onClick: () => openOrders(() => openBase(back)) },
+      { label: '返回', primary: true, onClick: back },
+    ],
+    box,
+    back,
+  );
+}
+
+/** Player orders, like adding to an AoE build queue: they go before the AI's own plan. */
+function openOrders(back: () => void) {
+  const s = world.state;
+  const b = s.base;
+  if (!b) return back();
+  const soldiersNow = s.humans.filter((h) => h.kind === 'soldier').length;
+  const civs = s.humans.filter((h) => h.kind === 'civilian' && h.recruited);
+  const guards = civs.filter((h) => skillOf(h) === 'guard' && h.job !== 'train').length;
+  const info = el('div', 'stats');
+  info.style.gridTemplateColumns = '1fr';
+  info.append(
+    el('span', 'muted', `建材 ${b.materials ?? 0}　彈藥 ${s.stock[b.place].ammo}　兵 ${soldiersNow}/${soldiersWanted(world)}（AI 想要嘅數）`),
+    el('span', 'muted', `🪖 民兵：每個 ${TRAIN_COST.ammo} 彈藥 + ${TRAIN_COST.materials} 建材，受訓半日（前保安快一倍）；射得比空投嘅兵差啲。據點起碼留 3 個平民做嘢。可訓練嘅前保安：${guards} 個`),
+    el('span', 'muted', '工程單會排喺 AI 自己嘅計劃前面；夠建材先開工。'),
+  );
+  const projects = availableProjects(world) as Project[];
+  hud.sheet(
+    '🔨 落單',
+    'AI 照樣自己決定做乜，你落嘅單排第一。',
+    [
+      {
+        label: `🪖 訓練 1 個民兵${b.trainOrders ? `（排緊 ${b.trainOrders}）` : ''}`,
+        onClick: () => {
+          queueTrain(world);
+          hud.toast('排咗隊：夠彈藥同建材就會揀人受訓');
+          openOrders(back);
+        },
+      },
+      ...projects.map((p) => ({
+        label: `${PROJECTS[p].label}　${projectCost(world, p)} 建材${(b.orders ?? []).includes(p) ? '（已排）' : ''}`,
+        disabled: (b.orders ?? []).includes(p),
+        onClick: () => {
+          if (queueOrder(world, p)) hud.toast(`排咗隊：${PROJECTS[p].label}`);
+          openOrders(back);
+        },
+      })),
+      { label: '返回', primary: true, onClick: back },
+    ],
+    info,
+    back,
+  );
 }
 
 // ── layer 3: classes, highlights, unlock shop ──
@@ -839,8 +901,10 @@ function showHelp(after: () => void) {
       '⚖️ 底部嘅優先次序掣，可以叫佢哋偏重救人、搜物資或者防守。',
       '🚩 喺空投選單設集合點，兵會去嗰附近活動。',
       '🏠 隊長會自己揀建築物起據點（你都可以用 $200 即刻空投一個）。路障擋喪屍唔擋人，夜晚兵會返據點。撳地圖 →「🏠 據點詳情」睇據點。',
-      '👥 救返嚟嘅平民會喺據點做嘢：種菜、整子彈、做建材、修路障、整藥。平民越多，生產越快；但佢哋都要食據點啲糧。',
-      '📋 據點會自己用建材升級：加固路障、菜園、工場、醫療站、鋼板路障、哨塔，仲會買埋隔籬嘅建築（多啲平民位、存貨同哨塔；超市 / 警署 / 醫院有生產加成）。撳地圖 →「🏠 據點詳情」睇進度。',
+      '👥 救返嚟嘅平民會喺據點做嘢：種菜、整子彈、起路障、整藥。每個平民以前有份工（農夫、技工、地盤佬、護士、前保安），做返本行快 50%。平民越多，生產越快；但佢哋都要食據點啲糧。',
+      '🧱 據點會封街口：路障同哨塔先畫藍圖，平民要親身行去起，用建材。據點佔幾個街區，夠兵守先會擴建。',
+      '🪖 兵唔夠嘅時候，據點會揀平民受訓做民兵（前保安優先，護士變醫護兵、技工變工程兵），用彈藥同建材，受訓半日。',
+      '📋 據點會自己決定起乜：加固路障、菜園、工場、醫療站、鋼板路障、哨塔、擴建。撳地圖 →「🏠 據點詳情」→「🔨 落單」可以加單，你嘅單排第一。',
       '📻 每日朝早會有一班倖存者出現，平時亦會陸續有人；有據點之後，部分人會自己行去據點加入。',
       '🗼 據點會起哨塔，隊長會派兵上塔（狙擊手優先），夜晚或者有危險就全部上。',
       '🤖 選單入面嘅「自動指揮」開咗（預設開）就由 AI 用錢空投兵同物資，你可以淨係睇；想自己控制就閂咗佢。',

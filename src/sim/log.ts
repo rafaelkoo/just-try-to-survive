@@ -38,6 +38,8 @@ export type LogType =
   | 'auto' // auto commander ordered an airdrop
   | 'wallbuilt' // debug: one wall piece finished
   | 'closed' // the whole wall line is up
+  | 'train' // a civilian starts militia training
+  | 'trained' // a civilian became a soldier
   | 'nosoldier' // last soldier died: airdrop one soon or lose
   | 'over';
 

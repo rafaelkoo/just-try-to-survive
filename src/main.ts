@@ -31,6 +31,7 @@ import { logText, logTime, ACTION_LABEL } from './ui/logText';
 import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind } from './sim/map';
+import { PERKS, PERK_COST, MAX_PERK } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
 import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
 import { SITE_SLOTS, SITE_JOB } from './sim/territory';
@@ -342,9 +343,9 @@ function openDropMenu(x: number, y: number) {
           },
         })),
       { label: `🪖 空降新兵　$${solPrice} 起`, disabled: s.money < solPrice, onClick: () => pickClass(resume) },
-      { label: `🔫 彈藥箱　$${PRICES.ammo}`, disabled: s.money < PRICES.ammo, onClick: () => (drop('ammo', '彈藥箱'), resume()) },
-      { label: `✚ 醫療箱　$${PRICES.med}`, disabled: s.money < PRICES.med, onClick: () => (drop('med', '醫療箱'), resume()) },
-      { label: `🥫 食物箱　$${PRICES.food}`, disabled: s.money < PRICES.food, onClick: () => (drop('food', '食物箱'), resume()) },
+      { label: `🔫 彈藥箱　$${dropPrice(s, 'ammo')}`, disabled: s.money < dropPrice(s, 'ammo'), onClick: () => (drop('ammo', '彈藥箱'), resume()) },
+      { label: `✚ 醫療箱　$${dropPrice(s, 'med')}`, disabled: s.money < dropPrice(s, 'med'), onClick: () => (drop('med', '醫療箱'), resume()) },
+      { label: `🥫 食物箱　$${dropPrice(s, 'food')}`, disabled: s.money < dropPrice(s, 'food'), onClick: () => (drop('food', '食物箱'), resume()) },
       {
         label: '🚩 喺度設集合點',
         onClick: () => {
@@ -878,6 +879,8 @@ function openShop(after: () => void) {
     const lv = meta.upgrades[c] ?? 0;
     content.append(el('span', 'muted', `${CLASSES[c].icon} ${CLASSES[c].label}${open ? ` ${lv}/${MAX_UPGRADE} 級` : '（未解鎖）'}：${CLASSES[c].desc}；${UPGRADE_DESC[c]}`));
   }
+  content.append(el('span', undefined, '🏠 據點強化（下一局開始生效）'));
+  for (const p of PERKS) content.append(el('span', 'muted', `${p.label} ${meta.perks[p.id] ?? 0}/${MAX_PERK} 級：${p.desc}`));
   const others = UNLOCKS.filter((u) => !u.id.startsWith('class:'));
   content.append(el('span', undefined, '🗺 地圖同其他'));
   for (const u of others) content.append(el('span', 'muted', `${u.label}：${u.desc}`));
@@ -913,6 +916,22 @@ function openShop(after: () => void) {
             meta.upgrades[c] = lv + 1;
             void saveMeta(meta);
             hud.toast(`${CLASSES[c].label} 升到 ${lv + 1} 級（下一局生效）`);
+            openShop(after);
+          },
+        };
+      }),
+      ...PERKS.map((p) => {
+        const lv = meta.perks[p.id] ?? 0;
+        const maxed = lv >= MAX_PERK;
+        const cost = PERK_COST[lv];
+        return {
+          label: maxed ? `✅ ${p.label}　滿級 ${MAX_PERK}/${MAX_PERK}` : `⬆ ${p.label}　${lv} → ${lv + 1} 級　🎖${cost}`,
+          disabled: maxed || meta.medals < cost,
+          onClick: () => {
+            meta.medals -= cost;
+            meta.perks[p.id] = lv + 1;
+            void saveMeta(meta);
+            hud.toast(`${p.label} 升到 ${lv + 1} 級（下一局生效）`);
             openShop(after);
           },
         };
@@ -1065,7 +1084,7 @@ function newRun() {
 async function startRun(mapKind: MapKind) {
   await clearRun();
   startWorld(
-    newWorld(randomSeed(), { mapKind, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades } }),
+    newWorld(randomSeed(), { mapKind, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
   );
   menuOpen = false;
   speed = 0;

@@ -9,6 +9,7 @@ import { TILE } from './map';
 import { tileCenter, tileIndex } from './nav';
 import type { World, Human, Base } from './world';
 import { log, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
+import { perk } from './perks';
 import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_GUARD, TRAIN_COST } from './skills';
 import { annexCandidates, towerSite, facilitySite, borderTiles, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
@@ -89,7 +90,7 @@ export function normaliseBase(b: Base) {
   b.trainOrders ??= 0;
 }
 
-export const wallMax = (world: World) => WALL_HP[world.state.base?.level ?? 1];
+export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.1 * perk(world.state.perks, 'walls')));
 export const hasFacility = (world: World, f: Project) => !!world.state.base?.facilities?.includes(f);
 /** The tower this person is standing on, if any. */
 export function towerAt(world: World, h: { x: number; y: number }) {
@@ -99,7 +100,7 @@ export function towerAt(world: World, h: { x: number; y: number }) {
   return b.towers.find((w) => w.tile === t);
 }
 /** Extra gun range for a soldier standing on a tower. */
-export const towerBonus = (world: World, h: Human) => (towerAt(world, h) ? 3 * TILE : 0);
+export const towerBonus = (world: World, h: Human) => (towerAt(world, h) ? (3 + perk(world.state.perks, 'lookout')) * TILE : 0);
 /** Towers allowed: 2 with one block, +1 per extra block. */
 export const maxTowers = (world: World) => 1 + owned(world);
 /** How many of each work building the land allows. */
@@ -280,7 +281,7 @@ export function baseTick(world: World) {
       base.fed = true;
     } else base.fed = false;
   }
-  const effort = base.fed === false ? 0.5 : 1;
+  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.08 * perk(state.perks, 'produce'));
 
   // production by workers on the land. Builders only make materials while they have
   // nothing to build (they are off building walls otherwise — see world.ts actCivilian).
@@ -421,7 +422,7 @@ function recruitRule(world: World) {
   if (ordered ? stock.food < RECRUIT_FOOD : !(room && spare)) return;
   stock.food -= RECRUIT_FOOD;
   if (ordered) base.recruitOrders! -= 1;
-  base.recruitDone = state.tick + RECRUIT_TICKS;
+  base.recruitDone = state.tick + RECRUIT_TICKS - 60 * perk(state.perks, 'recruit');
   const c = tileCenter(world.map, base.door);
   log(world, { type: 'recruit', level: 'minor', x: c.x, y: c.y, data: { food: RECRUIT_FOOD, player: ordered ? 1 : 0 } });
 }

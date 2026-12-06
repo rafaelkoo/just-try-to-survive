@@ -3,6 +3,7 @@
 import { CLASSES, SoldierClass, Upgrades } from './classes';
 import { MAP_DESC, MAP_LABEL, MapKind } from './map';
 import { WorldState, TICKS_PER_DAY } from './world';
+import { Perks } from './perks';
 
 export interface Meta {
   medals: number; // to spend
@@ -11,9 +12,10 @@ export interface Meta {
   bestDays: number;
   runs: number;
   upgrades: Upgrades; // class levels 0–3
+  perks: Perks; // base perk levels 0–3
 }
 
-export const EMPTY_META: Meta = { medals: 0, earned: 0, unlocked: [], bestDays: 0, runs: 0, upgrades: {} };
+export const EMPTY_META: Meta = { medals: 0, earned: 0, unlocked: [], bestDays: 0, runs: 0, upgrades: {}, perks: {} };
 
 export interface Unlock {
   id: string;

@@ -106,5 +106,6 @@ export const saveMeta = (m: Meta) => put('meta', m);
 export const loadMeta = async (): Promise<Meta> => {
   const m = { ...EMPTY_META, ...(await get<Meta>('meta')) };
   m.upgrades = { ...(m.upgrades ?? {}) };
+  m.perks = { ...(m.perks ?? {}) };
   return m;
 };

@@ -1,5 +1,6 @@
 // Auto commander: spends the money for the player, so the game can run hands-off.
 // Same airdrops the player can order; it just decides when and where.
+import { dropPrice } from './world';
 import { CLASSES, SoldierClass } from './classes';
 import { TILE } from './map';
 import { tileCenter } from './nav';
@@ -44,15 +45,15 @@ export function autoCommand(world: World) {
   const baseStock = state.base ? state.stock[state.base.place] : null;
   const low = (key: 'ammo' | 'food') => [...sols].sort((a, b) => a[key] - b[key])[0];
   const lowAmmo = low('ammo');
-  if (lowAmmo.ammo < 0.2 && !(baseStock && baseStock.ammo > 0) && !crateNear(lowAmmo, 'ammo') && state.money >= PRICES.ammo) {
+  if (lowAmmo.ammo < 0.2 && !(baseStock && baseStock.ammo > 0) && !crateNear(lowAmmo, 'ammo') && state.money >= dropPrice(state, 'ammo')) {
     if (buy('ammo', lowAmmo.x, lowAmmo.y, `${lowAmmo.name} 就快冇子彈`)) return;
   }
   const hurt = [...sols].sort((a, b) => a.hp - b.hp)[0];
-  if (hurt.hp < 0.4 && hurt.meds === 0 && !(baseStock && baseStock.med > 0) && !crateNear(hurt, 'med') && state.money >= PRICES.med) {
+  if (hurt.hp < 0.4 && hurt.meds === 0 && !(baseStock && baseStock.med > 0) && !crateNear(hurt, 'med') && state.money >= dropPrice(state, 'med')) {
     if (buy('med', hurt.x, hurt.y, `${hurt.name} 傷得重`)) return;
   }
   const hungry = low('food');
-  if (hungry.food < 0.2 && !(baseStock && baseStock.food > 0) && !crateNear(hungry, 'food') && state.money >= PRICES.food) {
+  if (hungry.food < 0.2 && !(baseStock && baseStock.food > 0) && !crateNear(hungry, 'food') && state.money >= dropPrice(state, 'food')) {
     if (buy('food', hungry.x, hungry.y, `${hungry.name} 好肚餓`)) return;
   }
 

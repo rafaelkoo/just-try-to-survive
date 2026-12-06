@@ -1,0 +1,22 @@
+// Base perks: out-of-game upgrades bought with medals, beside the class upgrades.
+// Each is small and has 3 levels, so a long string of runs slowly makes the next one
+// easier (Rafael's call: more to unlock = plays longer). Fixed for the run at its start.
+
+export type PerkId = 'materials' | 'walls' | 'produce' | 'civilians' | 'recruit' | 'lookout' | 'airdrop';
+export type Perks = Partial<Record<PerkId, number>>;
+
+export const MAX_PERK = 3;
+/** Medals for the next level (same ladder as class upgrades). */
+export const PERK_COST = [2, 4, 6];
+
+export const PERKS: { id: PerkId; label: string; desc: string }[] = [
+  { id: 'materials', label: '🪵 起始建材', desc: '新據點每級多 6 份建材，早啲封好街口' },
+  { id: 'walls', label: '🧱 堅固路障', desc: '路障每級血 +10%' },
+  { id: 'produce', label: '🌾 勤力平民', desc: '平民種菜、整子彈、整藥、做建材每級快 8%' },
+  { id: 'civilians', label: '📻 多啲倖存者', desc: '開局每級多 2 個平民' },
+  { id: 'recruit', label: '🙋 快啲收人', desc: '主據點收留平民每級快 1 個鐘' },
+  { id: 'lookout', label: '🗼 哨塔射程', desc: '塔上面嘅兵每級射程再 +1 格' },
+  { id: 'airdrop', label: '✈️ 平啲空投', desc: '每級：空投兵平 $20、物資箱平 $10' },
+];
+
+export const perk = (p: Perks | undefined, id: PerkId) => Math.min(MAX_PERK, p?.[id] ?? 0);

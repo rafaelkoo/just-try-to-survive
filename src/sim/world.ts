@@ -9,6 +9,7 @@ import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads'
 import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedStats } from './classes';
 import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, towerAt } from './base';
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
+import { Perks, perk } from './perks';
 import { Alarm, towerWatch, nearAlarm, ALARM_FLEE } from './alarm';
 import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage } from './territory';
 
@@ -29,7 +30,7 @@ export const PRICES = { soldier: 300, ammo: 80, med: 80, food: 60, base: 200 } a
 export const REWARD = { rescue: 40, hourly: 15 };
 /** Each extra soldier costs more, so money can't snowball into an army. */
 export const soldierPrice = (s: WorldState, cls: SoldierClass = 'rifle') =>
-  PRICES.soldier + 200 * s.soldiersBought + CLASSES[cls].extraPrice;
+  PRICES.soldier + 200 * s.soldiersBought + CLASSES[cls].extraPrice - 20 * perk(s.perks, 'airdrop');
 export const START_MONEY = 150;
 export const AIRDROP_DELAY = 20;
 export const SEARCH_TICKS = 20;
@@ -231,6 +232,7 @@ export interface WorldState {
   auto?: boolean; // auto commander spends the money
   classes?: SoldierClass[]; // classes unlocked for this run (for the auto commander)
   upgrades?: Upgrades; // class upgrade levels bought with medals, fixed for the run
+  perks?: Perks; // base perks bought with medals, fixed for the run
   stats: Stats;
   log: LogEvent[];
 }
@@ -259,6 +261,7 @@ export interface NewRunOptions {
   auto?: boolean;
   classes?: SoldierClass[];
   upgrades?: Upgrades;
+  perks?: Perks;
 }
 
 // ── create / load ───────────────────────────────────────────────────────
@@ -296,11 +299,12 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     auto: opts.auto ?? false,
     classes: opts.classes ?? ['rifle'],
     upgrades: opts.upgrades ?? {},
+    perks: opts.perks ?? {},
     stats: { kills: 0, rescued: 0, soldiersLost: 0, civiliansLost: 0, peakZombies: 0, spent: 0, brutes: 0 },
     log: [],
   };
   const world: World = { state, map, rng, flow: new FlowField(map), fx: emptyFx(), walls: new Map(), territory: new Uint8Array(map.w * map.h) };
-  const civilians = CIVILIANS_AT_START + (mapKind === 'suburb' ? 6 : 0);
+  const civilians = CIVILIANS_AT_START + (mapKind === 'suburb' ? 6 : 0) + 2 * perk(opts.perks, 'civilians');
   for (let i = 0; i < civilians; i++) {
     const p = randomWalkablePoint(world);
     state.humans.push(makeHuman(world, 'civilian', p.x, p.y));
@@ -606,7 +610,7 @@ export function buildBase(world: World, placeIdx: number, by?: string, prebuilt 
   const place = map.places[placeIdx];
   state.base = { place: placeIdx, door: place.door, built: state.tick, places: [placeIdx] };
   normaliseBase(state.base);
-  state.base.materials = START_MATERIALS; // furniture and planks from the building itself
+  state.base.materials = START_MATERIALS + 6 * perk(state.perks, 'materials'); // furniture and planks from the building itself
   state.founding = null;
   state.barricades = [];
   const { added } = replanWalls(world, prebuilt);
@@ -629,7 +633,7 @@ export function deploy(world: World, x: number, y: number, cls: SoldierClass = '
 }
 
 export function dropPrice(state: WorldState, what: PendingDrop['what'], cls: SoldierClass = 'rifle') {
-  return what === 'soldier' ? soldierPrice(state, cls) : PRICES[what];
+  return what === 'soldier' ? soldierPrice(state, cls) : what === 'base' ? PRICES.base : PRICES[what] - 10 * perk(state.perks, 'airdrop');
 }
 
 export function orderAirdrop(world: World, what: PendingDrop['what'], x: number, y: number, cls: SoldierClass = 'rifle'): boolean {

@@ -123,13 +123,13 @@ export function towerWatch(world: World) {
 }
 
 /** The closest live alarm within `range` of a point, if any. */
-export function nearAlarm(world: World, x: number, y: number, range: number): Alarm | undefined {
+export function nearAlarm(world: World, x: number, y: number, range: number, any = false): Alarm | undefined {
   let best: Alarm | undefined;
   let bd = range;
   for (const a of world.state.alarms ?? []) {
     const d = Math.hypot(a.x - x, a.y - y);
     // behind standing walls people keep working (builders repair under attack); only a breach sends them running
-    if (!a.inside) continue;
+    if (!a.inside && !any) continue;
     if (d < bd) {
       bd = d;
       best = a;

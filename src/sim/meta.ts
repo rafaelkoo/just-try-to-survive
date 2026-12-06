@@ -1,6 +1,6 @@
 // Layer 3: medals earned per run, kept between runs, spent on unlocks.
 // Unlocks add variety (classes, maps) — not raw power. The only "power" one is small.
-import { CLASSES, SoldierClass } from './classes';
+import { CLASSES, SoldierClass, Upgrades } from './classes';
 import { MAP_DESC, MAP_LABEL, MapKind } from './map';
 import { WorldState, TICKS_PER_DAY } from './world';
 
@@ -10,9 +10,10 @@ export interface Meta {
   unlocked: string[];
   bestDays: number;
   runs: number;
+  upgrades: Upgrades; // class levels 0–3
 }
 
-export const EMPTY_META: Meta = { medals: 0, earned: 0, unlocked: [], bestDays: 0, runs: 0 };
+export const EMPTY_META: Meta = { medals: 0, earned: 0, unlocked: [], bestDays: 0, runs: 0, upgrades: {} };
 
 export interface Unlock {
   id: string;

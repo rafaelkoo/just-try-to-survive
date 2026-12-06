@@ -100,4 +100,8 @@ export async function requestPersistence() {
 
 /** Medals and unlocks: kept between runs, never cleared by 新一局. */
 export const saveMeta = (m: Meta) => put('meta', m);
-export const loadMeta = async (): Promise<Meta> => ({ ...EMPTY_META, ...(await get<Meta>('meta')) });
+export const loadMeta = async (): Promise<Meta> => {
+  const m = { ...EMPTY_META, ...(await get<Meta>('meta')) };
+  m.upgrades = { ...(m.upgrades ?? {}) };
+  return m;
+};

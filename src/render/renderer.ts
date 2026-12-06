@@ -147,10 +147,23 @@ export class Renderer {
 
     // stronghold: gold outline on the building, barricades on the ring
     if (state.base) {
+      // every owned building gets the gold outline; the main one carries the icons
+      for (const i of state.base.places ?? [state.base.place]) {
+        const q = map.places[i];
+        ctx.strokeStyle = '#d9a441';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(q.x * TILE + 2, q.y * TILE + 2, q.w * TILE - 4, q.h * TILE - 4);
+      }
+      // building the base is saving up to buy: dashed outline
+      if (state.base.project === 'annex' && state.base.annexTarget !== undefined && state.base.annexTarget >= 0) {
+        const q = map.places[state.base.annexTarget];
+        ctx.strokeStyle = 'rgba(217,164,65,0.6)';
+        ctx.setLineDash([6, 5]);
+        ctx.lineWidth = 2;
+        ctx.strokeRect(q.x * TILE + 2, q.y * TILE + 2, q.w * TILE - 4, q.h * TILE - 4);
+        ctx.setLineDash([]);
+      }
       const p = map.places[state.base.place];
-      ctx.strokeStyle = '#d9a441';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(p.x * TILE + 2, p.y * TILE + 2, p.w * TILE - 4, p.h * TILE - 4);
       ctx.font = '20px system-ui, sans-serif';
       ctx.fillText('🏠', (p.x + p.w - 1) * TILE, (p.y + 1) * TILE);
       // facilities along the top of the building, level stars at the bottom

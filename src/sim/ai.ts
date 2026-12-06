@@ -11,9 +11,10 @@ import {
   Priority,
   SEARCH_TICKS,
   baseRing,
-  classOf,
+  statsOf,
   insideBase,
   isNight,
+  nearestDoor,
   buildBase,
   baseDistance,
   SPEED,
@@ -102,7 +103,7 @@ export function decideSoldier(world: World, h: Human) {
   const { state } = world;
   const t = threat(world, h);
   const w = PRIORITY_WEIGHTS[state.priority];
-  const cls = classOf(h);
+  const cls = statsOf(world, h);
   const canShoot = h.ammo >= cls.ammoPerShot;
   const s: Record<Action, number> = {
     fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, support: 0, treat: 0, repair: 0, found: 0, man: 0, idle: 0.08,
@@ -285,7 +286,7 @@ export function decideSoldier(world: World, h: Human) {
       h.path = [];
       break;
     case 'order': {
-      const home = goHome && state.base ? state.base.door : -1;
+      const home = goHome && state.base ? nearestDoor(world, h) : -1;
       h.reason = home >= 0 ? '夜晚，返據點' : '去集合點';
       const dest = home >= 0 ? home : tileIndex(world.map, state.marker!.x, state.marker!.y);
       if (prev !== 'order' || h.path.length === 0 || h.path[h.path.length - 1] !== dest) pathTo(world, h, dest);
@@ -369,7 +370,7 @@ function nearestZombie(world: World, h: Human) {
 }
 
 function shoot(world: World, h: Human, z: Zombie) {
-  const cls = classOf(h);
+  const cls = statsOf(world, h);
   if (h.shootCd > 0 || h.ammo < cls.ammoPerShot) return;
   const { state, rng } = world;
   h.shootCd = cls.cooldown;
@@ -398,7 +399,7 @@ export function actSoldier(world: World, h: Human) {
 
   switch (h.action) {
     case 'fight': {
-      const cls = classOf(h);
+      const cls = statsOf(world, h);
       // snipers pick the toughest zombie in range; everyone else the closest
       const range = cls.range + towerBonus(world, h);
       let target = z && d <= range ? z : null;
@@ -417,7 +418,7 @@ export function actSoldier(world: World, h: Human) {
         break;
       }
       // on the tower: shoot whatever is in (boosted) range; snipers pick the toughest
-      const range = classOf(h).range + towerBonus(world, h);
+      const range = statsOf(world, h).range + towerBonus(world, h);
       let target = z && d <= range ? z : null;
       if (h.cls === 'sniper') {
         for (const o of state.zombies) if (o.hp > (target?.hp ?? 0) && Math.hypot(o.x - h.x, o.y - h.y) <= range) target = o;
@@ -436,7 +437,7 @@ export function actSoldier(world: World, h: Human) {
       }
       if (Math.hypot(p.x - h.x, p.y - h.y) < TILE * 1.2) {
         h.meds--;
-        p.hp = Math.min(1, p.hp + 0.5);
+        p.hp = Math.min(1, p.hp + 0.5 + statsOf(world, h).healBonus);
         log(world, { type: 'treat', level: 'minor', who: h.name, x: h.x, y: h.y, data: { to: p.name } });
         h.action = 'idle';
       }
@@ -453,7 +454,7 @@ export function actSoldier(world: World, h: Human) {
       }
       if (done) {
         const max = wallMax(world);
-        wall.hp = Math.min(max, wall.hp + classOf(h).repair);
+        wall.hp = Math.min(max, wall.hp + statsOf(world, h).repair);
         if (wall.hp >= max) h.action = 'idle';
       }
       break;
@@ -493,7 +494,7 @@ export function actSoldier(world: World, h: Human) {
             log(world, { type: 'found', level: 'minor', who: h.name, x: h.x, y: h.y, data: { need: h.need, place: place.name } });
           }
           // houses also have planks and scrap: sometimes a soldier brings some back for the base
-          if (place.kind === 'house' && state.base && h.targetPlace !== state.base.place && world.rng.next() < 0.3) {
+          if (place.kind === 'house' && state.base && !(state.base.places ?? [state.base.place]).includes(h.targetPlace) && world.rng.next() < 0.3) {
             state.base.materials = (state.base.materials ?? 0) + 1;
             log(world, { type: 'materials', level: 'minor', who: h.name, x: h.x, y: h.y, data: { n: 1, place: place.name } });
           }

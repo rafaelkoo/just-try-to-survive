@@ -93,3 +93,37 @@ export const ZOMBIES: Record<ZombieKind, ZombieStats> = {
 
 /** Bomber blast. */
 export const BLAST = { radius: 1.6 * TILE, soldier: 0.35, civilian: 0.6, zombie: 3, wall: 20 };
+
+// ── out-of-game upgrades (bought with medals, kept between runs) ─────────
+export const MAX_UPGRADE = 3;
+export const UPGRADE_COST = [2, 4, 6]; // medals for level 1, 2, 3
+
+export const UPGRADE_DESC: Record<SoldierClass, string> = {
+  rifle: '每級：命中 +3%、受傷 −4%',
+  sniper: '每級：射程 +半格、射快少少',
+  medic: '每級：多帶 1 個醫療包、醫人多 +5%',
+  engineer: '每級：修路障快 20%、命中 +3%',
+};
+
+export type Upgrades = Partial<Record<SoldierClass, number>>;
+
+/** Class stats with this run's upgrades applied. */
+export function upgradedStats(cls: SoldierClass, ups: Upgrades | undefined): ClassStats & { armor: number; healBonus: number } {
+  const base = CLASSES[cls];
+  const lv = Math.min(MAX_UPGRADE, ups?.[cls] ?? 0);
+  const s = { ...base, armor: 0, healBonus: 0 };
+  if (cls === 'rifle') {
+    s.hit += 0.03 * lv;
+    s.armor = 0.04 * lv;
+  } else if (cls === 'sniper') {
+    s.range += 0.5 * TILE * lv;
+    s.cooldown = Math.max(10, s.cooldown - 1 * lv);
+  } else if (cls === 'medic') {
+    s.meds += lv;
+    s.healBonus = 0.05 * lv;
+  } else if (cls === 'engineer') {
+    s.repair *= 1 + 0.2 * lv;
+    s.hit += 0.03 * lv;
+  }
+  return s;
+}

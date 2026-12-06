@@ -3,10 +3,10 @@
 import { TILE } from './map';
 import { tileCenter, tileIndex, walkableTile } from './nav';
 import type { World, Human, Base } from './world';
-import { log, insideBase, baseRing, placeWalls, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
+import { log, insideBase, placeWalls, baseDoors, baseDistance, MAX_BASE_SIZE, BASE_RING, TICKS_PER_DAY } from './world';
 
 export type Job = 'farm' | 'ammo' | 'build' | 'med';
-export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'walls3' | 'expand' | 'tower';
+export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'walls3' | 'annex' | 'tower';
 
 export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫 整子彈', build: '🧱 做建材 / 修路障', med: '⛑ 整藥' };
 
@@ -17,14 +17,48 @@ export const PROJECTS: Record<Project, { label: string; cost: number; desc: stri
   clinic: { label: '⛑ 醫療站', cost: 15, desc: '平民可以整醫療包，據點入面休息回血快 2 倍' },
   walls3: { label: '🔩 鋼板路障', cost: 30, desc: '路障 50 → 75 滴血' },
   tower: { label: '🗼 哨塔', cost: 15, desc: '隊長會派兵上塔（狙擊手優先）：射程 +3 格、命中 +15%、受傷減半' },
-  expand: { label: '🏗 擴建據點', cost: 20, desc: '圍牆向外推一格，地方大咗，可以容納更多平民做嘢' },
+  annex: { label: '🏘 買埋隔籬建築', cost: 15, desc: '多一座建築同院子：+6 個平民位、存貨上限加大、多一座哨塔；超市 / 警署 / 醫院仲有生產加成' },
 };
 
-/** Civilians who can work, by base size. The rest wait for an expansion. */
-export const CAPACITY = [0, 6, 12, 20];
-export const baseCapacity = (world: World) => CAPACITY[world.state.base?.size ?? 1];
-/** Expansions get dearer: 20, 40, 60 materials. */
-export const projectCost = (world: World, p: Project) => (p === 'expand' ? 20 * (world.state.base?.size ?? 1) : PROJECTS[p].cost);
+const owned = (world: World) => world.state.base?.places?.length ?? 1;
+/** Civilians who can work: 6 per building. The rest wait for the next annex. */
+export const baseCapacity = (world: World) => 6 * owned(world);
+/** Each extra building costs more: 15, 25, 35 materials. */
+export const projectCost = (world: World, p: Project) => (p === 'annex' ? 15 + 10 * (owned(world) - 1) : PROJECTS[p].cost);
+/** What a building of this kind adds when the base owns it. */
+export const ANNEX_BONUS: Record<string, string> = {
+  supermarket: '種菜 ×1.5',
+  police: '整子彈 ×1.5',
+  hospital: '唔使醫療站都可以整藥，整藥 ×1.5',
+  house: '多啲位',
+};
+/** ×1.5 production when the base owns a building of that kind. */
+const ownsKind = (world: World, kind: string) => (world.state.base?.places ?? []).some((i) => world.map.places[i].kind === kind);
+
+/** Best neighbouring building to buy next: close to the base, useful kind first. */
+export function pickAnnex(world: World): number {
+  const { map, state } = world;
+  const base = state.base!;
+  const doors = baseDoors(world);
+  const value: Record<string, number> = { supermarket: 1.4, police: 1.4, hospital: 1.3, house: 1 };
+  let best = -1;
+  let bestScore = 0;
+  map.places.forEach((p, i) => {
+    if (base.places!.includes(i)) return;
+    let d = Infinity;
+    for (const door of doors) {
+      d = Math.min(d, Math.max(Math.abs((p.door % map.w) - (door % map.w)), Math.abs(Math.floor(p.door / map.w) - Math.floor(door / map.w))));
+    }
+    if (d > 12) return; // only next-door buildings
+    const already = ownsKind(world, p.kind) && p.kind !== 'house' ? 0.8 : 1;
+    const score = (value[p.kind] * already) / (1 + d / 9);
+    if (score > bestScore) {
+      bestScore = score;
+      best = i;
+    }
+  });
+  return best;
+}
 
 /** Wall hit points per level. */
 export const WALL_HP = [30, 30, 50, 75];
@@ -36,14 +70,16 @@ const MATERIAL_TICKS = 180; // one material per builder every 3 game hours
 const MED_TICKS = 480;
 /** Storage grows with the base: 6 / 10 / 14 / 18 food and ammo. */
 export const stockCap = (world: World) => {
-  const size = world.state.base?.size ?? 1;
+  const size = owned(world);
   return { food: 2 + 4 * size, ammo: 2 + 4 * size, med: 2 + size };
 };
 
 /** Fill in fields older saves don't have. */
 export function normaliseBase(b: Base) {
   b.level ??= 1;
+  b.places ??= [b.place];
   b.size ??= 1;
+  if ((b.project as string) === 'expand') b.project = null; // old ring-expansion project
   b.towers ??= [];
   b.materials ??= 0;
   b.facilities ??= [];
@@ -63,37 +99,38 @@ export function towerAt(world: World, h: { x: number; y: number }) {
 }
 /** Extra gun range for a soldier standing on a tower. */
 export const towerBonus = (world: World, h: Human) => (towerAt(world, h) ? 3 * TILE : 0);
-/** Towers allowed: 2 at size 1, +1 per expansion. */
-export const maxTowers = (world: World) => 1 + (world.state.base?.size ?? 1);
+/** Towers allowed: 2 with one building, +1 per extra building. */
+export const maxTowers = (world: World) => 1 + owned(world);
 
-/** Put a tower just inside the wall ring, as far as possible from the other towers. */
+/** Put a tower just inside the walls of one of the yards, as far as possible from the other towers. */
 export function placeTower(world: World): number {
   const { map, state } = world;
   const base = state.base!;
-  const r = baseRing(world);
-  const dx = base.door % map.w;
-  const dy = Math.floor(base.door / map.w);
   const taken = new Set(base.towers!.map((t) => t.tile));
   let best = -1;
   let bestScore = -Infinity;
-  for (let y = dy - r + 1; y <= dy + r - 1; y++) {
-    for (let x = dx - r + 1; x <= dx + r - 1; x++) {
-      if (x < 0 || y < 0 || x >= map.w || y >= map.h) continue;
-      const tile = y * map.w + x;
-      if (taken.has(tile) || !walkableTile(map, tile)) continue;
-      // must touch a wall
-      let wallNear = false;
-      for (const b of state.barricades) {
-        const bx = b.tile % map.w;
-        const by = Math.floor(b.tile / map.w);
-        if (Math.max(Math.abs(bx - x), Math.abs(by - y)) <= 1) wallNear = true;
-      }
-      if (!wallNear) continue;
-      let spread = 99;
-      for (const t of base.towers!) spread = Math.min(spread, Math.max(Math.abs((t.tile % map.w) - x), Math.abs(Math.floor(t.tile / map.w) - y)));
-      if (spread > bestScore) {
-        bestScore = spread;
-        best = tile;
+  for (const door of baseDoors(world)) {
+    const dx = door % map.w;
+    const dy = Math.floor(door / map.w);
+    for (let y = dy - BASE_RING + 1; y <= dy + BASE_RING - 1; y++) {
+      for (let x = dx - BASE_RING + 1; x <= dx + BASE_RING - 1; x++) {
+        if (x < 0 || y < 0 || x >= map.w || y >= map.h) continue;
+        const tile = y * map.w + x;
+        if (taken.has(tile) || !walkableTile(map, tile)) continue;
+        const c = tileCenter(map, tile);
+        if (baseDistance(world, c.x, c.y) >= BASE_RING) continue;
+        // must touch a wall
+        let wallNear = false;
+        for (const b of state.barricades) {
+          if (Math.max(Math.abs((b.tile % map.w) - x), Math.abs(Math.floor(b.tile / map.w) - y)) <= 1) wallNear = true;
+        }
+        if (!wallNear) continue;
+        let spread = 99;
+        for (const t of base.towers!) spread = Math.min(spread, Math.max(Math.abs((t.tile % map.w) - x), Math.abs(Math.floor(t.tile / map.w) - y)));
+        if (spread > bestScore) {
+          bestScore = spread;
+          best = tile;
+        }
       }
     }
   }
@@ -158,7 +195,7 @@ export function assignJobs(world: World) {
       farm: (1 - stock.food / CAP.food) * (0.6 + sols * 0.2),
       ammo: (1 - stock.ammo / CAP.ammo) * (0.6 + sols * 0.2),
       build: (base.project && base.materials! < projectCostNow ? 0.7 : 0.25) + (wallsHurt ? 0.4 : 0),
-      med: hasFacility(world, 'clinic') ? (1 - stock.med / CAP.med) * 0.6 : -1,
+      med: hasFacility(world, 'clinic') || ownsKind(world, 'hospital') ? (1 - stock.med / CAP.med) * 0.6 : -1,
     };
     let job: Job = 'build';
     for (const j of Object.keys(want) as Job[]) {
@@ -221,8 +258,10 @@ export function baseTick(world: World) {
     work.build += now.build * 0.5;
   } else work.build += now.build;
 
-  const farmRate = hasFacility(world, 'farm') ? PRODUCE_TICKS / 2 : PRODUCE_TICKS;
-  const ammoRate = hasFacility(world, 'workshop') ? PRODUCE_TICKS / 2 : PRODUCE_TICKS;
+  // facilities double output; owning a supermarket / police station / hospital adds ×1.5
+  const farmRate = PRODUCE_TICKS / ((hasFacility(world, 'farm') ? 2 : 1) * (ownsKind(world, 'supermarket') ? 1.5 : 1));
+  const ammoRate = PRODUCE_TICKS / ((hasFacility(world, 'workshop') ? 2 : 1) * (ownsKind(world, 'police') ? 1.5 : 1));
+  const medRate = MED_TICKS / (ownsKind(world, 'hospital') ? 1.5 : 1);
   while (work.farm >= farmRate) {
     work.farm -= farmRate;
     if (stock.food < CAP.food) stock.food++;
@@ -231,8 +270,8 @@ export function baseTick(world: World) {
     work.ammo -= ammoRate;
     if (stock.ammo < CAP.ammo) stock.ammo++;
   }
-  while (work.med >= MED_TICKS) {
-    work.med -= MED_TICKS;
+  while (work.med >= medRate) {
+    work.med -= medRate;
     if (stock.med < CAP.med) stock.med++;
   }
 
@@ -253,7 +292,7 @@ function planAndBuild(world: World) {
   if (!base.project) {
     const built = base.facilities!;
     const todo = (Object.keys(PROJECTS) as Project[]).filter((p) => {
-      if (p === 'expand') return base.size! < MAX_BASE_SIZE;
+      if (p === 'annex') return base.places!.length < MAX_BASE_SIZE && pickAnnex(world) >= 0;
       if (p === 'tower') return base.towers!.length < maxTowers(world) && placeTower(world) >= 0;
       return !built.includes(p) && (p !== 'walls3' || built.includes('walls2'));
     });
@@ -267,7 +306,7 @@ function planAndBuild(world: World) {
       return;
     }
     const waiting = state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length - baseCapacity(world);
-    const othersDone = todo.length === 1 && todo[0] === 'expand';
+    const othersDone = todo.length === 1 && todo[0] === 'annex';
     const breaches = state.barricades.filter((b) => b.hp <= 0).length;
     const need: Record<Project, number> = {
       walls2: 0.7 + breaches * 0.4,
@@ -278,11 +317,13 @@ function planAndBuild(world: World) {
       tower: 0.55 + breaches * 0.2 - base.towers!.length * 0.15,
       // more room is wanted once people are waiting for work
       // stronger walls and food come first; then expand once people are queuing for work
-      expand: (built.includes('walls2') ? 0.25 : 0) + Math.min(0.6, Math.max(0, waiting) * 0.06) + (othersDone ? 0.3 : 0),
+      annex: (built.includes('walls2') ? 0.3 : 0) + Math.min(0.6, Math.max(0, waiting) * 0.06) + (othersDone ? 0.3 : 0),
     };
     base.project = todo.sort((a, b) => need[b] - need[a])[0];
+    if (base.project === 'annex') base.annexTarget = pickAnnex(world);
     const leader = state.humans.find((h) => h.kind === 'soldier');
-    log(world, { type: 'plan', level: 'minor', who: leader?.name, data: { project: base.project, cost: projectCost(world, base.project) } });
+    const target = base.project === 'annex' ? world.map.places[base.annexTarget!].name : '';
+    log(world, { type: 'plan', level: 'minor', who: leader?.name, data: { project: base.project, cost: projectCost(world, base.project), target } });
     return;
   }
   const cost = projectCost(world, base.project);
@@ -296,12 +337,24 @@ function planAndBuild(world: World) {
     base.project = null;
     return;
   }
-  if (base.project === 'expand') {
-    base.size!++;
-    placeWalls(world);
-    replaceTowers(world);
-    const c = tileCenter(world.map, base.door);
-    log(world, { type: 'built', level: 'major', x: c.x, y: c.y, data: { project: 'expand', size: base.size!, cap: baseCapacity(world) } });
+  if (base.project === 'annex') {
+    let target = base.annexTarget ?? -1;
+    if (target < 0 || base.places!.includes(target)) target = pickAnnex(world);
+    if (target >= 0) {
+      base.places!.push(target);
+      base.size = base.places!.length;
+      placeWalls(world);
+      const p = world.map.places[target];
+      const c = tileCenter(world.map, p.door);
+      log(world, {
+        type: 'built',
+        level: 'major',
+        x: c.x,
+        y: c.y,
+        data: { project: 'annex', name: p.name, bonus: ANNEX_BONUS[p.kind], cap: baseCapacity(world) },
+      });
+    }
+    base.annexTarget = undefined;
     base.project = null;
     return;
   }
@@ -316,13 +369,14 @@ function planAndBuild(world: World) {
   base.project = null;
 }
 
-/** A random walkable tile inside the base, for civilians to stand on while they work. */
+/** A random walkable tile inside one of the base's yards, for civilians to stand on while they work. */
 export function spotInBase(world: World): number {
-  const { map, state, rng } = world;
-  const door = state.base!.door;
+  const { map, rng } = world;
+  const doors = baseDoors(world);
+  const door = doors[rng.int(0, doors.length)];
   const dx = door % map.w;
   const dy = Math.floor(door / map.w);
-  const r = baseRing(world);
+  const r = BASE_RING;
   for (let i = 0; i < 12; i++) {
     const x = dx + rng.int(-(r - 1), r);
     const y = dy + rng.int(-(r - 1), r);

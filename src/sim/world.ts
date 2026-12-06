@@ -6,8 +6,8 @@ import { NAMES } from './names';
 import { decideSoldier, actSoldier } from './ai';
 import { autoCommand } from './commander';
 import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads';
-import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST } from './classes';
-import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, spotInBase, towerAt } from './base';
+import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedStats } from './classes';
+import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, spotInBase, towerAt, replaceTowers } from './base';
 
 // ── tuning ──────────────────────────────────────────────────────────────
 export const TICKS_PER_SECOND = 10; // sim ticks per real second at 1x
@@ -37,10 +37,10 @@ export const ARRIVAL_REWARD = 20; // a survivor who finds the base on their own
 export const ZOMBIES_AT_START = 20;
 export const NO_SOLDIER_GRACE = 180; // ticks (3 game hours) to airdrop a new soldier
 export const BARRICADE_HP = 30; // level 1; see WALL_HP in base.ts
-export const BASE_RING = 3; // barricades sit this many tiles from the base's door (size 1; +1 per expansion)
-export const MAX_BASE_SIZE = 3;
-/** Wall ring radius for the current base size. */
-export const baseRing = (world: World) => BASE_RING + (world.state.base?.size ?? 1) - 1;
+export const BASE_RING = 3; // barricades sit this many tiles from each owned building's door
+export const MAX_BASE_SIZE = 4; // buildings a base can own
+/** Wall ring radius (same for every yard). */
+export const baseRing = (_world: World) => BASE_RING;
 export const BASE_PICK_RANGE = 2 * TILE; // how close to a building you must tap to fortify it
 
 // ── state (everything here is saved) ────────────────────────────────────
@@ -161,7 +161,9 @@ export interface Base {
   facilities?: Project[];
   project?: Project | null; // what the base is saving materials for
   work?: Record<Job, number>; // work done towards the next unit of each product
-  size?: number; // 1–3: wall ring radius 3–5, how many civilians can work, how many towers
+  places?: number[]; // every building the base owns (first = the main one, holds the store)
+  size?: number; // = places.length: worker places, storage and towers grow with it
+  annexTarget?: number; // building the base is saving up to buy
   towers?: { tile: number; guard: number }[]; // guard = soldier id or -1
   hunger?: number; // meals owed by the civilians
   fed?: boolean; // false when the last meal found an empty larder
@@ -211,6 +213,7 @@ export interface WorldState {
   medalsAwarded?: boolean;
   auto?: boolean; // auto commander spends the money
   classes?: SoldierClass[]; // classes unlocked for this run (for the auto commander)
+  upgrades?: Upgrades; // class upgrade levels bought with medals, fixed for the run
   stats: Stats;
   log: LogEvent[];
 }
@@ -236,6 +239,7 @@ export interface NewRunOptions {
   bonusMoney?: number;
   auto?: boolean;
   classes?: SoldierClass[];
+  upgrades?: Upgrades;
 }
 
 // ── create / load ───────────────────────────────────────────────────────
@@ -272,6 +276,7 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     roster: [],
     auto: opts.auto ?? false,
     classes: opts.classes ?? ['rifle'],
+    upgrades: opts.upgrades ?? {},
     stats: { kills: 0, rescued: 0, soldiersLost: 0, civiliansLost: 0, peakZombies: 0, spent: 0, brutes: 0 },
     log: [],
   };
@@ -291,6 +296,7 @@ export function loadWorld(state: WorldState): World {
   state.squads ??= [];
   state.base ??= null;
   if (state.base) normaliseBase(state.base);
+  const needsWalls = !!state.base && state.base.size !== state.base.places!.length; // saves from the ring-expansion version
   state.founding ??= null;
   state.barricades ??= [];
   state.roster ??= state.humans
@@ -306,6 +312,12 @@ export function loadWorld(state: WorldState): World {
   }
   const world: World = { state, map, rng: new Rng(state.rng), flow: new FlowField(map), fx: emptyFx(), walls: new Map() };
   rebuildWalls(world);
+  if (needsWalls) {
+    state.base!.size = state.base!.places!.length;
+    state.barricades = [];
+    placeWalls(world);
+    replaceTowers(world);
+  }
   return world;
 }
 
@@ -345,7 +357,7 @@ export function makeHuman(world: World, kind: Human['kind'], x: number, y: numbe
     hp: 1,
     ammo: kind === 'soldier' ? 1 : 0,
     food: kind === 'soldier' ? 1 : 0.6 + rng.next() * 0.4,
-    meds: kind === 'soldier' ? CLASSES[cls].meds : 0,
+    meds: kind === 'soldier' ? upgradedStats(cls, state.upgrades).meds : 0,
     kills: 0,
     cls: kind === 'soldier' ? cls : undefined,
     action: 'idle',
@@ -393,6 +405,8 @@ export function randomWalkablePoint(world: World) {
 // ── helpers ─────────────────────────────────────────────────────────────
 export const soldiers = (s: WorldState) => s.humans.filter((h) => h.kind === 'soldier');
 export const classOf = (h: Human) => CLASSES[h.cls ?? 'rifle'];
+/** Class stats with the run's medal upgrades applied. */
+export const statsOf = (world: World, h: Human) => upgradedStats(h.cls ?? 'rifle', world.state.upgrades);
 
 export function placeNear(world: World, x: number, y: number, maxTiles = 3): string | undefined {
   let best: string | undefined;
@@ -458,13 +472,42 @@ function rebuildWalls(world: World) {
   for (const b of world.state.barricades) world.walls.set(b.tile, b);
 }
 
-/** Tiles from the base's door (Chebyshev). Infinity when there's no base. */
-export function baseDistance(world: World, x: number, y: number): number {
+/** The owned door closest to this person. */
+export function nearestDoor(world: World, h: { x: number; y: number }): number {
+  const doors = baseDoors(world);
+  let best = doors[0];
+  let bd = Infinity;
+  for (const d of doors) {
+    const c = tileCenter(world.map, d);
+    const dist = Math.hypot(c.x - h.x, c.y - h.y);
+    if (dist < bd) {
+      bd = dist;
+      best = d;
+    }
+  }
+  return best;
+}
+
+/** Doors of every building the base owns. */
+export function baseDoors(world: World): number[] {
   const b = world.state.base;
-  if (!b) return Infinity;
+  if (!b) return [];
+  return (b.places ?? [b.place]).map((i) => world.map.places[i].door);
+}
+
+function tileDistanceToDoors(world: World, tile: number, doors: number[]): number {
   const { map } = world;
-  const t = tileIndex(map, x, y);
-  return Math.max(Math.abs((t % map.w) - (b.door % map.w)), Math.abs(Math.floor(t / map.w) - Math.floor(b.door / map.w)));
+  const x = tile % map.w;
+  const y = Math.floor(tile / map.w);
+  let best = Infinity;
+  for (const d of doors) best = Math.min(best, Math.max(Math.abs(x - (d % map.w)), Math.abs(y - Math.floor(d / map.w))));
+  return best;
+}
+
+/** Tiles to the nearest owned door (Chebyshev). Infinity when there's no base. */
+export function baseDistance(world: World, x: number, y: number): number {
+  if (!world.state.base) return Infinity;
+  return tileDistanceToDoors(world, tileIndex(world.map, x, y), baseDoors(world));
 }
 
 export const insideBase = (world: World, x: number, y: number) => baseDistance(world, x, y) < baseRing(world);
@@ -486,20 +529,29 @@ export function baseCandidate(world: World, x: number, y: number): number {
   return best;
 }
 
-/** (Re)build the wall ring at the base's current size. Walls start at full strength. */
+/**
+ * (Re)build the walls around every owned building's yard: a wall on each walkable tile
+ * exactly BASE_RING from the nearest owned door. Walls that already stood keep their damage.
+ */
 export function placeWalls(world: World) {
   const { state, map } = world;
-  const door = state.base!.door;
-  const dx = door % map.w;
-  const dy = Math.floor(door / map.w);
-  const r = baseRing(world);
+  const doors = baseDoors(world);
+  const r = BASE_RING;
+  const old = new Map(state.barricades.map((b) => [b.tile, b.hp]));
+  const seen = new Set<number>();
   state.barricades = [];
-  for (let y = dy - r; y <= dy + r; y++) {
-    for (let x = dx - r; x <= dx + r; x++) {
-      if (Math.max(Math.abs(x - dx), Math.abs(y - dy)) !== r) continue;
-      if (x < 0 || y < 0 || x >= map.w || y >= map.h) continue;
-      const tile = y * map.w + x;
-      if (walkableTile(map, tile)) state.barricades.push({ tile, hp: wallMax(world) });
+  for (const door of doors) {
+    const dx = door % map.w;
+    const dy = Math.floor(door / map.w);
+    for (let y = dy - r; y <= dy + r; y++) {
+      for (let x = dx - r; x <= dx + r; x++) {
+        if (x < 0 || y < 0 || x >= map.w || y >= map.h) continue;
+        const tile = y * map.w + x;
+        if (seen.has(tile)) continue;
+        seen.add(tile);
+        if (!walkableTile(map, tile) || tileDistanceToDoors(world, tile, doors) !== r) continue;
+        state.barricades.push({ tile, hp: old.get(tile) ?? wallMax(world) });
+      }
     }
   }
   rebuildWalls(world);
@@ -508,7 +560,7 @@ export function placeWalls(world: World) {
 export function buildBase(world: World, placeIdx: number, by?: string) {
   const { state, map } = world;
   const place = map.places[placeIdx];
-  state.base = { place: placeIdx, door: place.door, built: state.tick };
+  state.base = { place: placeIdx, door: place.door, built: state.tick, places: [placeIdx] };
   normaliseBase(state.base);
   state.founding = null;
   placeWalls(world);
@@ -800,7 +852,7 @@ function actCivilian(world: World, h: Human) {
       log(world, { type: 'arrived', level: 'major', who: h.name, x: h.x, y: h.y });
       return;
     }
-    if (h.path.length === 0) pathTo(world, h, state.base.door);
+    if (h.path.length === 0) pathTo(world, h, nearestDoor(world, h));
     followPath(world, h, SPEED.civilian);
     return;
   }
@@ -819,7 +871,7 @@ function actCivilian(world: World, h: Human) {
     // with a stronghold, followers shelter inside it and work
     if (state.base) {
       if (h.path.length) followPath(world, h, SPEED.civilian * (insideBase(world, h.x, h.y) ? 0.6 : 1.3));
-      else if (!insideBase(world, h.x, h.y)) pathTo(world, h, state.base.door);
+      else if (!insideBase(world, h.x, h.y)) pathTo(world, h, nearestDoor(world, h));
       else if (rng.next() < 0.01) pathTo(world, h, spotInBase(world)); // move between work spots
       return;
     }
@@ -934,7 +986,8 @@ function actZombie(world: World, z: Zombie) {
         return;
       }
       const bite = target.kind === 'soldier' ? stats.bite.soldier : stats.bite.civilian;
-      target.hp -= towerAt(world, target) ? bite * 0.5 : bite; // up on a tower is harder to reach
+      const armor = target.kind === 'soldier' ? statsOf(world, target).armor : 0;
+      target.hp -= (towerAt(world, target) ? bite * 0.5 : bite) * (1 - armor); // up on a tower is harder to reach
       z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
     }
     return;

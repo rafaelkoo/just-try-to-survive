@@ -27,10 +27,10 @@ import { CameraController } from './ui/camera';
 import { Hud, Speed, el } from './ui/hud';
 import { logText, logTime, ACTION_LABEL } from './ui/logText';
 import { squadOf, ROLE_LABEL } from './sim/squads';
-import { CLASSES, SoldierClass } from './sim/classes';
+import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind } from './sim/map';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { PROJECTS, JOB_LABEL, WALL_HP, Job, baseCapacity, projectCost, stockCap, maxTowers } from './sim/base';
+import { PROJECTS, JOB_LABEL, WALL_HP, Job, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS } from './sim/base';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta } from './save/save';
 
 const AUTOSAVE_MS = 30_000;
@@ -576,7 +576,7 @@ function openBase(back: () => void) {
 
   // header chips
   const head = el('div', 'chips2');
-  head.append(chip(`🏗 規模 ${b.size ?? 1}/3`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`));
+  head.append(chip(`🏘 建築 ${(b.places ?? [b.place]).length}/4`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`));
   box.append(head);
 
   // stock
@@ -601,7 +601,8 @@ function openBase(back: () => void) {
   const pj = section('工程');
   if (b.project) {
     const cost = projectCost(world, b.project);
-    pj.append(el('div', 'line', `${PROJECTS[b.project].label}　${b.materials ?? 0}/${cost} 建材`), meter((b.materials ?? 0) / cost));
+    const target = b.project === 'annex' && b.annexTarget !== undefined && b.annexTarget >= 0 ? `：${world.map.places[b.annexTarget].name}` : '';
+    pj.append(el('div', 'line', `${PROJECTS[b.project].label}${target}　${b.materials ?? 0}/${cost} 建材`), meter((b.materials ?? 0) / cost));
     pj.append(el('div', 'muted', PROJECTS[b.project].desc));
   } else {
     pj.append(el('div', 'line', `全部起好晒　·　建材 ${b.materials ?? 0}（每 10 份賣 $40）`));
@@ -609,6 +610,15 @@ function openBase(back: () => void) {
   const fac = el('div', 'chips2');
   for (const f of ['walls2', 'farm', 'workshop', 'clinic', 'walls3'] as const) fac.append(chip(`${(b.facilities ?? []).includes(f) ? '✅' : '⬜'} ${PROJECTS[f].label}`, (b.facilities ?? []).includes(f)));
   pj.append(fac);
+
+  // buildings owned
+  const bl = section('建築');
+  const owned = el('div', 'chips2');
+  for (const i of b.places ?? [b.place]) {
+    const q = world.map.places[i];
+    owned.append(chip(`${i === b.place ? '🏠' : '🏘'} ${q.name}${i === b.place ? '' : `（${ANNEX_BONUS[q.kind]}）`}`));
+  }
+  bl.append(owned);
 
   // towers
   if (b.towers?.length) {
@@ -632,8 +642,8 @@ function openBase(back: () => void) {
   if (!workers.length) jobs.append(el('span', 'muted', '未有平民喺據點做嘢'));
   pp.append(jobs);
   if (sheltering > workers.length) {
-    const full = (b.size ?? 1) >= 3;
-    pp.append(el('div', 'warn', full ? `${sheltering - workers.length} 個平民冇位做嘢（據點已經最大）` : `${sheltering - workers.length} 個平民等緊位，要擴建`));
+    const full = (b.places ?? [b.place]).length >= 4;
+    pp.append(el('div', 'warn', full ? `${sheltering - workers.length} 個平民冇位做嘢（據點已經最大）` : `${sheltering - workers.length} 個平民等緊位，要買多座建築`));
   }
 
   hud.sheet(`🏠 ${place.name}`, '', [{ label: '返回', primary: true, onClick: back }], box, back);
@@ -675,9 +685,13 @@ function openShop(after: () => void) {
   content.style.gridTemplateColumns = '1fr';
   content.append(el('span', 'muted', `可用勳章 ${meta.medals}　·　累積 ${meta.earned}　·　最耐撐到 ${meta.bestDays.toFixed(1)} 日　·　玩咗 ${meta.runs} 局`));
   for (const u of UNLOCKS) content.append(el('span', 'muted', `${u.label}：${u.desc}`));
+  content.append(el('span', undefined, '⬆ 兵種升級（解鎖咗嘅兵種先升得；下一局開始生效）'));
+  for (const c of availableClasses(meta)) {
+    content.append(el('span', 'muted', `${CLASSES[c].icon} ${CLASSES[c].label} ${meta.upgrades[c] ?? 0}/${MAX_UPGRADE} 級：${UPGRADE_DESC[c]}`));
+  }
   hud.sheet(
     '🎖 勳章同解鎖',
-    '每局按撐咗幾耐、救人、殺敵攞勳章。解鎖係令玩法多啲變化，唔係令兵變超強。',
+    '每局按撐咗幾耐、救人、殺敵攞勳章。用嚟解鎖兵種同地圖，或者升級兵種。',
     [
       ...UNLOCKS.map((u) => {
         const owned = hasUnlock(meta, u.id);
@@ -689,6 +703,22 @@ function openShop(after: () => void) {
             meta.unlocked.push(u.id);
             void saveMeta(meta);
             hud.toast(`已解鎖 ${u.label}`);
+            openShop(after);
+          },
+        };
+      }),
+      ...availableClasses(meta).map((c) => {
+        const lv = meta.upgrades[c] ?? 0;
+        const cost = UPGRADE_COST[lv];
+        const maxed = lv >= MAX_UPGRADE;
+        return {
+          label: maxed ? `✅ ${CLASSES[c].icon} ${CLASSES[c].label} 已經滿級` : `⬆ ${CLASSES[c].icon} ${CLASSES[c].label} 升到 ${lv + 1} 級　🎖${cost}`,
+          disabled: maxed || meta.medals < cost,
+          onClick: () => {
+            meta.medals -= cost;
+            meta.upgrades[c] = lv + 1;
+            void saveMeta(meta);
+            hud.toast(`${CLASSES[c].label} 升到 ${lv + 1} 級（下一局生效）`);
             openShop(after);
           },
         };
@@ -772,7 +802,7 @@ function showHelp(after: () => void) {
       '🚩 喺空投選單設集合點，兵會去嗰附近活動。',
       '🏠 隊長會自己揀建築物起據點（你都可以用 $200 即刻空投一個）。路障擋喪屍唔擋人，夜晚兵會返據點。撳地圖 →「🏠 據點詳情」睇據點。',
       '👥 救返嚟嘅平民會喺據點做嘢：種菜、整子彈、做建材、修路障、整藥。平民越多，生產越快；但佢哋都要食據點啲糧。',
-      '📋 據點會自己用建材升級：加固路障、菜園、工場、醫療站、瞭望塔，仲會擴建（圍牆向外推，容納更多平民）。撳據點附近 →「🏠 據點詳情」睇進度。',
+      '📋 據點會自己用建材升級：加固路障、菜園、工場、醫療站、鋼板路障、哨塔，仲會買埋隔籬嘅建築（多啲平民位、存貨同哨塔；超市 / 警署 / 醫院有生產加成）。撳地圖 →「🏠 據點詳情」睇進度。',
       '📻 每日朝早會有一班倖存者出現，平時亦會陸續有人；有據點之後，部分人會自己行去據點加入。',
       '🗼 據點會起哨塔，隊長會派兵上塔（狙擊手優先），夜晚或者有危險就全部上。',
       '🤖 選單入面嘅「自動指揮」開咗（預設開）就由 AI 用錢空投兵同物資，你可以淨係睇；想自己控制就閂咗佢。',
@@ -801,7 +831,7 @@ function newRun() {
 async function startRun(mapKind: MapKind) {
   await clearRun();
   startWorld(
-    newWorld(randomSeed(), { mapKind, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta) }),
+    newWorld(randomSeed(), { mapKind, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades } }),
   );
   menuOpen = false;
   speed = 0;
@@ -881,6 +911,7 @@ registerSW({
     const loaded = loadWorld(saved.state);
     loaded.state.auto ??= settings.auto;
     loaded.state.classes = availableClasses(meta);
+    loaded.state.upgrades ??= { ...meta.upgrades };
     startWorld(loaded);
     const c = gameClock(saved.state.tick);
     startScreen(true, saved.state.phase === 'deploy' ? '未落地' : `第 ${c.day} 日 ${c.hh}:${c.mm}`);

@@ -45,12 +45,25 @@ export function logText(e: LogEvent): string {
       return d.kind === 'soldier'
         ? `💀 ${e.who} ${at}畀喪屍咬死（殺咗 ${d.kills} 隻），變咗喪屍`
         : `💀 平民 ${e.who} ${at}畀喪屍咬死，變咗喪屍`;
+    case 'research':
+      return `🔬 實驗室研究完成：${d.label}（${d.desc}）`;
+    case 'vaccine':
+      return '🧬 疫苗完成！人類有救喇';
+    case 'expedition': {
+      if (d.what === 'leave') return `🚙 遠征隊（${d.names}）出發，去地圖外面搜刮，一日後返嚟`;
+      if (d.what === 'lost') return `📻 遠征隊：${d.names} 冇咗訊號…`;
+      if (d.what === 'ambush') return `📻 遠征隊：遇到伏擊，${d.names} 受傷`;
+      if (d.what === 'sample') return '📻 遠征隊：搵到一個病毒樣本 🧪';
+      if (d.what === 'survivors') return '📻 遠征隊：搵到躲埋嘅倖存者，會帶返嚟';
+      if (d.what === 'loot') return `📻 遠征隊：搜到 🪵${d.wood} 🔩${d.metal} 🧱${d.brick}`;
+      return `🚙 遠征隊（${d.names}）返嚟：🪵${d.wood} 🔩${d.metal} 🧱${d.brick} 🧪${d.samples}${d.survivors ? ` 🙋${d.survivors}` : ''}`;
+    }
     case 'floorclear': {
       const loot = { food: '1 份糧', ammo: '1 份彈藥', med: '1 份藥' }[d.loot as string] ?? '';
       const ppl = d.found ? `，仲救出 ${d.found} 個躲喺入面嘅倖存者 🙋（帶埋 ${d.found} 份糧）` : '';
       return d.floor >= d.floors
         ? `🏢 ${e.who}清晒${d.place}（${d.floors} 層），全座可以用嚟起工作間${ppl}`
-        : `🧟 ${e.who}清咗${d.place}第 ${d.floor} 層（${d.zombies} 隻），搵到 2 份建材同${loot}${ppl}`;
+        : `🧟 ${e.who}清咗${d.place}第 ${d.floor} 層（${d.zombies} 隻），搵到 2 份木、1 份磚${d.metal ? '、1 份金屬' : ''}同${loot}${ppl}`;
     }
     case 'wave':
       return `🌙 屍潮來襲！${d.n} 隻喪屍湧入城市${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬）` : ''}`;
@@ -96,7 +109,7 @@ export function logText(e: LogEvent): string {
       if (d.project === 'farm' || d.project === 'workshop' || d.project === 'clinic' || d.project === 'yard') return `🏗 ${e.who ?? '平民'}起好${PROJECTS[d.project as Project].label}，缺嘢或者有閒人就會派人去做`;
       return `✅ 據點完成：${PROJECTS[d.project as Project].label}——${PROJECTS[d.project as Project].desc}`;
     case 'materials':
-      return `🪵 ${e.who} 喺${d.place}執到建材帶返據點`;
+      return d.metal ? `🔩 ${e.who} 喺${d.place}執到金屬帶返據點` : `🪵 ${e.who} 喺${d.place}執到木料帶返據點`;
     case 'survivors':
       return `📻 收到求救訊號：${d.n} 個倖存者${e.where ? `喺${e.where}附近` : ''}出現`;
     case 'arrived':

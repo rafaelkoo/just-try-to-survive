@@ -1296,7 +1296,7 @@ export class Renderer {
     const x0 = b.x + (b.w - (cols * (sz + gap) - gap)) / 2;
     const yTop = b.y + 6;
     const z = b.height + 0.6;
-    const COL: Record<string, string> = { farm: '#5fbf5a', workshop: '#f0b443', clinic: '#ff5a7e', yard: '#c48a52', armory: '#a8c070' };
+    const COL: Record<string, string> = { farm: '#5fbf5a', workshop: '#f0b443', clinic: '#ff5a7e', yard: '#c48a52', lab: '#9fd8ff', armory: '#a8c070' };
     const night = phase === 'night';
     cells.forEach((c, k) => {
       const x = x0 + (k % cols) * (sz + gap);
@@ -1335,6 +1335,16 @@ export class Renderer {
       } else if (c.kind === 'workshop') {
         ctx.beginPath();
         ctx.arc(m.x, m.y, a * 0.8, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (c.kind === 'lab') {
+        // flask
+        ctx.beginPath();
+        ctx.moveTo(m.x - a * 0.3, m.y - a);
+        ctx.lineTo(m.x - a * 0.3, m.y - a * 0.2);
+        ctx.lineTo(m.x - a * 0.8, m.y + a * 0.8);
+        ctx.lineTo(m.x + a * 0.8, m.y + a * 0.8);
+        ctx.lineTo(m.x + a * 0.3, m.y - a * 0.2);
+        ctx.lineTo(m.x + a * 0.3, m.y - a);
         ctx.stroke();
       } else if (c.kind === 'yard') {
         // stacked planks

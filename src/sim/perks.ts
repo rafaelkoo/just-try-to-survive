@@ -10,7 +10,7 @@ export const MAX_PERK = 3;
 export const PERK_COST = [2, 4, 6];
 
 export const PERKS: { id: PerkId; label: string; desc: string }[] = [
-  { id: 'materials', label: '🪵 起始建材', desc: '新據點每級多 8 份建材，早啲封好街口' },
+  { id: 'materials', label: '🪵 起始建材', desc: '新據點每級多 8 份木同 2 份磚，早啲封好街口' },
   { id: 'walls', label: '🧱 堅固路障', desc: '路障每級血 +20%' },
   { id: 'produce', label: '🌾 勤力平民', desc: '平民種菜、整子彈、整藥、做建材每級快 15%' },
   { id: 'civilians', label: '📻 多啲倖存者', desc: '開局每級多 3 個平民' },

@@ -11,7 +11,7 @@ import { roomOpen } from './clearing';
 import { perk } from './perks';
 import { TURRET_REPAIR, turretStats, tentStats } from './turrets';
 
-export type SiteKind = 'farm' | 'workshop' | 'clinic' | 'yard';
+export type SiteKind = 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab';
 export type BuildKind = 'wall' | 'tower' | 'turret' | 'tent' | 'nest' | 'armory' | SiteKind;
 /** Who can build what: class-only buildings. */
 export const BUILDER_CLASS: Partial<Record<BuildKind, string>> = { turret: 'engineer', tent: 'medic', nest: 'sniper' };
@@ -26,7 +26,7 @@ export interface Site {
 /** Workers per site. */
 export const SITE_SLOTS = 3;
 /** The civilian job each site is for. */
-export const SITE_JOB = { farm: 'farm', workshop: 'ammo', clinic: 'med', yard: 'mats' } as const;
+export const SITE_JOB = { farm: 'farm', workshop: 'ammo', clinic: 'med', yard: 'mats', lab: 'research' } as const;
 
 export interface Blueprint {
   tile: number;
@@ -36,9 +36,11 @@ export interface Blueprint {
   queued?: boolean; // ordered by the player: built first
 }
 
-export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, tent: 90, nest: 80, armory: 140, farm: 120, workshop: 120, clinic: 150, yard: 100 };
+export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, tent: 90, nest: 80, armory: 140, farm: 120, workshop: 120, clinic: 150, yard: 100, lab: 160 };
 /** Paid when a builder starts. Work buildings are paid for when the project is placed. */
-export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, turret: 10, tent: 10, nest: 8, armory: 0, farm: 0, workshop: 0, clinic: 0, yard: 0 };
+/** Metal a blueprint takes when work starts (besides its wood). */
+export const BUILD_METAL: Partial<Record<BuildKind, number>> = { turret: 3, tower: 1 };
+export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, turret: 10, tent: 10, nest: 8, armory: 0, farm: 0, workshop: 0, clinic: 0, yard: 0, lab: 0 };
 export const STREET = 2; // street width around a block
 export const REPAIR_RATE = 1.5; // wall hp per tick for one civilian
 export const REPAIR_PER_MATERIAL = 25; // hp repaired per material
@@ -218,7 +220,7 @@ export function workSpot(world: World, tile: number): number {
   return i >= 0 ? world.map.places[i].door : tile;
 }
 /** Kinds that go inside buildings, one per floor. */
-export const INDOOR: BuildKind[] = ['farm', 'workshop', 'clinic', 'yard', 'armory'];
+export const INDOOR: BuildKind[] = ['farm', 'workshop', 'clinic', 'yard', 'lab', 'armory'];
 /** Rooms in use (built or planned) in one building. */
 export function roomsUsed(world: World, place: number): number[] {
   const base = world.state.base;
@@ -349,8 +351,10 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
   const bp = base.blueprints?.find((b) => b.tile === tile);
   if (bp) {
     if (!bp.paid) {
-      if ((base.materials ?? 0) < BUILD_COST[bp.kind]) return 'stopped'; // ran out: drop it for now
+      const metal = BUILD_METAL[bp.kind] ?? 0;
+      if ((base.materials ?? 0) < BUILD_COST[bp.kind] || (base.metal ?? 0) < metal) return 'stopped'; // ran out: drop it for now
       base.materials! -= BUILD_COST[bp.kind];
+      base.metal = (base.metal ?? 0) - metal;
       bp.paid = true;
     }
     bp.work += bp.kind === 'wall' ? rate * (1 + 0.3 * perk(state.perks, 'expand')) : rate; // expansion planning: new wall lines go up faster
@@ -365,7 +369,7 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
       base.armory = tile;
       if (!base.facilities!.includes('armory')) base.facilities!.push('armory');
     }
-    else if (bp.kind === 'farm' || bp.kind === 'workshop' || bp.kind === 'clinic') {
+    else if (bp.kind === 'farm' || bp.kind === 'workshop' || bp.kind === 'clinic' || bp.kind === 'yard' || bp.kind === 'lab') {
       (base.sites ??= []).push({ kind: bp.kind, tile, mode: 'auto' });
       if (!base.facilities!.includes(bp.kind)) base.facilities!.push(bp.kind);
     }

@@ -35,9 +35,11 @@ import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from '
 import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map';
 import { PERKS, PERK_COST, MAX_PERK } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
+import { EXTRA, costText, PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
 import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/territory';
 import { clearedFloors, orderClear } from './sim/clearing';
+import { TECHS, currentTech, pickTech } from './sim/research';
+import { canSend } from './sim/expedition';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta } from './save/save';
 
@@ -306,11 +308,11 @@ function openDropMenu(x: number, y: number) {
     ] as const;
     hud.sheet(
       '🔨 喺度起',
-      `建材 ${s.base?.materials ?? 0}。起嘅時候先扣建材；平民會行過嚟起（炮台要工程兵、帳篷要醫護兵）。菜園 / 工場 / 醫療站 / 建材房要撳據點嘅大廈，起喺大廈入面。`,
+      `🪵 ${s.base?.materials ?? 0}　🔩 ${s.base?.metal ?? 0}　🧱 ${s.base?.brick ?? 0}。起嘅時候先扣；平民會行過嚟起（炮台要工程兵、帳篷要醫護兵）。菜園 / 工場 / 醫療站 / 建材房要撳據點嘅大廈，起喺大廈入面。`,
       [
         ...kinds.map(([k, label]) => {
           const why = placeProblem(world, k, tile);
-          const cost = k === 'tower' ? '8 建材（起時扣）' : k === 'turret' ? '10 建材（工程兵起時扣）' : '10 建材（醫護兵起時扣）';
+          const cost = k === 'tower' ? '8 🪵 + 1 🔩（起時扣）' : k === 'turret' ? '10 🪵 + 3 🔩（工程兵起時扣）' : '10 🪵（醫護兵起時扣）';
           return {
             label: why ? `${label}　✖ ${why}` : `${label}　${cost}`,
             disabled: !!why,
@@ -335,6 +337,7 @@ function openDropMenu(x: number, y: number) {
       ['workshop', '🔧 工場'],
       ['clinic', '⛑ 醫療站'],
       ['yard', '🪵 建材房'],
+      ['lab', '🔬 實驗室'],
     ] as const;
     const free = floorsFree(place);
     hud.sheet(
@@ -343,9 +346,11 @@ function openDropMenu(x: number, y: number) {
       [
         ...kinds.map(([k, label]) => {
           const cost = PROJECTS[k].cost;
-          const why = free <= 0 ? (openRooms(world, place) < placeRooms(world.map.places[place]) ? '要先派兵清上面嘅層' : '全部都用晒') : (s.base?.materials ?? 0) < cost ? `建材唔夠（要 ${cost}）` : null;
+          const bricks = EXTRA[k]?.brick ?? 0;
+          const why0 = free <= 0 ? (openRooms(world, place) < placeRooms(world.map.places[place]) ? '要先派兵清上面嘅層' : '全部都用晒') : (s.base?.materials ?? 0) < cost ? `木唔夠（要 ${cost}）` : (s.base?.brick ?? 0) < bricks ? `磚唔夠（要 ${bricks}）` : null;
+          const why = why0;
           return {
-            label: why ? `${label}　✖ ${why}` : `${label}　${cost} 建材`,
+            label: why ? `${label}　✖ ${why}` : `${label}　${costText(world, k)}`,
             disabled: !!why,
             onClick: () => {
               const err = placeIndoor(world, k, place);
@@ -384,7 +389,7 @@ function openDropMenu(x: number, y: number) {
       ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace) && nestSpots(world).includes(world.map.places[basePlace].door)
         ? [
             {
-              label: `🎯 喺${world.map.places[basePlace].name}天台起狙擊點　8 建材（狙擊手起時扣）`,
+              label: `🎯 喺${world.map.places[basePlace].name}天台起狙擊點　8 🪵（狙擊手起時扣）`,
               onClick: () => {
                 const err = placeNest(world, basePlace);
                 hud.toast(err ?? '狙擊點藍圖畫好，狙擊手會去起');
@@ -397,10 +402,10 @@ function openDropMenu(x: number, y: number) {
       ...annexChoices(world)
         .filter((c) => c.place === basePlace)
         .map((c) => ({
-          label: `🏘 收埋${c.name}（${c.bonus}）　${projectCost(world, 'annex')} 建材`,
+          label: `🏘 收埋${c.name}（${c.bonus}）　${costText(world, 'annex')}`,
           onClick: () => {
             const err = chooseAnnex(world, c.place);
-            hud.toast(err ?? `據點會儲建材收${c.name}`);
+            hud.toast(err ?? `據點會儲料收${c.name}`);
             dirty = true;
             resume();
           },
@@ -530,10 +535,11 @@ function updatePanel() {
   };
   actions.append(followBtn);
   if (h.kind === 'civilian' && h.recruited && world.state.base && h.job !== 'train') {
-    const order: (Job | undefined)[] = [undefined, 'farm', 'ammo', 'build', 'mats', 'med', 'supply'];
+    const order: (Job | undefined)[] = [undefined, 'farm', 'ammo', 'build', 'mats', 'med', 'research', 'supply'];
     const jobBtn = el('button', h.jobLock ? 'btn on' : 'btn', h.jobLock ? `📌 ${JOB_LABEL[h.jobLock]}` : '🤖 指揮官派工');
     jobBtn.onclick = () => {
       let next = order[(order.indexOf(h.jobLock) + 1) % order.length];
+      if (next === 'research' && !(world.state.base?.sites ?? []).some((x) => x.kind === 'lab')) next = 'supply';
       if (next === 'med' && !(world.state.base?.sites ?? []).some((x) => x.kind === 'clinic') && !(world.state.base?.places ?? []).some((i) => world.map.places[i].kind === 'hospital')) next = undefined;
       lockJob(world, h, next);
       hud.toast(next ? `${h.name} 固定做：${JOB_LABEL[next]}` : `${h.name} 交返畀指揮官派工`);
@@ -545,7 +551,15 @@ function updatePanel() {
   p.append(actions);
 }
 
-const SITE_NAME = { farm: '🌱 菜園', workshop: '🔧 工場', clinic: '⛑ 醫療站', yard: '🪵 建材房' } as const;
+/** " · 仲欠 6 🔩" when the base is short of the metal / bricks a project needs. */
+function missingExtra(p: Project) {
+  const b = world.state.base!;
+  const x = EXTRA[p] ?? {};
+  const m = Math.max(0, (x.metal ?? 0) - (b.metal ?? 0));
+  const k = Math.max(0, (x.brick ?? 0) - (b.brick ?? 0));
+  return m || k ? `　· 仲欠${m ? ` ${m} 🔩` : ''}${k ? ` ${k} 🧱` : ''}` : '';
+}
+const SITE_NAME = { farm: '🌱 菜園', workshop: '🔧 工場', clinic: '⛑ 醫療站', yard: '🪵 建材房', lab: '🔬 實驗室' } as const;
 function siteName(tile: number) {
   const st = world.state.base?.sites?.find((x) => x.tile === tile);
   const i = placeOfTile(world.map, tile);
@@ -682,7 +696,7 @@ function showResult() {
   for (const e of recent) r.append(el('p', undefined, `${logTime(e)}　${logText(e)}`));
   content.append(r);
   menuOpen = true;
-  hud.sheet('☠️ 全軍覆沒', '', [
+  hud.sheet(s.won ? '🧬 研究出疫苗！你贏咗' : '☠️ 全軍覆沒', s.won ? '人類有希望喇。今局多 20 個勳章。' : '', [
     { label: '📜 睇完整記錄', onClick: () => openLog(() => showResultAgain()) },
     { label: '⬇ 匯出記錄', onClick: () => (exportLog(), showResultAgain()) },
     { label: `🎖 勳章同解鎖（${meta.medals}）`, onClick: () => openShop(() => showResultAgain()) },
@@ -756,10 +770,10 @@ function openBase(back: () => void) {
   if (b.project) {
     const cost = projectCost(world, b.project);
     const target = b.project === 'annex' && b.annexTarget !== undefined && b.annexTarget >= 0 ? `：${world.map.places[b.annexTarget].name}${b.annexByPlayer ? '（你揀嘅）' : '（AI 揀嘅）'}` : '';
-    pj.append(el('div', 'line', `${PROJECTS[b.project].label}${target}　${b.materials ?? 0}/${cost} 建材`), meter((b.materials ?? 0) / cost));
+    pj.append(el('div', 'line', `${PROJECTS[b.project].label}${target}　${b.materials ?? 0}/${cost} 🪵${missingExtra(b.project)}`), meter((b.materials ?? 0) / cost));
     pj.append(el('div', 'muted', PROJECTS[b.project].desc));
   } else {
-    pj.append(el('div', 'line', `全部起好晒　·　建材 ${b.materials ?? 0}（每 10 份賣 $40）`));
+    pj.append(el('div', 'line', `全部起好晒　·　🪵 ${b.materials ?? 0}（每 10 份賣 $40）`));
   }
   const fac = el('div', 'chips2');
   for (const f of ['walls2', 'walls3', 'turret2', 'turret3', 'tent2', 'nest2', 'armory', 'armor', 'mags', 'ap'] as const) fac.append(chip(`${(b.facilities ?? []).includes(f) ? '✅' : '⬜'} ${PROJECTS[f].label}`, (b.facilities ?? []).includes(f)));
@@ -769,7 +783,7 @@ function openBase(back: () => void) {
   const ws = section('工作建築');
   const sites = b.sites ?? [];
   const building = (b.blueprints ?? []).filter((x) => x.kind === 'farm' || x.kind === 'workshop' || x.kind === 'clinic');
-  if (!sites.length && !building.length) ws.append(el('div', 'muted', '未有。據點夠建材就會畫藍圖，平民行去起。'));
+  if (!sites.length && !building.length) ws.append(el('div', 'muted', '未有。據點夠料就會畫藍圖，平民行去起。'));
   for (const st of sites) {
     const job = SITE_JOB[st.kind];
     const n = world.state.humans.filter((h) => h.kind === 'civilian' && h.site === st.tile && h.job === job).length;
@@ -810,9 +824,49 @@ function openBase(back: () => void) {
   const workers = s.humans.filter((h) => h.job);
   const civN = s.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
   const beds = baseCapacity(world);
+  // research + expeditions
+  const rs = section(`🔬 研究　🧪 樣本 ${b.samples ?? 0}`);
+  const hasLab = (b.sites ?? []).some((x) => x.kind === 'lab');
+  const cur = currentTech(world);
+  if (!hasLab) rs.append(el('div', 'muted', '未有實驗室：撳據點大廈喺入面起「🔬 實驗室」（封好街口之後 AI 都會自己起）。'));
+  else if (cur) rs.append(el('div', 'line', `而家研究：${cur.label}　${b.research?.points ?? 0}/${cur.cost} 點${cur.samples > (b.samples ?? 0) ? `　· 仲欠 ${cur.samples - (b.samples ?? 0)} 個樣本` : ''}`), meter((b.research?.points ?? 0) / cur.cost));
+  for (const t of TECHS) {
+    const done = b.research?.done.includes(t.id);
+    const row = el('div', 'siterow');
+    row.append(el('span', done ? 'muted' : undefined, `${done ? '✅' : t === cur ? '▶' : '⬜'} ${t.label}　${t.cost} 點${t.samples ? ` + ${t.samples} 🧪` : ''}：${t.desc}`));
+    if (!done && t !== cur && hasLab && !t.id.startsWith('vaccine')) {
+      const btn = el('button', 'btn', '下一個做');
+      btn.onclick = () => {
+        pickTech(world, t.id);
+        dirty = true;
+        openBase(back);
+      };
+      row.append(btn);
+    }
+    rs.append(row);
+  }
+  const ex = s.expedition;
+  const es = section('🚙 遠征');
+  if (ex) {
+    const left = Math.max(0, Math.ceil((ex.back - s.tick) / 60));
+    es.append(el('div', 'line', `${ex.members.map((m) => m.name).join('、')} 喺出面，${left} 個鐘後返嚟　·　暫時搵到 🪵${ex.loot.wood} 🔩${ex.loot.metal} 🧱${ex.loot.brick} 🧪${ex.loot.samples}${ex.loot.survivors ? ` 🙋${ex.loot.survivors}` : ''}`));
+  } else {
+    const why = canSend(world, true);
+    es.append(el('div', 'muted', '派 2 個兵出地圖外一日：帶返木、金屬、磚、物資，有時有倖存者同疫苗樣本；可能受傷。佢哋唔喺度嗰陣據點少咗人守。指揮官有餘兵就會自己派。'));
+    const btn = el('button', why ? 'btn' : 'btn on', why ? `✖ ${why}` : b.expOrder ? '✅ 已落單：夠條件就出發' : '🚙 派遠征隊');
+    btn.disabled = !!why && !b.expOrder;
+    btn.onclick = () => {
+      b.expOrder = true;
+      hud.toast('遠征隊會喺朝早出發');
+      dirty = true;
+      openBase(back);
+    };
+    es.append(btn);
+  }
+
   const pp = section(`平民　${civN} 人　🛏 床位 ${beds}${civN > beds ? `（${civN - beds} 人瞓走廊，做嘢慢一半）` : ''}`);
   const jobs = el('div', 'chips2');
-  for (const j of ['farm', 'ammo', 'build', 'mats', 'med', 'supply', 'train'] as Job[]) {
+  for (const j of ['farm', 'ammo', 'build', 'mats', 'med', 'research', 'supply', 'train'] as Job[]) {
     const n = workers.filter((h) => h.job === j).length;
     if (n) jobs.append(chip(`${JOB_LABEL[j]} ×${n}`));
   }
@@ -850,9 +904,9 @@ function openOrders(back: () => void) {
   const info = el('div', 'stats');
   info.style.gridTemplateColumns = '1fr';
   info.append(
-    el('span', 'muted', `建材 ${b.materials ?? 0}　彈藥 ${s.stock[b.place].ammo}　兵 ${soldiersNow}/${soldiersWanted(world)}（AI 想要嘅數）`),
-    el('span', 'muted', `🪖 民兵：每個 ${TRAIN_COST.ammo} 彈藥 + ${TRAIN_COST.materials} 建材，受訓半日（前保安快一倍）；射得比空投嘅兵差啲。據點起碼留 3 個平民做嘢。可訓練嘅前保安：${guards} 個`),
-    el('span', 'muted', '工程單會排喺 AI 自己嘅計劃前面；夠建材先開工。'),
+    el('span', 'muted', `🪵 ${b.materials ?? 0}　🔩 ${b.metal ?? 0}　🧱 ${b.brick ?? 0}　彈藥 ${s.stock[b.place].ammo}　兵 ${soldiersNow}/${soldiersWanted(world)}（AI 想要嘅數）`),
+    el('span', 'muted', `🪖 民兵：每個 ${TRAIN_COST.ammo} 彈藥 + ${TRAIN_COST.materials} 🪵，受訓半日（前保安快一倍）；射得比空投嘅兵差啲。據點起碼留 3 個平民做嘢。可訓練嘅前保安：${guards} 個`),
+    el('span', 'muted', '工程單會排喺 AI 自己嘅計劃前面；夠料先開工（木、金屬、磚）。'),
   );
   const projects = availableProjects(world) as Project[];
   hud.sheet(
@@ -876,7 +930,7 @@ function openOrders(back: () => void) {
         },
       },
       ...annexChoices(world).map((c) => ({
-        label: `🏘 收埋${c.name}（${c.bonus}）　${projectCost(world, 'annex')} 建材${b.annexByPlayer && b.annexTarget === c.place ? '（已揀）' : ''}`,
+        label: `🏘 收埋${c.name}（${c.bonus}）　${costText(world, 'annex')}${b.annexByPlayer && b.annexTarget === c.place ? '（已揀）' : ''}`,
         disabled: b.annexByPlayer && b.annexTarget === c.place,
         onClick: () => {
           const err = chooseAnnex(world, c.place);
@@ -885,7 +939,7 @@ function openOrders(back: () => void) {
         },
       })),
       ...projects.filter((p) => p !== 'annex').map((p) => ({
-        label: `${PROJECTS[p].label}　${projectCost(world, p)} 建材${(b.orders ?? []).includes(p) ? '（已排）' : ''}`,
+        label: `${PROJECTS[p].label}　${costText(world, p)}${(b.orders ?? []).includes(p) ? '（已排）' : ''}`,
         disabled: (b.orders ?? []).includes(p),
         onClick: () => {
           if (queueOrder(world, p)) hud.toast(`排咗隊：${PROJECTS[p].label}`);
@@ -1111,10 +1165,12 @@ function showHelp(after: () => void) {
       '🚩 喺空投選單設集合點，兵會去嗰附近活動。',
       '🏠 隊長會自己揀建築物起據點（你都可以用 $200 即刻空投一個）。路障擋喪屍唔擋人，夜晚兵會返據點。撳地圖 →「🏠 據點詳情」睇據點。',
       '👥 救返嚟嘅平民會喺據點做嘢：種菜、整子彈、起路障、整藥。每個平民以前有份工（農夫、技工、地盤佬、護士、前保安），做返本行快 50%。平民越多，生產越快；但佢哋都要食據點啲糧。',
-      '🧱 據點會封街口：路障同哨塔先畫藍圖，平民要親身行去起，用建材。據點佔幾個街區，夠兵守先會擴建。',
+      '🧱 據點會封街口：路障同哨塔先畫藍圖，平民要親身行去起，用木。據點佔幾個街區，夠兵守先會擴建。',
       '🙋 倖存者唔多，據點要靠糧食收人：有空位又有多餘糧，就會用 2 份糧收留一個（4 個鐘後到），好似 AoE 主城出農民；你都可以落單。',
       '🏘 擴建：AI 會自己揀隔籬邊個街區收；你都可以撳貼住據點嘅建築揀「收埋」，或者喺「🔨 落單」揀。',
       '🔨 撳據點範圍入面（淡藍色地）可以揀「喺度起建築」，自己決定哨塔、炮台、帳篷擺邊；撳據點大廈可以喺入面起菜園、工場、醫療站、建材房；唔理就由 AI 自己擺。',
+      '🔬 起實驗室（入大廈）研究科技；最後三段疫苗要遠征帶返嘅樣本 🧪，研究完就贏。🚙 遠征：指揮官有餘兵會派 2 個兵出地圖外一日，帶返料、倖存者同樣本。',
+      '🪵 三種料：木（路障、大部分建築）、🔩 金屬（炮台、鋼板、軍械研究：搜警署 / 屋、清大廈、工場整子彈剩落嚟）、🧱 磚（加固路障、工作間、擴建：清大廈、平民做建材時缺磚就拆磚）。',
       '🪵 平民可以做建材（建材房入面快一倍）：據點離下次擴建差得越遠，指揮官派越多人做，儲夠就買多啲地。',
       '🪖 兵唔夠嘅時候，據點會揀平民受訓做民兵（前保安優先，護士變醫護兵、技工變工程兵），用彈藥同建材，受訓半日。',
       '📋 據點會自己決定起乜：加固路障、菜園、工場、醫療站、建材房、鋼板路障、哨塔、擴建。撳地圖 →「🏠 據點詳情」→「🔨 落單」可以加單，你嘅單排第一。',

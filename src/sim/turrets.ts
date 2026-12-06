@@ -5,6 +5,7 @@ import { TILE } from './map';
 import { tileCenter } from './nav';
 import type { World } from './world';
 import { alertZombies } from './world';
+import { hasTech } from './research';
 import { perk, AUTOFEED_TICKS } from './perks';
 
 export interface Turret {
@@ -117,7 +118,7 @@ export function tentStats(world: World) {
     hp: (up ? 70 : 50) * (1 + 0.2 * lv),
     radius: (up ? 4 : 3) * TILE,
     /** hp per tick for a soldier inside */
-    heal: (up ? 0.0035 : 0.002) * (1 + 0.25 * lv),
+    heal: (up ? 0.0035 : 0.002) * (1 + 0.25 * lv) * (hasTech(world, 'antibiotic') ? 1.5 : 1),
     civilians: up,
   };
 }

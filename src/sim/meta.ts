@@ -50,6 +50,7 @@ export function medalsFor(s: WorldState): { total: number; parts: [string, numbe
     ['救人（每 5 個）', Math.floor(s.stats.rescued / 5)],
     ['殺敵（每 100 隻）', Math.floor(s.stats.kills / 100)],
     ['大隻佬（每 3 隻）', Math.floor((s.stats.brutes ?? 0) / 3)],
+    ['🧬 研究出疫苗', s.won ? 20 : 0],
   ];
   return { total: parts.reduce((a, [, n]) => a + n, 0), parts: parts.filter(([, n]) => n > 0) };
 }

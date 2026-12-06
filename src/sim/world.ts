@@ -10,6 +10,10 @@ import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedSt
 import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, towerAt } from './base';
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
 import { Perks, perk } from './perks';
+import type { TechId } from './research';
+import { hasTech } from './research';
+import { expeditionTick, awaySoldiers } from './expedition';
+import type { Expedition } from './expedition';
 import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
 import { runnerStep } from './supply';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
@@ -170,7 +174,14 @@ export interface Base {
   built: number; // tick
   // base automation (missing in older saves; normaliseBase fills them in)
   level?: number; // walls level 1–3
-  materials?: number;
+  materials?: number; // 🪵 wood / planks: walls, repairs, most building
+  research?: { done: TechId[]; points: number; pick?: TechId };
+  samples?: number; // 🧪 virus samples (expeditions) for the vaccine
+  expOrder?: boolean; // player: send an expedition
+  lastExpedition?: number;
+  scrap?: number; // workshop scrap towards the next metal
+  metal?: number; // 🔩 metal: turrets, steel walls, armory research (scavenged, cleared storeys, workshop scrap)
+  brick?: number; // 🧱 bricks: reinforced walls, workplaces, new land (from rubble: cleared storeys, material makers)
   facilities?: Project[];
   sites?: Site[]; // farms / workshops / clinics standing on the land
   project?: Project | null; // what the base is saving materials for
@@ -229,6 +240,8 @@ export interface WorldState {
   zombies: Zombie[];
   crates: Crate[];
   drops: PendingDrop[];
+  expedition?: Expedition; // squad away from the map
+  won?: boolean; // the vaccine was finished
   alarms?: Alarm[]; // tower lookouts' sightings near the base
   stock: Stock[]; // per map.places index
   marker: { x: number; y: number } | null;
@@ -479,6 +492,7 @@ export const classOf = (h: Human) => CLASSES[h.cls ?? 'rifle'];
 export const statsOf = (world: World, h: Human) => {
   const st = upgradedStats(h.cls ?? 'rifle', world.state.upgrades);
   if (h.militia) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
+  if (hasTech(world, 'powder')) st.hit += 0.05;
   if ((h.cls ?? 'rifle') === 'rifle') {
     // armory research and the armory perk: riflemen only
     const f = world.state.base?.facilities ?? [];
@@ -631,7 +645,9 @@ export function buildBase(world: World, placeIdx: number, by?: string, prebuilt 
   const place = map.places[placeIdx];
   state.base = { place: placeIdx, door: place.door, built: state.tick, places: [placeIdx], cleared: { [placeIdx]: 1 } }; // the founders cleared the ground floor
   normaliseBase(state.base);
-  state.base.materials = START_MATERIALS + 8 * perk(state.perks, 'materials'); // furniture and planks from the building itself
+  state.base.materials = START_MATERIALS + 8 * perk(state.perks, 'materials');
+  state.base.brick = 6 + 2 * perk(state.perks, 'materials'); // enough for the first workplaces
+  state.base.metal = 2; // furniture and planks from the building itself
   state.founding = null;
   state.barricades = [];
   const { added } = replanWalls(world, prebuilt);
@@ -783,6 +799,7 @@ export function step(world: World): void {
   if (state.tick % TICKS_PER_DAY === 0) restock(world);
   if (state.base) {
     baseTick(world);
+    expeditionTick(world);
     turretsTick(world);
     tentsTick(world);
     if (state.tick % 30 === 15) assignJobs(world);
@@ -834,7 +851,7 @@ export function step(world: World): void {
 
   // Lose: no soldier on the map and none on the way for 3 game hours.
   // (Followers alone can't fight, so they only buy the player time.)
-  const hasSoldier = state.humans.some((h) => h.kind === 'soldier');
+  const hasSoldier = state.humans.some((h) => h.kind === 'soldier') || awaySoldiers(world) > 0;
   const soldierComing = state.drops.some((d) => d.what === 'soldier');
   if (hasSoldier || soldierComing) state.noSoldierSince = -1;
   else if (state.noSoldierSince < 0) {

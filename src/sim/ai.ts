@@ -556,9 +556,13 @@ export function actSoldier(world: World, h: Human) {
             log(world, { type: 'found', level: 'minor', who: h.name, x: h.x, y: h.y, data: { need: h.need, place: place.name } });
           }
           // houses also have planks and scrap: sometimes a soldier brings some back for the base
-          if (place.kind === 'house' && state.base && !(state.base.places ?? [state.base.place]).includes(h.targetPlace) && world.rng.next() < 0.3) {
-            state.base.materials = (state.base.materials ?? 0) + 1;
-            log(world, { type: 'materials', level: 'minor', who: h.name, x: h.x, y: h.y, data: { n: 1, place: place.name } });
+          // police stations have lockers and car parts: metal
+          const outside = state.base && !(state.base.places ?? [state.base.place]).includes(h.targetPlace);
+          if (outside && state.base && (place.kind === 'house' || place.kind === 'police') && world.rng.next() < 0.3) {
+            const metal = place.kind === 'police' || world.rng.next() < 0.25;
+            if (metal) state.base.metal = (state.base.metal ?? 0) + 1;
+            else state.base.materials = (state.base.materials ?? 0) + 1;
+            log(world, { type: 'materials', level: 'minor', who: h.name, x: h.x, y: h.y, data: { n: 1, place: place.name, metal: metal ? 1 : 0 } });
           }
           h.targetPlace = -1;
           h.action = 'idle';

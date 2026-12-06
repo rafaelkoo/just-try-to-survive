@@ -10,6 +10,9 @@ export type LogType =
   | 'died'
   | 'turned' // died and rose as a zombie
   | 'wave'
+  | 'research' // the lab finished a tech
+  | 'vaccine' // the vaccine is done: the run is won
+  | 'expedition' // expedition squad: left, radio report, back
   | 'floorclear' // soldiers cleared a storey of an owned building
   | 'kills' // kill milestone
   | 'found' // took supplies

@@ -103,6 +103,9 @@ export function clearStep(world: World, h: Human, place: number) {
   (base.cleared ??= {})[place] = c.floor + 1;
   base.clearing = undefined;
   base.materials = (base.materials ?? 0) + 2;
+  base.brick = (base.brick ?? 0) + 1;
+  const gotMetal = world.rng.next() < 0.4;
+  if (gotMetal) base.metal = (base.metal ?? 0) + 1;
   const stock = state.stock[base.place];
   const what = (['food', 'ammo', 'med'] as const)[Math.floor(world.rng.next() * 3)];
   stock[what]++;
@@ -128,6 +131,6 @@ export function clearStep(world: World, h: Human, place: number) {
     who: h.name,
     x: d.x,
     y: d.y,
-    data: { place: p.name, floor: c.floor + 1, floors: placeFloors(p), zombies: c.total, loot: what, found },
+    data: { place: p.name, floor: c.floor + 1, floors: placeFloors(p), zombies: c.total, loot: what, found, metal: gotMetal ? 1 : 0 },
   });
 }

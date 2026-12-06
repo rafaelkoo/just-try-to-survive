@@ -10,6 +10,7 @@ import { World, Human, TICKS_PER_DAY } from '../sim/world';
 import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
 import { BUILD_WORK, BuildKind, SiteKind, INDOOR, placeOfTile, roomTile, workSpot } from '../sim/territory';
 import { turretStats, tentStats } from '../sim/turrets';
+import { splitIcon, iconImage } from '../ui/icons';
 import { roomOpen, floorOfRoom, clearersAt, atDoor } from '../sim/clearing';
 import { Camera } from '../ui/camera';
 import { Projector, Pt } from './projection';
@@ -1181,12 +1182,20 @@ export class Renderer {
     ctx.font = `700 ${Math.max(10, Math.round(11 * Math.min(1.2, pt.s)))}px "PingFang HK","Microsoft JhengHei",system-ui,sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const w = ctx.measureText(text).width + 12;
+    // a leading emoji is drawn as the icon pack's icon
+    const { icon, rest } = splitIcon(text);
+    const isz = icon ? 13 : 0;
+    const tw = ctx.measureText(rest).width;
+    const w = tw + 12 + (icon ? isz + 4 : 0);
     const h = pips >= 0 ? 26 : 18;
     ctx.fillStyle = 'rgba(10,14,21,0.72)';
     ctx.fillRect(pt.x - w / 2, pt.y - 9, w, h);
     ctx.fillStyle = color;
-    ctx.fillText(text, pt.x, pt.y + 0.5);
+    if (icon) {
+      const img = iconImage(icon, color);
+      if (img.complete) ctx.drawImage(img, pt.x - w / 2 + 6, pt.y - isz / 2, isz, isz);
+      ctx.fillText(rest, pt.x + (isz + 4) / 2, pt.y + 0.5);
+    } else ctx.fillText(rest, pt.x, pt.y + 0.5);
     if (pips >= 0) {
       for (let k = 0; k < 5; k++) {
         ctx.fillStyle = k < pips ? color : 'rgba(255,255,255,0.12)';
@@ -1287,7 +1296,7 @@ export class Renderer {
     const x0 = b.x + (b.w - (cols * (sz + gap) - gap)) / 2;
     const yTop = b.y + 6;
     const z = b.height + 0.6;
-    const COL: Record<string, string> = { farm: '#5fbf5a', workshop: '#f0b443', clinic: '#ff5a7e', armory: '#a8c070' };
+    const COL: Record<string, string> = { farm: '#5fbf5a', workshop: '#f0b443', clinic: '#ff5a7e', yard: '#c48a52', armory: '#a8c070' };
     const night = phase === 'night';
     cells.forEach((c, k) => {
       const x = x0 + (k % cols) * (sz + gap);
@@ -1327,6 +1336,10 @@ export class Renderer {
         ctx.beginPath();
         ctx.arc(m.x, m.y, a * 0.8, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (c.kind === 'yard') {
+        // stacked planks
+        ctx.fillRect(m.x - a, m.y - a * 0.7, a * 2, a * 0.45);
+        ctx.fillRect(m.x - a, m.y + a * 0.2, a * 2, a * 0.45);
       } else if (c.kind === 'farm') {
         ctx.beginPath();
         ctx.ellipse(m.x, m.y, a * 0.5, a, 0.6, 0, Math.PI * 2);

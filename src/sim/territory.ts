@@ -10,7 +10,7 @@ import type { World, Barricade } from './world';
 import { roomOpen } from './clearing';
 import { TURRET_REPAIR, turretStats, tentStats } from './turrets';
 
-export type SiteKind = 'farm' | 'workshop' | 'clinic';
+export type SiteKind = 'farm' | 'workshop' | 'clinic' | 'yard';
 export type BuildKind = 'wall' | 'tower' | 'turret' | 'tent' | 'nest' | 'armory' | SiteKind;
 /** Who can build what: class-only buildings. */
 export const BUILDER_CLASS: Partial<Record<BuildKind, string>> = { turret: 'engineer', tent: 'medic', nest: 'sniper' };
@@ -25,7 +25,7 @@ export interface Site {
 /** Workers per site. */
 export const SITE_SLOTS = 3;
 /** The civilian job each site is for. */
-export const SITE_JOB = { farm: 'farm', workshop: 'ammo', clinic: 'med' } as const;
+export const SITE_JOB = { farm: 'farm', workshop: 'ammo', clinic: 'med', yard: 'mats' } as const;
 
 export interface Blueprint {
   tile: number;
@@ -35,9 +35,9 @@ export interface Blueprint {
   queued?: boolean; // ordered by the player: built first
 }
 
-export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, tent: 90, nest: 80, armory: 140, farm: 120, workshop: 120, clinic: 150 };
+export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, tent: 90, nest: 80, armory: 140, farm: 120, workshop: 120, clinic: 150, yard: 100 };
 /** Paid when a builder starts. Work buildings are paid for when the project is placed. */
-export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, turret: 10, tent: 10, nest: 8, armory: 0, farm: 0, workshop: 0, clinic: 0 };
+export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, turret: 10, tent: 10, nest: 8, armory: 0, farm: 0, workshop: 0, clinic: 0, yard: 0 };
 export const STREET = 2; // street width around a block
 export const REPAIR_RATE = 1.5; // wall hp per tick for one civilian
 export const REPAIR_PER_MATERIAL = 25; // hp repaired per material
@@ -217,7 +217,7 @@ export function workSpot(world: World, tile: number): number {
   return i >= 0 ? world.map.places[i].door : tile;
 }
 /** Kinds that go inside buildings, one per floor. */
-export const INDOOR: BuildKind[] = ['farm', 'workshop', 'clinic', 'armory'];
+export const INDOOR: BuildKind[] = ['farm', 'workshop', 'clinic', 'yard', 'armory'];
 /** Rooms in use (built or planned) in one building. */
 export function roomsUsed(world: World, place: number): number[] {
   const base = world.state.base;

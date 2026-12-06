@@ -245,3 +245,25 @@ html, body {
 
 .siterow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }
 .siterow .btn { flex: 0 0 auto; min-height: 36px; padding: 0 12px; font-size: 13px; }
+/* Tactical SVG Icon System — Drop-in replacement for OS emojis in Just Try to Survive */
+.t-ico {
+  display: inline-block;
+  width: 1.18em;
+  height: 1.18em;
+  vertical-align: -0.2em;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.t-ico.c-light  { color: #e6edf5; }
+.t-ico.c-muted  { color: #94a3b8; }
+.t-ico.c-cyan   { color: #38d6f5; filter: drop-shadow(0 0 4px rgba(56, 214, 245, 0.32)); }
+.t-ico.c-amber  { color: #f0b443; filter: drop-shadow(0 0 4px rgba(240, 180, 67, 0.28)); }
+.t-ico.c-green  { color: #4cff50; filter: drop-shadow(0 0 5px rgba(76, 255, 80, 0.34)); }
+.t-ico.c-purple { color: #c060ff; filter: drop-shadow(0 0 5px rgba(192, 96, 255, 0.38)); }
+.t-ico.c-coral  { color: #ff5a7a; filter: drop-shadow(0 0 4px rgba(255, 90, 122, 0.32)); }
+.t-ico.c-orange { color: #ff8c38; filter: drop-shadow(0 0 4px rgba(255, 140, 56, 0.32)); }

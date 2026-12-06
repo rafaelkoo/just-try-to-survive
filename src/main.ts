@@ -1,4 +1,6 @@
 import './style.css';
+import { watchIcons } from './ui/icons';
+watchIcons(document.body); // the icon pack instead of OS emoji, everywhere in the UI
 import { registerSW } from 'virtual:pwa-register';
 import { randomSeed } from './sim/rng';
 import { TILE } from './sim/map';
@@ -304,7 +306,7 @@ function openDropMenu(x: number, y: number) {
     ] as const;
     hud.sheet(
       '🔨 喺度起',
-      `建材 ${s.base?.materials ?? 0}。起嘅時候先扣建材；平民會行過嚟起（炮台要工程兵、帳篷要醫護兵）。菜園 / 工場 / 醫療站要撳據點嘅大廈，起喺大廈入面。`,
+      `建材 ${s.base?.materials ?? 0}。起嘅時候先扣建材；平民會行過嚟起（炮台要工程兵、帳篷要醫護兵）。菜園 / 工場 / 醫療站 / 建材房要撳據點嘅大廈，起喺大廈入面。`,
       [
         ...kinds.map(([k, label]) => {
           const why = placeProblem(world, k, tile);
@@ -332,6 +334,7 @@ function openDropMenu(x: number, y: number) {
       ['farm', '🌱 菜園'],
       ['workshop', '🔧 工場'],
       ['clinic', '⛑ 醫療站'],
+      ['yard', '🪵 建材房'],
     ] as const;
     const free = floorsFree(place);
     hud.sheet(
@@ -527,7 +530,7 @@ function updatePanel() {
   };
   actions.append(followBtn);
   if (h.kind === 'civilian' && h.recruited && world.state.base && h.job !== 'train') {
-    const order: (Job | undefined)[] = [undefined, 'farm', 'ammo', 'build', 'med', 'supply'];
+    const order: (Job | undefined)[] = [undefined, 'farm', 'ammo', 'build', 'mats', 'med', 'supply'];
     const jobBtn = el('button', h.jobLock ? 'btn on' : 'btn', h.jobLock ? `📌 ${JOB_LABEL[h.jobLock]}` : '🤖 指揮官派工');
     jobBtn.onclick = () => {
       let next = order[(order.indexOf(h.jobLock) + 1) % order.length];
@@ -542,7 +545,7 @@ function updatePanel() {
   p.append(actions);
 }
 
-const SITE_NAME = { farm: '🌱 菜園', workshop: '🔧 工場', clinic: '⛑ 醫療站' } as const;
+const SITE_NAME = { farm: '🌱 菜園', workshop: '🔧 工場', clinic: '⛑ 醫療站', yard: '🪵 建材房' } as const;
 function siteName(tile: number) {
   const st = world.state.base?.sites?.find((x) => x.tile === tile);
   const i = placeOfTile(world.map, tile);
@@ -782,7 +785,7 @@ function openBase(back: () => void) {
     ws.append(row);
   }
   for (const bp of building) ws.append(el('div', 'line', `🏗 ${SITE_NAME[bp.kind as 'farm']} 起緊 ${Math.round((bp.work / (bp.kind === 'clinic' ? 150 : 120)) * 100)}%`));
-  ws.append(el('div', 'muted', `上限：菜園 ${siteLimit(world, 'farm')}、工場 ${siteLimit(world, 'workshop')}、醫療站 1。撳掣轉：自動 → 長開 → 停用`));
+  ws.append(el('div', 'muted', `AI 上限：菜園 ${siteLimit(world, 'farm')}、工場 ${siteLimit(world, 'workshop')}、建材房 ${siteLimit(world, 'yard')}、醫療站 1（你自己起就只受清咗嘅層數限制）。撳掣轉：自動 → 長開 → 停用`));
 
   // buildings owned
   const bl = section('建築');
@@ -809,7 +812,7 @@ function openBase(back: () => void) {
   const beds = baseCapacity(world);
   const pp = section(`平民　${civN} 人　🛏 床位 ${beds}${civN > beds ? `（${civN - beds} 人瞓走廊，做嘢慢一半）` : ''}`);
   const jobs = el('div', 'chips2');
-  for (const j of ['farm', 'ammo', 'build', 'med', 'supply', 'train'] as Job[]) {
+  for (const j of ['farm', 'ammo', 'build', 'mats', 'med', 'supply', 'train'] as Job[]) {
     const n = workers.filter((h) => h.job === j).length;
     if (n) jobs.append(chip(`${JOB_LABEL[j]} ×${n}`));
   }
@@ -1111,9 +1114,10 @@ function showHelp(after: () => void) {
       '🧱 據點會封街口：路障同哨塔先畫藍圖，平民要親身行去起，用建材。據點佔幾個街區，夠兵守先會擴建。',
       '🙋 倖存者唔多，據點要靠糧食收人：有空位又有多餘糧，就會用 2 份糧收留一個（4 個鐘後到），好似 AoE 主城出農民；你都可以落單。',
       '🏘 擴建：AI 會自己揀隔籬邊個街區收；你都可以撳貼住據點嘅建築揀「收埋」，或者喺「🔨 落單」揀。',
-      '🔨 撳據點範圍入面（淡藍色地）可以揀「喺度起建築」，自己決定菜園、工場、醫療站、哨塔擺邊；唔理就由 AI 自己擺。',
+      '🔨 撳據點範圍入面（淡藍色地）可以揀「喺度起建築」，自己決定哨塔、炮台、帳篷擺邊；撳據點大廈可以喺入面起菜園、工場、醫療站、建材房；唔理就由 AI 自己擺。',
+      '🪵 平民可以做建材（建材房入面快一倍）：據點離下次擴建差得越遠，指揮官派越多人做，儲夠就買多啲地。',
       '🪖 兵唔夠嘅時候，據點會揀平民受訓做民兵（前保安優先，護士變醫護兵、技工變工程兵），用彈藥同建材，受訓半日。',
-      '📋 據點會自己決定起乜：加固路障、菜園、工場、醫療站、鋼板路障、哨塔、擴建。撳地圖 →「🏠 據點詳情」→「🔨 落單」可以加單，你嘅單排第一。',
+      '📋 據點會自己決定起乜：加固路障、菜園、工場、醫療站、建材房、鋼板路障、哨塔、擴建。撳地圖 →「🏠 據點詳情」→「🔨 落單」可以加單，你嘅單排第一。',
       '📻 每日朝早會有一班倖存者出現，平時亦會陸續有人；有據點之後，部分人會自己行去據點加入。',
       '🗼 據點會起哨塔，隊長會派兵上塔（狙擊手優先），夜晚或者有危險就全部上。',
       '🚨 塔上面嘅兵睇到探照燈照到嘅範圍（建築物會擋住）。見到喪屍入據點或者埋緊嚟就會發警報：附近平民走去主建築門口躲，得閒嘅兵會過去頂住。',

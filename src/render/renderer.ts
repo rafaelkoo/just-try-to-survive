@@ -110,6 +110,7 @@ export class Renderer {
   private lightning = 0;
   private nextBolt = 4000;
   private lastNow = 0;
+  private alarmsNow: { x: number; y: number; n: number; inside: boolean; t: number; tower: number }[] = [];
 
   constructor(private canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d', { alpha: false });
@@ -268,6 +269,7 @@ export class Renderer {
     const pos = (e: { x: number; y: number; px: number; py: number }) => ({ x: e.px + (e.x - e.px) * alpha, y: e.py + (e.y - e.py) * alpha });
 
     this.updateEffects(world, now, dt, weather);
+    this.alarmsNow = state.alarms ?? [];
 
     // sky / void
     const bg = ctx.createLinearGradient(0, 0, 0, H);
@@ -600,6 +602,47 @@ export class Renderer {
       }
     }
 
+    // tower alarms: red line from the lookout, pulsing ring and a warning mark where they are
+    for (const a of this.alarmsNow) {
+      const age = (state.tick - a.t) / 40;
+      const fade = Math.max(0.25, 1 - age);
+      const tw = tileCenter(map, a.tower);
+      const from = P.project(tw.x, tw.y, TOWER_Z);
+      const g = P.project(a.x, a.y, this.gz(a.x, a.y) + 1);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255,79,109,${0.55 * fade})`;
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(g.x, g.y); ctx.stroke();
+      ctx.setLineDash([]);
+      const p = (now / 900) % 1;
+      ctx.strokeStyle = `rgba(255,79,109,${(1 - p) * 0.9 * fade})`;
+      ctx.lineWidth = 2;
+      this.ellipse(g, 2.5 * TILE + p * 2 * TILE);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255,79,109,${0.85 * fade})`;
+      this.ellipse(g, 2.5 * TILE);
+      ctx.stroke();
+      const top = P.project(a.x, a.y, 22);
+      const r = 8 * Math.max(0.8, top.s);
+      ctx.fillStyle = a.inside ? `rgba(255,79,109,${0.95 * fade})` : `rgba(245,184,65,${0.95 * fade})`;
+      ctx.beginPath();
+      ctx.moveTo(top.x, top.y - r);
+      ctx.lineTo(top.x + r * 0.95, top.y + r * 0.7);
+      ctx.lineTo(top.x - r * 0.95, top.y + r * 0.7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#14080b';
+      ctx.font = `800 ${Math.round(r * 1.1)}px system-ui,sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', top.x, top.y + r * 0.12);
+      ctx.fillStyle = '#ffe1e6';
+      ctx.font = `700 ${Math.max(10, Math.round(10 * top.s))}px system-ui,sans-serif`;
+      ctx.fillText(`${a.n}`, top.x + r * 1.6, top.y);
+      ctx.restore();
+    }
+
     // selection
     if (selected) this.drawSelection(world, selected, pos(selected), opt.debug, cam.zoom);
 
@@ -630,7 +673,7 @@ export class Renderer {
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, W, H);
 
-    return weather !== 'clear' || this.fires.length > 0 || this.lightning > 0 || this.ripples.length > 0 || state.marker !== null;
+    return this.alarmsNow.length > 0 || weather !== 'clear' || this.fires.length > 0 || this.lightning > 0 || this.ripples.length > 0 || state.marker !== null;
   }
 
   // ── effects bookkeeping ──
@@ -784,6 +827,11 @@ export class Renderer {
       const r = f.r * 4.4 * this.flick(f, now);
       const d = Math.hypot(wx - f.x, wy - f.y);
       if (d < r) lit = Math.max(lit, (1 - d / r) * 1.15);
+    }
+    // whatever a lookout called out stays marked
+    for (const a of this.alarmsNow) {
+      const d = Math.hypot(wx - a.x, wy - a.y);
+      if (d < 3 * TILE) lit = Math.max(lit, 0.75 * (1 - d / (3 * TILE)) + 0.25);
     }
     if (this.lightning > 0.02) lit = Math.max(lit, this.lightning * 0.95);
     return Math.min(1, lit);

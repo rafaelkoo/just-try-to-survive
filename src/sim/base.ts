@@ -489,6 +489,10 @@ function buildOrder(world: World) {
       if (available(world).includes(o)) {
         base.project = o;
         base.fromPlayer = true;
+        if (o === 'annex' && !(base.annexByPlayer && annexCandidates(world).includes(base.annexTarget ?? -1))) {
+          base.annexTarget = pickAnnex(world);
+          base.annexByPlayer = false;
+        }
       }
     }
   }
@@ -529,7 +533,10 @@ function buildOrder(world: World) {
     if (!pick) return;
     base.project = pick;
     base.fromPlayer = false;
-    if (pick === 'annex') base.annexTarget = pickAnnex(world);
+    if (pick === 'annex' && !(base.annexByPlayer && annexCandidates(world).includes(base.annexTarget ?? -1))) {
+      base.annexTarget = pickAnnex(world);
+      base.annexByPlayer = false;
+    }
     const leader = state.humans.find((h) => h.kind === 'soldier');
     const target = pick === 'annex' ? world.map.places[base.annexTarget!].name : '';
     log(world, { type: 'plan', level: 'minor', who: leader?.name, data: { project: pick, cost: projectCost(world, pick), target } });
@@ -577,6 +584,7 @@ function completeProject(world: World, p: Project) {
       });
     }
     base.annexTarget = undefined;
+    base.annexByPlayer = false;
     return;
   }
   if (isSiteKind(p)) {
@@ -642,6 +650,28 @@ function sitesFull(world: World, k: SiteKind) {
   const job = SITE_JOB[k];
   const at = world.state.humans.filter((h) => h.kind === 'civilian' && h.job === job && h.site !== undefined && h.site >= 0).length;
   return at >= sites.length * SITE_SLOTS;
+}
+
+/** Blocks the base could take next (next door to its land), with what each would add. */
+export function annexChoices(world: World): { place: number; name: string; bonus: string }[] {
+  if (!world.state.base || ownedPlaces(world).length >= MAX_BASE_SIZE) return [];
+  return annexCandidates(world).map((i) => ({ place: i, name: world.map.places[i].name, bonus: ANNEX_BONUS[world.map.places[i].kind] }));
+}
+
+/** Player: take this block next. The base saves materials for it before its own plans. */
+export function chooseAnnex(world: World, place: number): string | null {
+  const base = world.state.base;
+  if (!base) return '未有據點';
+  normaliseBase(base);
+  if (base.places!.length >= MAX_BASE_SIZE) return `據點已經最大（${MAX_BASE_SIZE} 個街區）`;
+  if (base.places!.includes(place)) return '已經係據點嘅';
+  if (!annexCandidates(world).includes(place)) return '要貼住據點範圍先收得';
+  base.annexTarget = place;
+  base.annexByPlayer = true;
+  if (base.project === 'annex') return null; // already saving for a block: now it's this one
+  if (base.project && !base.fromPlayer) base.project = null; // shelve the AI's own plan
+  if (!base.orders!.includes('annex')) base.orders!.unshift('annex');
+  return null;
 }
 
 export function queueOrder(world: World, p: Project): boolean {

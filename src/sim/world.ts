@@ -9,6 +9,7 @@ import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads'
 import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedStats } from './classes';
 import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, towerAt } from './base';
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
+import { Alarm, towerWatch, nearAlarm, ALARM_FLEE } from './alarm';
 import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage } from './territory';
 
 // ── tuning ──────────────────────────────────────────────────────────────
@@ -58,7 +59,8 @@ export type Action =
   | 'treat' // medic heals a squad-mate
   | 'repair' // fix the base's barricades
   | 'found' // set up a stronghold at a building
-  | 'man'; // stand guard on a tower
+  | 'man' // stand guard on a tower
+  | 'alarm'; // answer a tower lookout's alarm
 export type Priority = 'balanced' | 'rescue' | 'scavenge' | 'defend';
 export type Phase = 'deploy' | 'play' | 'over';
 
@@ -170,6 +172,7 @@ export interface Base {
   places?: number[]; // every building the base owns (first = the main one, holds the store)
   size?: number; // = places.length: worker places, storage and towers grow with it
   annexTarget?: number; // block the base is saving up to buy
+  annexByPlayer?: boolean; // the player picked that block
   blueprints?: Blueprint[]; // walls / towers waiting for builders
   orders?: Project[]; // player's build orders, done before the AI's own plan
   trainOrders?: number; // militia the player asked for
@@ -212,6 +215,7 @@ export interface WorldState {
   zombies: Zombie[];
   crates: Crate[];
   drops: PendingDrop[];
+  alarms?: Alarm[]; // tower lookouts' sightings near the base
   stock: Stock[]; // per map.places index
   marker: { x: number; y: number } | null;
   nextSpawn: number;
@@ -769,6 +773,7 @@ export function step(world: World): void {
   // layer 2: squads re-form every 30 ticks, leaders hand out roles every 10
   if (state.tick % 30 === 1) updateSquads(world);
   if (state.tick % 10 === 0) assignRoles(world);
+  if (state.tick % 10 === 5) towerWatch(world);
   if (state.tick % 20 === 0) shareSupplies(world);
 
   for (const h of state.humans) {
@@ -912,6 +917,33 @@ function actCivilian(world: World, h: Human) {
     moveToward(world, h, h.x + (ax / len) * 20, h.y + (ay / len) * 20, SPEED.civilianFlee);
     h.path = [];
     return;
+  }
+
+  // a lookout's alarm close by: drop the work and run for the main building
+  if (h.recruited && state.base) {
+    const a = nearAlarm(world, h.x, h.y, ALARM_FLEE);
+    if (a) {
+      const door = tileCenter(map, state.base.door);
+      const toDoor = Math.hypot(door.x - h.x, door.y - h.y);
+      const alarmToDoor = Math.hypot(door.x - a.x, door.y - a.y);
+      // hide at the door unless the alarm is right there; then just move away from it
+      if (alarmToDoor > 4 * TILE && toDoor > 1.5 * TILE) {
+        if (h.path.length === 0 || (state.tick + h.id) % 20 === 0) pathTo(world, h, state.base.door);
+        followPath(world, h, SPEED.civilianFlee);
+        h.targetId = -1;
+        return;
+      }
+      if (alarmToDoor <= 4 * TILE) {
+        const ax = h.x - a.x;
+        const ay = h.y - a.y;
+        const len = Math.hypot(ax, ay) || 1;
+        moveToward(world, h, h.x + (ax / len) * 20, h.y + (ay / len) * 20, SPEED.civilianFlee);
+        h.path = [];
+        h.targetId = -1;
+        return;
+      }
+      return; // at the door: wait it out
+    }
   }
 
   if (h.recruited) {

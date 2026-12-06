@@ -42,6 +42,7 @@ export type LogType =
   | 'trained' // a civilian became a soldier
   | 'recruit' // the base spends food to take in a survivor
   | 'recruited' // a survivor taken in arrives
+  | 'alarm' // a tower lookout spots zombies coming in
   | 'nosoldier' // last soldier died: airdrop one soon or lose
   | 'over';
 

@@ -8,6 +8,7 @@ import { PROJECTS, Project, JOB_LABEL, Job } from '../sim/base';
 import { SKILL_LABEL, Skill } from '../sim/skills';
 
 const ACTION_LABEL: Record<string, string> = {
+  alarm: '🚨 去警報位置',
   idle: '巡邏',
   fight: '戰鬥',
   flee: '撤退',
@@ -116,6 +117,8 @@ export function logText(e: LogEvent): string {
       return `🧱 所有街口封好晒（${d.walls} 個路障），據點圍起咗`;
     case 'train':
       return `🪖 ${e.who}（${SKILL_LABEL[d.skill as Skill]}）開始受訓做民兵${d.player ? '（你落嘅單）' : ''}`;
+    case 'alarm':
+      return `🚨 ${e.who}喺哨塔見到 ${d.n} 隻喪屍${d.inside ? `已經入咗據點（${d.dir}面）` : `由${d.dir}面埋緊嚟`}，通知晒下面`;
     case 'recruit':
       return `📻 據點用 ${d.food} 份糧收留緊一個倖存者${d.player ? '（你落嘅單）' : ''}，4 個鐘後到`;
     case 'recruited':

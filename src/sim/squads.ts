@@ -134,6 +134,11 @@ function upsert(board: BoardEntry[], e: BoardEntry) {
   else board.push(e);
 }
 
+/** A tower lookout's alarm goes onto every squad's board. */
+export function postThreat(world: World, x: number, y: number, n: number, by: string) {
+  for (const squad of world.state.squads) upsert(squad.board, { kind: 'threat', x, y, id: -1, n, by, t: world.state.tick });
+}
+
 /** A soldier writes what it can see onto its squad's board. Called every decision (0.5 s). */
 export function writeBoard(world: World, h: Human, nearZombies: number) {
   const { state } = world;

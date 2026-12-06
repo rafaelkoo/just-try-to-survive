@@ -32,7 +32,7 @@ import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind } from './sim/map';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS } from './sim/base';
+import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
 import { SITE_SLOTS, SITE_JOB } from './sim/territory';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { MAX_BASE_SIZE } from './sim/world';
@@ -330,6 +330,17 @@ function openDropMenu(x: number, y: number) {
     const buttons = [
       ...(s.base ? [{ label: '🏠 據點詳情', onClick: () => openBase(resume) }] : []),
       ...(onLand ? [{ label: '🔨 喺度起建築', onClick: () => buildHere(resume) }] : []),
+      ...annexChoices(world)
+        .filter((c) => c.place === basePlace)
+        .map((c) => ({
+          label: `🏘 收埋${c.name}（${c.bonus}）　${projectCost(world, 'annex')} 建材`,
+          onClick: () => {
+            const err = chooseAnnex(world, c.place);
+            hud.toast(err ?? `據點會儲建材收${c.name}`);
+            dirty = true;
+            resume();
+          },
+        })),
       { label: `🪖 空降新兵　$${solPrice} 起`, disabled: s.money < solPrice, onClick: () => pickClass(resume) },
       { label: `🔫 彈藥箱　$${PRICES.ammo}`, disabled: s.money < PRICES.ammo, onClick: () => (drop('ammo', '彈藥箱'), resume()) },
       { label: `✚ 醫療箱　$${PRICES.med}`, disabled: s.money < PRICES.med, onClick: () => (drop('med', '醫療箱'), resume()) },
@@ -679,7 +690,7 @@ function openBase(back: () => void) {
   const pj = section('工程');
   if (b.project) {
     const cost = projectCost(world, b.project);
-    const target = b.project === 'annex' && b.annexTarget !== undefined && b.annexTarget >= 0 ? `：${world.map.places[b.annexTarget].name}` : '';
+    const target = b.project === 'annex' && b.annexTarget !== undefined && b.annexTarget >= 0 ? `：${world.map.places[b.annexTarget].name}${b.annexByPlayer ? '（你揀嘅）' : '（AI 揀嘅）'}` : '';
     pj.append(el('div', 'line', `${PROJECTS[b.project].label}${target}　${b.materials ?? 0}/${cost} 建材`), meter((b.materials ?? 0) / cost));
     pj.append(el('div', 'muted', PROJECTS[b.project].desc));
   } else {
@@ -801,7 +812,16 @@ function openOrders(back: () => void) {
           openOrders(back);
         },
       },
-      ...projects.map((p) => ({
+      ...annexChoices(world).map((c) => ({
+        label: `🏘 收埋${c.name}（${c.bonus}）　${projectCost(world, 'annex')} 建材${b.annexByPlayer && b.annexTarget === c.place ? '（已揀）' : ''}`,
+        disabled: b.annexByPlayer && b.annexTarget === c.place,
+        onClick: () => {
+          const err = chooseAnnex(world, c.place);
+          hud.toast(err ?? `排咗隊：收埋${c.name}`);
+          openOrders(back);
+        },
+      })),
+      ...projects.filter((p) => p !== 'annex').map((p) => ({
         label: `${PROJECTS[p].label}　${projectCost(world, p)} 建材${(b.orders ?? []).includes(p) ? '（已排）' : ''}`,
         disabled: (b.orders ?? []).includes(p),
         onClick: () => {
@@ -1012,11 +1032,13 @@ function showHelp(after: () => void) {
       '👥 救返嚟嘅平民會喺據點做嘢：種菜、整子彈、起路障、整藥。每個平民以前有份工（農夫、技工、地盤佬、護士、前保安），做返本行快 50%。平民越多，生產越快；但佢哋都要食據點啲糧。',
       '🧱 據點會封街口：路障同哨塔先畫藍圖，平民要親身行去起，用建材。據點佔幾個街區，夠兵守先會擴建。',
       '🙋 倖存者唔多，據點要靠糧食收人：有空位又有多餘糧，就會用 2 份糧收留一個（4 個鐘後到），好似 AoE 主城出農民；你都可以落單。',
+      '🏘 擴建：AI 會自己揀隔籬邊個街區收；你都可以撳貼住據點嘅建築揀「收埋」，或者喺「🔨 落單」揀。',
       '🔨 撳據點範圍入面（淡藍色地）可以揀「喺度起建築」，自己決定菜園、工場、醫療站、哨塔擺邊；唔理就由 AI 自己擺。',
       '🪖 兵唔夠嘅時候，據點會揀平民受訓做民兵（前保安優先，護士變醫護兵、技工變工程兵），用彈藥同建材，受訓半日。',
       '📋 據點會自己決定起乜：加固路障、菜園、工場、醫療站、鋼板路障、哨塔、擴建。撳地圖 →「🏠 據點詳情」→「🔨 落單」可以加單，你嘅單排第一。',
       '📻 每日朝早會有一班倖存者出現，平時亦會陸續有人；有據點之後，部分人會自己行去據點加入。',
       '🗼 據點會起哨塔，隊長會派兵上塔（狙擊手優先），夜晚或者有危險就全部上。',
+      '🚨 塔上面嘅兵睇到探照燈照到嘅範圍（建築物會擋住）。見到喪屍入據點或者埋緊嚟就會發警報：附近平民走去主建築門口躲，得閒嘅兵會過去頂住。',
       '🤖 選單入面嘅「自動指揮」開咗（預設開）就由 AI 用錢空投兵同物資，你可以淨係睇；想自己控制就閂咗佢。',
       '🦍 第 3 日開始有大隻佬（好硬、打爛路障快），第 4 日開始有爆炸屍（近身會爆，連喪屍都炸埋）。',
       '🎖 每局完結攞勳章，用嚟解鎖狙擊手、醫護兵、工程兵同新地圖。',

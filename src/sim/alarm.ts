@@ -1,0 +1,151 @@
+// Tower lookouts: a soldier standing on a tower watches as far as the searchlight reaches.
+// Buildings block the view. Zombies coming at the base (or already inside it) raise an
+// alarm: civilians near it run for the main building, free soldiers go to meet it, and
+// every squad's blackboard gets the threat.
+import { TILE, T } from './map';
+import { tileCenter, tileIndex } from './nav';
+import type { World, Human } from './world';
+import { log, insideBase } from './world';
+import { towerAt } from './base';
+import { borderTiles } from './territory';
+import { postThreat } from './squads';
+
+/** How far a lookout sees: the searchlight's reach. */
+export const WATCH_RANGE = 22 * TILE;
+/** Zombies this close to the land count as coming in. */
+const APPROACH = 6 * TILE;
+/** How long an alarm stays up without being seen again. */
+export const ALARM_TTL = 40;
+/** Civilians this close to an alarm run inside. */
+export const ALARM_FLEE = 7 * TILE;
+/** …unless the zombies are still outside the walls: then only this close. */
+const ALARM_NEAR_WALL = 3.5 * TILE;
+
+export interface Alarm {
+  x: number;
+  y: number;
+  /** where defenders should stand: the alarm itself if it's inside, else the wall line nearest it */
+  gx: number;
+  gy: number;
+  n: number; // zombies seen there
+  inside: boolean; // already within the walls
+  t: number; // tick last seen
+  tower: number; // tower tile that saw it
+  by: string; // lookout's name
+}
+
+/** Line of sight on the tile map: buildings block, everything else is see-through. */
+export function canSee(world: World, x0: number, y0: number, x1: number, y1: number): boolean {
+  const { map } = world;
+  const d = Math.hypot(x1 - x0, y1 - y0);
+  const steps = Math.ceil(d / (TILE / 2));
+  const start = tileIndex(map, x0, y0);
+  const end = tileIndex(map, x1, y1);
+  for (let i = 1; i < steps; i++) {
+    const t = tileIndex(map, x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps);
+    if (t === start || t === end) continue;
+    if (map.tiles[t] === T.Building) return false;
+  }
+  return true;
+}
+
+const DIRS = ['東', '東南', '南', '西南', '西', '西北', '北', '東北'];
+function direction(fromX: number, fromY: number, x: number, y: number) {
+  const a = Math.atan2(y - fromY, x - fromX);
+  return DIRS[(Math.round(a / (Math.PI / 4)) + 8) % 8];
+}
+
+/** Every 10 ticks: lookouts scan, alarms are raised, old ones fade. */
+export function towerWatch(world: World) {
+  const { state, map } = world;
+  const base = state.base;
+  state.alarms = (state.alarms ?? []).filter((a) => state.tick - a.t <= ALARM_TTL);
+  if (!base?.towers?.length) return;
+  const border = borderTiles(world).map((t) => tileCenter(map, t));
+  const home = tileCenter(map, base.door);
+
+  for (const tw of base.towers) {
+    const guard = state.humans.find((h) => h.id === tw.guard && h.kind === 'soldier');
+    if (!guard || towerAt(world, guard)?.tile !== tw.tile) continue; // nobody up there yet
+    const c = tileCenter(map, tw.tile);
+    // group what this lookout can see into 4-tile cells
+    const cells = new Map<number, { x: number; y: number; n: number; inside: boolean }>();
+    for (const z of state.zombies) {
+      if (Math.abs(z.x - c.x) > WATCH_RANGE || Math.abs(z.y - c.y) > WATCH_RANGE) continue;
+      if (Math.hypot(z.x - c.x, z.y - c.y) > WATCH_RANGE) continue;
+      const inside = insideBase(world, z.x, z.y);
+      if (!inside && !border.some((b) => Math.abs(b.x - z.x) + Math.abs(b.y - z.y) < APPROACH * 1.2 && Math.hypot(b.x - z.x, b.y - z.y) < APPROACH)) continue;
+      if (!canSee(world, c.x, c.y, z.x, z.y)) continue;
+      const key = Math.floor(z.x / (4 * TILE)) * 10000 + Math.floor(z.y / (4 * TILE));
+      const cell = cells.get(key);
+      if (cell) {
+        cell.x += z.x;
+        cell.y += z.y;
+        cell.n++;
+        cell.inside ||= inside;
+      } else cells.set(key, { x: z.x, y: z.y, n: 1, inside });
+    }
+    for (const cell of cells.values()) {
+      const x = cell.x / cell.n;
+      const y = cell.y / cell.n;
+      let gx = x;
+      let gy = y;
+      if (!cell.inside) {
+        let bd = Infinity;
+        for (const b of border) {
+          const d = Math.hypot(b.x - x, b.y - y);
+          if (d < bd) (bd = d), (gx = b.x), (gy = b.y);
+        }
+      }
+      const old = state.alarms.find((a) => Math.hypot(a.x - x, a.y - y) < 5 * TILE);
+      if (old) {
+        Object.assign(old, { x, y, gx, gy, n: Math.max(cell.n, old.n), inside: cell.inside || old.inside, t: state.tick, tower: tw.tile, by: guard.name });
+        continue;
+      }
+      state.alarms.push({ x, y, gx, gy, n: cell.n, inside: cell.inside, t: state.tick, tower: tw.tile, by: guard.name });
+      postThreat(world, x, y, cell.n, guard.name);
+      // shout it once per new spot (a handful of stragglers is only a minor note)
+      log(world, {
+        type: 'alarm',
+        level: cell.inside || cell.n >= 8 ? 'major' : 'minor',
+        who: guard.name,
+        x,
+        y,
+        data: { n: cell.n, inside: cell.inside ? 1 : 0, dir: direction(home.x, home.y, x, y) },
+      });
+    }
+  }
+}
+
+/** The closest live alarm within `range` of a point, if any. */
+export function nearAlarm(world: World, x: number, y: number, range: number): Alarm | undefined {
+  let best: Alarm | undefined;
+  let bd = range;
+  for (const a of world.state.alarms ?? []) {
+    const d = Math.hypot(a.x - x, a.y - y);
+    // outside the walls they only scare people right by that wall
+    if (!a.inside && d > ALARM_NEAR_WALL) continue;
+    if (d < bd) {
+      bd = d;
+      best = a;
+    }
+  }
+  return best;
+}
+
+/** The alarm this soldier should answer: nearest one that isn't already covered. */
+export function alarmFor(world: World, h: Human): Alarm | undefined {
+  const { state } = world;
+  let best: Alarm | undefined;
+  let bd = 28 * TILE;
+  for (const a of state.alarms ?? []) {
+    const d = Math.hypot(a.gx - h.x, a.gy - h.y);
+    if (d > bd) continue;
+    // enough soldiers already there (one per ~4 zombies, at least one)?
+    const there = state.humans.filter((o) => o.kind === 'soldier' && o.id !== h.id && Math.hypot(o.x - a.gx, o.y - a.gy) < 5 * TILE).length;
+    if (there >= Math.max(1, Math.ceil(a.n / 4))) continue;
+    bd = d;
+    best = a;
+  }
+  return best;
+}

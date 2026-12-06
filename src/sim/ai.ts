@@ -26,6 +26,7 @@ import {
 import { writeBoard, squadOf, knownThreatNear } from './squads';
 import { pickBaseSite, wallMax, towerBonus, towerAt, FOUND_WORK } from './base';
 import { nextJobFor, workOn, wallCoverage } from './territory';
+import { alarmFor } from './alarm';
 
 type Weights = Record<'fight' | 'flee' | 'scavenge' | 'rescue' | 'order', number>;
 
@@ -103,7 +104,7 @@ export function decideSoldier(world: World, h: Human) {
   const cls = statsOf(world, h);
   const canShoot = h.ammo >= cls.ammoPerShot;
   const s: Record<Action, number> = {
-    fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, support: 0, treat: 0, repair: 0, found: 0, man: 0, idle: 0.08,
+    fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, support: 0, treat: 0, repair: 0, found: 0, man: 0, alarm: 0, idle: 0.08,
   };
   writeBoard(world, h, t.near);
   const squad = squadOf(state, h);
@@ -198,6 +199,12 @@ export function decideSoldier(world: World, h: Human) {
 
   // tower duty: go up and stay up (the leader's call)
   if (h.role === 'tower' && h.roleTarget !== undefined && h.roleTarget >= 0) s.man = 0.75;
+
+  // a lookout raised the alarm: go meet it (not the lookouts themselves, not when hurt or dry)
+  const alarm = h.role !== 'tower' && h.hp > 0.4 && h.ammo > 0.2 ? alarmFor(world, h) : undefined;
+  if (alarm && Math.hypot(alarm.gx - h.x, alarm.gy - h.y) > 3 * TILE) {
+    s.alarm = (0.5 + (alarm.inside ? 0.25 : 0) + Math.min(0.15, alarm.n * 0.02)) * w.fight;
+  }
 
   // role bonus: the leader's plan nudges scores, it doesn't override them
   if (h.role === 'scavenger' && s.scavenge > 0) s.scavenge += 0.25;
@@ -320,6 +327,12 @@ export function decideSoldier(world: World, h: Human) {
       h.reason = towerAt(world, h) ? '喺哨塔睇守' : '隊長叫我上哨塔';
       if (!towerAt(world, h) && (prev !== 'man' || h.path.length === 0)) pathTo(world, h, h.roleTarget!);
       break;
+    case 'alarm': {
+      const a = alarm!;
+      h.reason = `${a.by}喺哨塔見到 ${a.n} 隻喪屍${a.inside ? '入咗據點，過去清咗佢' : '埋緊嚟，去嗰邊路障度頂住'}`;
+      if (prev !== 'alarm' || h.path.length === 0 || state.tick % 15 === 0) pathTo(world, h, nearestWalkable(world.map, a.gx, a.gy));
+      break;
+    }
     case 'support':
       h.reason = `隊長叫我去支援${mate!.name}`;
       if (prev !== 'support' || h.path.length === 0 || state.tick % 15 === 0) pathTo(world, h, tileIndex(world.map, mate!.x, mate!.y));
@@ -560,6 +573,7 @@ export function actSoldier(world: World, h: Human) {
 
     case 'order':
     case 'support':
+    case 'alarm':
       followPath(world, h, SPEED.soldier);
       snapShot();
       break;

@@ -173,6 +173,8 @@ export interface Base {
   blueprints?: Blueprint[]; // walls / towers waiting for builders
   orders?: Project[]; // player's build orders, done before the AI's own plan
   trainOrders?: number; // militia the player asked for
+  recruitDone?: number; // tick the next survivor taken in arrives (-1 / undefined: none coming)
+  recruitOrders?: number; // survivors the player asked for
   fromPlayer?: boolean; // current project came from the player
   repairDebt?: number; // fraction of a material owed for repairs
   towers?: { tile: number; guard: number }[]; // guard = soldier id or -1

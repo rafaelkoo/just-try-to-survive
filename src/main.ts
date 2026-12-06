@@ -31,7 +31,7 @@ import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind } from './sim/map';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit } from './sim/base';
+import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, queueRecruit, RECRUIT_FOOD } from './sim/base';
 import { SITE_SLOTS, SITE_JOB } from './sim/territory';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { MAX_BASE_SIZE } from './sim/world';
@@ -714,6 +714,8 @@ function openBase(back: () => void) {
   // orders the player has queued
   const queued = (b.orders ?? []).map((o) => PROJECTS[o].label);
   if (b.trainOrders) queued.push(`🪖 民兵 ×${b.trainOrders}`);
+  if (b.recruitOrders) queued.push(`🙋 平民 ×${b.recruitOrders}`);
+  if (b.recruitDone !== undefined && b.recruitDone >= 0) queued.push(`📻 收留緊（${Math.max(0, Math.ceil((b.recruitDone - world.state.tick) / 60))} 個鐘後到）`);
   if (queued.length) section('你落咗嘅單').append(el('div', 'line', queued.join('　')));
 
   hud.sheet(
@@ -748,6 +750,14 @@ function openOrders(back: () => void) {
     '🔨 落單',
     'AI 照樣自己決定做乜，你落嘅單排第一。',
     [
+      {
+        label: `🙋 收留 1 個平民　${RECRUIT_FOOD} 糧${b.recruitOrders ? `（排緊 ${b.recruitOrders}）` : ''}`,
+        onClick: () => {
+          queueRecruit(world);
+          hud.toast(`排咗隊：夠糧就收留，8 個鐘後到`);
+          openOrders(back);
+        },
+      },
       {
         label: `🪖 訓練 1 個民兵${b.trainOrders ? `（排緊 ${b.trainOrders}）` : ''}`,
         onClick: () => {
@@ -945,6 +955,7 @@ function showHelp(after: () => void) {
       '🏠 隊長會自己揀建築物起據點（你都可以用 $200 即刻空投一個）。路障擋喪屍唔擋人，夜晚兵會返據點。撳地圖 →「🏠 據點詳情」睇據點。',
       '👥 救返嚟嘅平民會喺據點做嘢：種菜、整子彈、起路障、整藥。每個平民以前有份工（農夫、技工、地盤佬、護士、前保安），做返本行快 50%。平民越多，生產越快；但佢哋都要食據點啲糧。',
       '🧱 據點會封街口：路障同哨塔先畫藍圖，平民要親身行去起，用建材。據點佔幾個街區，夠兵守先會擴建。',
+      '🙋 據點有空位又有多餘糧，就會用 3 份糧收留一個倖存者（8 個鐘後到），好似 AoE 主城出農民；你都可以落單。',
       '🪖 兵唔夠嘅時候，據點會揀平民受訓做民兵（前保安優先，護士變醫護兵、技工變工程兵），用彈藥同建材，受訓半日。',
       '📋 據點會自己決定起乜：加固路障、菜園、工場、醫療站、鋼板路障、哨塔、擴建。撳地圖 →「🏠 據點詳情」→「🔨 落單」可以加單，你嘅單排第一。',
       '📻 每日朝早會有一班倖存者出現，平時亦會陸續有人；有據點之後，部分人會自己行去據點加入。',

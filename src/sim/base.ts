@@ -8,7 +8,7 @@
 import { TILE } from './map';
 import { tileCenter, tileIndex } from './nav';
 import type { World, Human, Base } from './world';
-import { log, insideBase, replanWalls, promoteToSoldier, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
+import { log, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
 import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_GUARD, TRAIN_COST } from './skills';
 import { annexCandidates, towerSite, facilitySite, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
@@ -329,8 +329,10 @@ export function baseTick(world: World) {
   }
 
   finishTraining(world);
+  finishRecruit(world);
   if (state.tick % 30 === 0) {
     ensureSites(world);
+    recruitRule(world);
     buildOrder(world);
     trainMilitia(world);
   }
@@ -398,6 +400,50 @@ function trainMilitia(world: World) {
     };
     return 1 + (need[sk] ?? 0.5);
   }
+}
+
+// ── survivors taken in for food (the AoE town centre making villagers) ──
+/** Food per survivor, and how long until they turn up at the main building. */
+export const RECRUIT_FOOD = 3;
+export const RECRUIT_TICKS = 480;
+
+function recruitRule(world: World) {
+  const { state } = world;
+  const base = state.base!;
+  if (base.recruitDone !== undefined && base.recruitDone >= 0) return; // one at a time
+  const stock = state.stock[base.place];
+  const ordered = (base.recruitOrders ?? 0) > 0;
+  const civs = state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
+  // the AI only takes people in when there's a work place for them and food to spare
+  const room = civs < baseCapacity(world);
+  const spare = stock.food >= RECRUIT_FOOD + Math.ceil(civs / 4);
+  if (ordered ? stock.food < RECRUIT_FOOD : !(room && spare)) return;
+  stock.food -= RECRUIT_FOOD;
+  if (ordered) base.recruitOrders! -= 1;
+  base.recruitDone = state.tick + RECRUIT_TICKS;
+  const c = tileCenter(world.map, base.door);
+  log(world, { type: 'recruit', level: 'minor', x: c.x, y: c.y, data: { food: RECRUIT_FOOD, player: ordered ? 1 : 0 } });
+}
+
+function finishRecruit(world: World) {
+  const { state } = world;
+  const base = state.base!;
+  if (base.recruitDone === undefined || base.recruitDone < 0 || state.tick < base.recruitDone) return;
+  base.recruitDone = -1;
+  const c = tileCenter(world.map, base.door);
+  const h = makeHuman(world, 'civilian', c.x, c.y);
+  h.recruited = true;
+  h.leader = -1;
+  state.humans.push(h);
+  log(world, { type: 'recruited', level: 'major', who: h.name, x: c.x, y: c.y, data: { skill: h.skill ?? '' } });
+}
+
+/** Player order: take in one more survivor when there's food. */
+export function queueRecruit(world: World): boolean {
+  const base = world.state.base;
+  if (!base) return false;
+  base.recruitOrders = (base.recruitOrders ?? 0) + 1;
+  return true;
 }
 
 /** Player order: train one more militia when the base can pay for it. */

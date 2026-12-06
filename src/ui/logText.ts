@@ -116,6 +116,10 @@ export function logText(e: LogEvent): string {
       return `🧱 所有街口封好晒（${d.walls} 個路障），據點圍起咗`;
     case 'train':
       return `🪖 ${e.who}（${SKILL_LABEL[d.skill as Skill]}）開始受訓做民兵${d.player ? '（你落嘅單）' : ''}`;
+    case 'recruit':
+      return `📻 據點用 ${d.food} 份糧收留緊一個倖存者${d.player ? '（你落嘅單）' : ''}，8 個鐘後到`;
+    case 'recruited':
+      return `🙋 ${e.who}（${SKILL_LABEL[d.skill as Skill] ?? '平民'}）嚟到據點，加入做嘢`;
     case 'trained':
       return `🎖 ${e.who} 受訓完成，做咗${CLASSES[d.cls as SoldierClass].label}（民兵）`;
     default:

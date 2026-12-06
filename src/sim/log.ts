@@ -40,6 +40,8 @@ export type LogType =
   | 'closed' // the whole wall line is up
   | 'train' // a civilian starts militia training
   | 'trained' // a civilian became a soldier
+  | 'recruit' // the base spends food to take in a survivor
+  | 'recruited' // a survivor taken in arrives
   | 'nosoldier' // last soldier died: airdrop one soon or lose
   | 'over';
 

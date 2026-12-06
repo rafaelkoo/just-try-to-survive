@@ -155,7 +155,14 @@ export class Hud {
   private scrollMemo: { title: string; top: number; at: number } | null = null;
 
   sheet(title: string, text: string, buttons: SheetButton[], content?: HTMLElement, onDismiss?: () => void) {
+    // one sheet at a time; the same sheet re-drawn from one of its own controls keeps its scroll position
+    for (const old of this.root.querySelectorAll('.sheet')) {
+      const oc = old.querySelector('.card') as HTMLElement | null;
+      if (oc && old.getAttribute('data-title') === title && !this.scrollMemo) this.scrollMemo = { title, top: oc.scrollTop, at: Date.now() };
+      old.remove();
+    }
     const wrap = el('div', 'sheet');
+    wrap.setAttribute('data-title', title);
     const card = el('div', 'card');
     card.append(el('h1', undefined, title));
     if (text) for (const line of text.split('\n')) card.append(el('p', undefined, line));

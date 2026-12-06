@@ -8,6 +8,7 @@
 import type { World, Human } from './world';
 import { log, statsOf, gameClock, isNight } from './world';
 import { TILE } from './map';
+import { perk } from './perks';
 import { tileCenter } from './nav';
 import { ownedPlaces, placeOfTile } from './territory';
 
@@ -34,9 +35,10 @@ export function fightInside(world: World, h: Human, place: number): boolean {
   const inf = state.infested!;
   if (inf[place] <= 0) return false;
   const st = statsOf(world, h);
+  const tac = perk(state.perks, 'indoor');
   if ((state.tick + h.id) % Math.max(4, st.cooldown) === 0 && h.ammo >= st.ammoPerShot) {
     h.ammo -= st.ammoPerShot;
-    if (world.rng.next() < Math.min(0.95, st.hit + 0.15)) {
+    if (world.rng.next() < Math.min(0.95, st.hit + 0.15 + 0.05 * tac)) {
       const k = Math.min(inf[place], Math.max(1, Math.round(st.damage)));
       inf[place] -= k;
       h.kills += k;
@@ -46,7 +48,7 @@ export function fightInside(world: World, h: Human, place: number): boolean {
       if (r) r.kills = h.kills;
     }
   }
-  if (inf[place] > 0 && world.rng.next() < 0.0025 * Math.min(inf[place], 4)) h.hp -= 0.1 * (1 - st.armor);
+  if (inf[place] > 0 && world.rng.next() < 0.0025 * (1 - 0.2 * tac) * Math.min(inf[place], 4)) h.hp -= 0.1 * (1 - st.armor);
   if (inf[place] > 0) return true;
   const p = world.map.places[place];
   const d = tileCenter(world.map, p.door);
@@ -100,10 +102,11 @@ export function infestTick(world: World) {
       const inside = peopleInside(world, i);
       if (!inside.length) continue;
       const door = tileCenter(map, map.places[i].door);
-      // break-ins
+      // break-ins (reinforced doors: perk and the in-game project)
+      const chance = 0.15 * (1 - 0.2 * perk(state.perks, 'doors')) * (base.facilities?.includes('gates') ? 0.5 : 1);
       let broke = 0;
       state.zombies = state.zombies.filter((z) => {
-        if (z.hp <= 0 || Math.hypot(z.x - door.x, z.y - door.y) > TILE * 1.1 || rng.next() > 0.15) return true;
+        if (z.hp <= 0 || Math.hypot(z.x - door.x, z.y - door.y) > TILE * 1.1 || rng.next() > chance) return true;
         broke++;
         return false;
       });

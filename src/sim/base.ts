@@ -18,7 +18,7 @@ import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_
 import { annexCandidates, towerSite, facilitySite, freeRoom, freeRooms, placeOfTile, workSpot, INDOOR, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
 export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train' | 'supply' | 'mats' | 'research';
-export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3' | 'tent' | 'tent2' | 'nest' | 'nest2' | 'armory' | 'armor' | 'mags' | 'ap';
+export type Project = 'walls2' | 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3' | 'tent' | 'tent2' | 'nest' | 'nest2' | 'armory' | 'armor' | 'mags' | 'ap' | 'kitchen' | 'bunks' | 'gates' | 'range';
 
 export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫 整子彈', build: '🔨 起嘢 / 修路障', med: '⛑ 整藥', train: '🪖 受訓做民兵', supply: '🎒 送彈藥', mats: '🪵 做建材', research: '🔬 研究' };
 
@@ -42,6 +42,10 @@ export const PROJECTS: Record<Project, { label: string; cost: number; desc: stri
   armor: { label: '🦺 防彈衣', cost: 15, desc: '步兵受傷少 25%' },
   mags: { label: '🔋 擴大彈匣', cost: 15, desc: '步兵每發子彈用少 30% 彈藥' },
   ap: { label: '💥 穿甲彈', cost: 25, desc: '步兵傷害 1 → 2（打大隻佬快一倍）' },
+  kitchen: { label: '🍲 公共廚房', cost: 15, desc: '平民食少 25% 糧' },
+  bunks: { label: '🛏 雙層床', cost: 15, desc: '每層多 2 張床' },
+  gates: { label: '🚪 加固大門', cost: 12, desc: '喪屍衝入據點大廈嘅機會減半' },
+  range: { label: '🎯 靶場', cost: 15, desc: '民兵射得同正規兵一樣準（冇咗 −12% 命中）' },
   annex: { label: '🏘 收埋隔籬街區', cost: 15, desc: '領地擴大到隔籬街區：多一座大廈（清咗嘅層有床位同工作間）、存貨上限加大、多一座哨塔；圍牆會重新規劃到新街口' },
 };
 
@@ -54,7 +58,8 @@ export const baseCapacity = (world: World) =>
   ownedPlaces(world).reduce((n, i) => {
     const p = world.map.places[i];
     const floors = Math.min(clearedFloors(world, i), placeFloors(p));
-    return n + floors * BEDS_PER_FLOOR * Math.max(1, Math.floor((p.w * p.h) / ROOM_AREA));
+    const per = BEDS_PER_FLOOR + perk(world.state.perks, 'beds') + (world.state.base?.facilities?.includes('bunks') ? 2 : 0);
+    return n + floors * per * Math.max(1, Math.floor((p.w * p.h) / ROOM_AREA));
   }, 0);
 /** Share of full work the civilians manage: those beyond the beds work at half speed. */
 export const crowdFactor = (world: World, civs: number) => {
@@ -83,6 +88,10 @@ export const EXTRA: Partial<Record<Project, { metal?: number; brick?: number }>>
   clinic: { brick: 3 },
   annex: { brick: 4 },
   lab: { metal: 4, brick: 3 },
+  kitchen: { brick: 4 },
+  bunks: { metal: 3 },
+  gates: { metal: 6 },
+  range: { metal: 4 },
 };
 /** The base has the metal and bricks for this project. */
 export const extraOk = (world: World, p: Project) => {
@@ -186,8 +195,9 @@ export function towerAt(world: World, h: { x: number; y: number }) {
 export const towerBonus = (world: World, h: Human) => {
   const t = towerAt(world, h);
   if (!t) return 0;
-  if (t.nest) return (5 + (world.state.base?.facilities?.includes('nest2') ? 2 : 0) + perk(world.state.perks, 'nest')) * TILE;
-  return (3 + perk(world.state.perks, 'lookout')) * TILE;
+  const optics = hasTech(world, 'optics') ? 1 : 0;
+  if (t.nest) return (5 + optics + (world.state.base?.facilities?.includes('nest2') ? 2 : 0) + perk(world.state.perks, 'nest')) * TILE;
+  return (3 + optics + perk(world.state.perks, 'lookout')) * TILE;
 };
 /** Extra hit chance up on a tower / nest. */
 export const towerHit = (world: World, h: Human) => {
@@ -425,7 +435,8 @@ export function baseTick(world: World) {
 
   // civilians eat from the base: one meal each every 2 days; hungry workers do half the work
   const civs = state.humans.filter((h) => h.kind === 'civilian' && h.recruited);
-  base.hunger = (base.hunger ?? 0) + civs.length / (TICKS_PER_DAY * 2);
+  const appetite = (1 - 0.1 * perk(state.perks, 'ration')) * (base.facilities!.includes('kitchen') ? 0.75 : 1);
+  base.hunger = (base.hunger ?? 0) + (civs.length * appetite) / (TICKS_PER_DAY * 2);
   while (base.hunger >= 1) {
     base.hunger -= 1;
     if (stock.food > 0) {
@@ -486,7 +497,7 @@ export function baseTick(world: World) {
     work.build -= MATERIAL_TICKS;
     base.materials!++;
   }
-  const matsTicks = MATS_TICKS / (1 + 0.2 * perk(state.perks, 'expand'));
+  const matsTicks = MATS_TICKS / (1 + 0.2 * perk(state.perks, 'expand')) / (hasTech(world, 'recycling') ? 1.25 : 1);
   while (work.mats >= matsTicks) {
     work.mats -= matsTicks;
     // material makers pull planks and bricks out of the rubble: bricks when the base is short of them
@@ -494,7 +505,7 @@ export function baseTick(world: World) {
     else base.materials!++;
   }
 
-  const resRate = RESEARCH_TICKS / (ownsKind(world, 'hospital') ? 1.5 : 1);
+  const resRate = RESEARCH_TICKS / (ownsKind(world, 'hospital') ? 1.5 : 1) / (1 + 0.2 * perk(state.perks, 'lab'));
   while (work.research >= resRate) {
     work.research -= resRate;
     addResearch(world, 1);
@@ -723,6 +734,11 @@ function buildOrder(world: World) {
       walls2: lineDone ? 0.7 + breaches * 0.4 : 0,
       walls3: lineDone ? 0.3 + breaches * 0.3 : 0,
       clinic: 0.45,
+      // comforts once the line is up: by what the base is short of
+      kitchen: lineDone ? 0.3 + (1 - stock.food / CAP.food) * 0.4 : 0,
+      bunks: lineDone && waiting > 0 ? 0.35 + Math.min(0.4, waiting * 0.03) : 0,
+      gates: lineDone ? 0.4 + ((state.infested ?? []).some((n, i) => n > 0 && base.places!.includes(i)) ? 0.4 : 0) : 0,
+      range: state.humans.some((h) => h.militia) ? 0.4 : 0,
       // a yard once the walls are sited; another when the one there is full
       // a lab once the walls are up: research and the vaccine are the way to win
       lab: sitesPlanned(world, 'lab') === 0 && lineDone ? 0.9 : 0,

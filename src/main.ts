@@ -34,7 +34,7 @@ import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map';
 import { getRealMap, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
-import { PERKS, PERK_COST, MAX_PERK } from './sim/perks';
+import { PERKS, PERK_COST, MAX_PERK, PERK_CAT } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
 import { EXTRA, costText, PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
 import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/territory';
@@ -136,7 +136,7 @@ function updateTopbar() {
   if (!b) return hud.setBaseLine('');
   const cur = currentTech(world);
   const hasLab = (b.sites ?? []).some((x) => x.kind === 'lab');
-  const res = !hasLab ? '🔬 —' : cur ? `🔬 ${Math.min(b.research?.points ?? 0, cur.cost)}/${cur.cost}` : '🔬 ✅';
+  const res = !hasLab ? '🔬 —' : cur ? `🔬 ${Math.min(b.research?.points ?? 0, cur.cost)}/${cur.cost}${(b.research?.points ?? 0) >= cur.cost && cur.samples > (b.samples ?? 0) ? '（欠🧪）' : ''}` : '🔬 ✅';
   const ex = s.expedition ? ` 🚙 ${Math.max(0, Math.ceil((s.expedition.back - s.tick) / 60))}h` : '';
   hud.setBaseLine(`🪵 ${b.materials ?? 0} 🔩 ${b.metal ?? 0} 🧱 ${b.brick ?? 0} 🧪 ${b.samples ?? 0} ${res}${ex}`);
 }
@@ -784,7 +784,7 @@ function openBase(back: () => void) {
     pj.append(el('div', 'line', `全部起好晒　·　🪵 ${b.materials ?? 0}（每 10 份賣 $40）`));
   }
   const fac = el('div', 'chips2');
-  for (const f of ['walls2', 'walls3', 'turret2', 'turret3', 'tent2', 'nest2', 'armory', 'armor', 'mags', 'ap'] as const) fac.append(chip(`${(b.facilities ?? []).includes(f) ? '✅' : '⬜'} ${PROJECTS[f].label}`, (b.facilities ?? []).includes(f)));
+  for (const f of ['walls2', 'walls3', 'turret2', 'turret3', 'tent2', 'nest2', 'armory', 'armor', 'mags', 'ap', 'kitchen', 'bunks', 'gates', 'range'] as const) fac.append(chip(`${(b.facilities ?? []).includes(f) ? '✅' : '⬜'} ${PROJECTS[f].label}`, (b.facilities ?? []).includes(f)));
   pj.append(fac);
 
   // work buildings (AoE style): built by civilians, staffed when needed
@@ -842,7 +842,8 @@ function openBase(back: () => void) {
     const done = b.research?.done.includes(t.id);
     const row = el('div', 'siterow');
     row.append(el('span', done ? 'muted' : undefined, `${done ? '✅' : t === cur ? '▶' : '⬜'} ${t.label}　${t.cost} 點${t.samples ? ` + ${t.samples} 🧪` : ''}：${t.desc}`));
-    if (!done && t !== cur && hasLab && !t.id.startsWith('vaccine')) {
+    const nextVaccine = TECHS.find((x) => x.id.startsWith('vaccine') && !b.research?.done.includes(x.id));
+    if (!done && t !== cur && hasLab && (!t.id.startsWith('vaccine') || t === nextVaccine)) {
       const btn = el('button', 'btn', '下一個做');
       btn.onclick = () => {
         pickTech(world, t.id);
@@ -991,93 +992,88 @@ function highlights() {
   return box;
 }
 
+type ShopTab = 'class' | 'defence' | 'base' | 'science' | 'other';
+let shopTab: ShopTab = 'class';
+/** Medal shop: one tab per kind of upgrade, each upgrade a compact row (name, level pips, one line, price button). */
 function openShop(after: () => void) {
   menuOpen = true;
   const ALL: SoldierClass[] = ['rifle', 'sniper', 'medic', 'engineer'];
-  const content = el('div', 'stats');
-  content.style.gridTemplateColumns = '1fr';
-  content.append(el('span', 'muted', `可用勳章 ${meta.medals}　·　累積 ${meta.earned}　·　最耐撐到 ${meta.bestDays.toFixed(1)} 日　·　玩咗 ${meta.runs} 局`));
-  content.append(el('span', undefined, '🪖 兵種：未解鎖就解鎖，解鎖咗就喺同一個掣升級（下一局開始生效）'));
-  for (const c of ALL) {
-    const open = availableClasses(meta).includes(c);
-    const lv = meta.upgrades[c] ?? 0;
-    content.append(el('span', 'muted', `${CLASSES[c].icon} ${CLASSES[c].label}${open ? ` ${lv}/${MAX_UPGRADE} 級` : '（未解鎖）'}：${CLASSES[c].desc}；${UPGRADE_DESC[c]}`));
-  }
-  content.append(el('span', undefined, '🏠 據點強化（下一局開始生效）'));
-  for (const p of PERKS) content.append(el('span', 'muted', `${p.label} ${meta.perks[p.id] ?? 0}/${MAX_PERK} 級：${p.desc}`));
-  const others = UNLOCKS.filter((u) => !u.id.startsWith('class:'));
-  content.append(el('span', undefined, '🗺 地圖同其他'));
-  for (const u of others) content.append(el('span', 'muted', `${u.label}：${u.desc}`));
-  hud.sheet(
-    '🎖 勳章同解鎖',
-    '每局按撐咗幾耐、救人、殺敵攞勳章。用嚟解鎖兵種同地圖，或者升級兵種。',
-    [
-      // one button per class: unlock it, then the same button upgrades it
-      ...ALL.map((c) => {
+  const box = el('div', 'shop');
+  const TABS: [ShopTab, string][] = [['class', '🪖 兵種'], ['defence', '🛡 防守'], ['base', '🏠 據點'], ['science', '🔬 科研'], ['other', '🗺 其他']];
+  const pips = (lv: number, max: number) => '●'.repeat(lv) + '○'.repeat(max - lv);
+  const render = () => {
+    box.replaceChildren();
+    box.append(el('div', 'shopmedals', `🎖 可用勳章 ${meta.medals}`));
+    const tabs = el('div', 'shoptabs');
+    for (const [id, label] of TABS) {
+      const t = el('button', id === shopTab ? 'btn on' : 'btn', label);
+      t.onclick = () => {
+        shopTab = id;
+        render();
+      };
+      tabs.append(t);
+    }
+    box.append(tabs);
+    const row = (title: string, level: string, desc: string, price: string, disabled: boolean, buy: () => void) => {
+      const r = el('div', 'shoprow');
+      const txt = el('div', 'shoptxt');
+      const head = el('div', 'shophead');
+      head.append(el('b', undefined, title), el('span', 'pips', level));
+      txt.append(head, el('div', 'muted', desc));
+      const btn = el('button', disabled ? 'btn' : 'btn on', price);
+      btn.disabled = disabled;
+      btn.onclick = () => {
+        buy();
+        void saveMeta(meta);
+        render();
+      };
+      r.append(txt, btn);
+      box.append(r);
+    };
+    if (shopTab === 'class') {
+      for (const c of ALL) {
         const name = `${CLASSES[c].icon} ${CLASSES[c].label}`;
         if (!availableClasses(meta).includes(c)) {
           const u = UNLOCKS.find((x) => x.id === `class:${c}`)!;
-          return {
-            label: `🔓 解鎖 ${name}　🎖${u.cost}`,
-            disabled: meta.medals < u.cost,
-            onClick: () => {
-              meta.medals -= u.cost;
-              meta.unlocked.push(u.id);
-              void saveMeta(meta);
-              hud.toast(`已解鎖 ${CLASSES[c].label}`);
-              openShop(after);
-            },
-          };
+          row(name, '未解鎖', CLASSES[c].desc, `🔓 🎖${u.cost}`, meta.medals < u.cost, () => {
+            meta.medals -= u.cost;
+            meta.unlocked.push(u.id);
+            hud.toast(`已解鎖 ${CLASSES[c].label}`);
+          });
+          continue;
         }
         const lv = meta.upgrades[c] ?? 0;
         const maxed = lv >= MAX_UPGRADE;
-        const cost = UPGRADE_COST[lv];
-        return {
-          label: maxed ? `✅ ${name}　滿級 ${MAX_UPGRADE}/${MAX_UPGRADE}` : `⬆ ${name}　${lv} → ${lv + 1} 級　🎖${cost}`,
-          disabled: maxed || meta.medals < cost,
-          onClick: () => {
-            meta.medals -= cost;
-            meta.upgrades[c] = lv + 1;
-            void saveMeta(meta);
-            hud.toast(`${CLASSES[c].label} 升到 ${lv + 1} 級（下一局生效）`);
-            openShop(after);
-          },
-        };
-      }),
-      ...PERKS.map((p) => {
+        row(name, pips(lv, MAX_UPGRADE), UPGRADE_DESC[c], maxed ? '滿級' : `🎖${UPGRADE_COST[lv]}`, maxed || meta.medals < UPGRADE_COST[lv], () => {
+          meta.medals -= UPGRADE_COST[lv];
+          meta.upgrades[c] = lv + 1;
+          hud.toast(`${CLASSES[c].label} 升到 ${lv + 1} 級（下一局生效）`);
+        });
+      }
+    } else if (shopTab === 'other') {
+      for (const u of UNLOCKS.filter((x) => !x.id.startsWith('class:'))) {
+        const owned = hasUnlock(meta, u.id);
+        row(u.label, owned ? '已有' : '', u.desc, owned ? '✅' : `🎖${u.cost}`, owned || meta.medals < u.cost, () => {
+          meta.medals -= u.cost;
+          meta.unlocked.push(u.id);
+          hud.toast(`已解鎖 ${u.label}`);
+        });
+      }
+      box.append(el('div', 'muted', `累積勳章 ${meta.earned}　·　最耐撐到 ${meta.bestDays.toFixed(1)} 日　·　玩咗 ${meta.runs} 局`));
+    } else {
+      for (const p of PERKS.filter((x) => PERK_CAT[x.id] === shopTab)) {
         const lv = meta.perks[p.id] ?? 0;
         const maxed = lv >= MAX_PERK;
-        const cost = PERK_COST[lv];
-        return {
-          label: maxed ? `✅ ${p.label}　滿級 ${MAX_PERK}/${MAX_PERK}` : `⬆ ${p.label}　${lv} → ${lv + 1} 級　🎖${cost}`,
-          disabled: maxed || meta.medals < cost,
-          onClick: () => {
-            meta.medals -= cost;
-            meta.perks[p.id] = lv + 1;
-            void saveMeta(meta);
-            hud.toast(`${p.label} 升到 ${lv + 1} 級（下一局生效）`);
-            openShop(after);
-          },
-        };
-      }),
-      ...others.map((u) => {
-        const owned = hasUnlock(meta, u.id);
-        return {
-          label: owned ? `✅ ${u.label}` : `${u.label}　🎖${u.cost}`,
-          disabled: owned || meta.medals < u.cost,
-          onClick: () => {
-            meta.medals -= u.cost;
-            meta.unlocked.push(u.id);
-            void saveMeta(meta);
-            hud.toast(`已解鎖 ${u.label}`);
-            openShop(after);
-          },
-        };
-      }),
-      { label: '返回', primary: true, onClick: after },
-    ],
-    content,
-  );
+        row(p.label, pips(lv, MAX_PERK), p.desc, maxed ? '滿級' : `🎖${PERK_COST[lv]}`, maxed || meta.medals < PERK_COST[lv], () => {
+          meta.medals -= PERK_COST[lv];
+          meta.perks[p.id] = lv + 1;
+          hud.toast(`${p.label} 升到 ${lv + 1} 級（下一局生效）`);
+        });
+      }
+    }
+  };
+  render();
+  hud.sheet('🎖 勳章同解鎖', '每局完結攞勳章；升級下一局開始生效。', [{ label: '返回', primary: true, onClick: after }], box);
 }
 
 // ── menus ──

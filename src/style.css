@@ -279,3 +279,15 @@ html, body {
 .t-ico.c-coral  { color: #ff5a7a; filter: drop-shadow(0 0 4px rgba(255, 90, 122, 0.32)); }
 .t-ico.c-orange { color: #ff8c38; filter: drop-shadow(0 0 4px rgba(255, 140, 56, 0.32)); }
 .textin { width: 100%; box-sizing: border-box; min-height: 44px; margin: 6px 0; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,0.06); color: var(--text); font-size: 16px; }
+
+/* medal shop: tabs + compact rows (fits a 360px-wide phone) */
+.shop { display: grid; gap: 8px; }
+.shopmedals { font-weight: 700; color: var(--accent); }
+.shoptabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.shoptabs .btn { min-height: 40px; padding: 0 2px; font-size: 12px; white-space: nowrap; }
+.shoprow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,0.03); }
+.shoptxt { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
+.shophead { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 14px; }
+.shophead .pips { color: var(--accent); font-size: 12px; letter-spacing: 1px; white-space: nowrap; }
+.shoptxt .muted { font-size: 12px; line-height: 1.35; }
+.shoprow .btn { flex: 0 0 62px; width: 62px; min-height: 40px; padding: 0; font-size: 13px; }

@@ -5,6 +5,8 @@
 import type { World, Human } from './world';
 import { log, makeHuman, isNight, gameClock } from './world';
 import { tileCenter } from './nav';
+import { perk } from './perks';
+import { hasTech } from './research';
 
 export const EXPEDITION_TICKS = 24 * 60; // a full day out
 const REPORT_EVERY = 6 * 60;
@@ -79,7 +81,9 @@ export function expeditionTick(world: World) {
     const roll = rng.next();
     const l = ex.loot;
     let what = '';
-    if (roll < 0.2) {
+    const vet = perk(state.perks, 'expedition');
+    const more = (1 + 0.2 * vet) * (hasTech(world, 'logistics') ? 1.5 : 1);
+    if (roll < 0.2 - 0.04 * vet) {
       // ambush: someone gets hurt
       const m = ex.members[Math.floor(rng.next() * ex.members.length)];
       m.hp -= 0.3;
@@ -96,9 +100,9 @@ export function expeditionTick(world: World) {
       l.survivors += 1 + (rng.next() < 0.4 ? 1 : 0);
       log(world, { type: 'expedition', level: 'minor', data: { what: 'survivors', n: l.survivors } });
     } else {
-      const w = 3 + Math.floor(rng.next() * 4);
-      const m = 1 + Math.floor(rng.next() * 3);
-      const b = 1 + Math.floor(rng.next() * 3);
+      const w = Math.round((3 + Math.floor(rng.next() * 4)) * more);
+      const m = Math.round((1 + Math.floor(rng.next() * 3)) * more);
+      const b = Math.round((1 + Math.floor(rng.next() * 3)) * more);
       l.wood += w;
       l.metal += m;
       l.brick += b;

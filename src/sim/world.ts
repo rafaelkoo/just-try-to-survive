@@ -498,7 +498,7 @@ export const classOf = (h: Human) => CLASSES[h.cls ?? 'rifle'];
 /** Class stats with the run's medal upgrades applied. */
 export const statsOf = (world: World, h: Human) => {
   const st = upgradedStats(h.cls ?? 'rifle', world.state.upgrades);
-  if (h.militia) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
+  if (h.militia && !world.state.base?.facilities?.includes('range')) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
   if (hasTech(world, 'powder')) st.hit += 0.05;
   if ((h.cls ?? 'rifle') === 'rifle') {
     // armory research and the armory perk: riflemen only
@@ -752,7 +752,8 @@ function spawning(world: World) {
   // nightly horde at 20:00 game time
   const minuteOfDay = (state.tick + 8 * 60) % TICKS_PER_DAY;
   if (minuteOfDay === 20 * 60) {
-    const n = 8 + day * 7;
+    // a crowded zone is a loud one: every 6 people sheltered draw one more
+    const n = 8 + day * 7 + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
     // the nightly horde may go past the normal cap
     for (let i = 0; i < n; i++) spawnZombie(world, pickKind(world, day, true), 16, WAVE_CAP);
     const brutes = Math.floor(day / 2);

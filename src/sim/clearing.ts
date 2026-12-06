@@ -7,6 +7,7 @@ import { tileCenter } from './nav';
 import type { World, Human } from './world';
 import { log, statsOf, gameClock, makeHuman } from './world';
 import { ownedPlaces } from './territory';
+import { perk } from './perks';
 import { fightInside, infestedAt } from './infest';
 
 /** Chance a cleared storey had survivors hiding in it (1, sometimes 2). */
@@ -93,7 +94,7 @@ export function clearStep(world: World, h: Human, place: number) {
   // shooting at close quarters: easier to hit
   if ((state.tick + h.id) % Math.max(4, st.cooldown) === 0 && h.ammo >= st.ammoPerShot) {
     h.ammo -= st.ammoPerShot;
-    if (world.rng.next() < Math.min(0.95, st.hit + 0.15)) {
+    if (world.rng.next() < Math.min(0.95, st.hit + 0.15 + 0.05 * perk(state.perks, 'indoor'))) {
       const k = Math.min(c.left, Math.max(1, Math.round(st.damage)));
       c.left -= k;
       h.kills += k;
@@ -104,7 +105,7 @@ export function clearStep(world: World, h: Human, place: number) {
     }
   }
   // the dead bite back in the dark
-  if (c.left > 0 && world.rng.next() < 0.0025 * Math.min(c.left, 4)) h.hp -= 0.1 * (1 - st.armor);
+  if (c.left > 0 && world.rng.next() < 0.0025 * (1 - 0.2 * perk(state.perks, 'indoor')) * Math.min(c.left, 4)) h.hp -= 0.1 * (1 - st.armor);
   if (c.left > 0) return;
 
   // storey cleared: open it up and take what's left in it

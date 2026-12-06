@@ -13,6 +13,8 @@ export type LogType =
   | 'research' // the lab finished a tech
   | 'vaccine' // the vaccine is done: the run is won
   | 'expedition' // expedition squad: left, radio report, back
+  | 'cleared' // soldiers cleared the infected out of a building
+  | 'breakin' // the dead broke into a building with people sheltering in it
   | 'floorclear' // soldiers cleared a storey of an owned building
   | 'kills' // kill milestone
   | 'found' // took supplies

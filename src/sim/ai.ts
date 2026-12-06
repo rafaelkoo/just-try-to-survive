@@ -28,6 +28,7 @@ import { pickBaseSite, wallMax, towerBonus, towerAt, towerHit, FOUND_WORK } from
 import { nextJobFor, workOn, wallCoverage, workSpot } from './territory';
 import { alarmFor } from './alarm';
 import { clearTarget, clearedFloors, clearStep, atDoor } from './clearing';
+import { fightInside, infestedAt } from './infest';
 import { freeRooms } from './territory';
 
 type Weights = Record<'fight' | 'flee' | 'scavenge' | 'rescue' | 'order', number>;
@@ -86,7 +87,8 @@ function bestSource(world: World, h: Human, need: Need): Source | null {
   map.places.forEach((p, i) => {
     if (state.stock[i][need] <= 0) return;
     const c = tileCenter(map, p.door);
-    const d = Math.abs(c.x / TILE - hx) + Math.abs(c.y / TILE - hy);
+    // the dead inside cost time and blood: each one counts like a few tiles further away
+    const d = Math.abs(c.x / TILE - hx) + Math.abs(c.y / TILE - hy) + 3 * infestedAt(world, i);
     if (!best || d < best.d) best = { place: i, crate: -1, tile: p.door, d };
   });
   return best;
@@ -241,9 +243,11 @@ export function decideSoldier(world: World, h: Human) {
     clearPlace = clearTarget(world);
     if (clearPlace >= 0) {
       const ordered = state.base.clearOrder === clearPlace;
+      const invaded = infestedAt(world, clearPlace) > 0; // the dead broke in where people shelter: drop everything
       const busy = state.humans.filter((o) => o !== h && o.kind === 'soldier' && o.action === 'clear').length;
-      const night = isNight(state.tick) && !ordered;
-      if (!night && busy < (ordered ? 3 : 2) && h.hp > 0.5 && h.ammo > 0.35 && h.role !== 'tower') {
+      const night = isNight(state.tick) && !ordered && !invaded;
+      if (invaded && busy < 3 && h.hp > 0.3 && h.ammo > 0.15 && h.role !== 'tower') s.clear = 1.15;
+      else if (!night && busy < (ordered ? 3 : 2) && h.hp > 0.5 && h.ammo > 0.35 && h.role !== 'tower') {
         const needRoom = freeRooms(world) === 0 ? 0.25 : 0;
         s.clear = (0.35 + needRoom + (ordered ? 0.35 : 0)) * (0.4 + 0.6 * t.safety) * (t.near > 3 ? 0.4 : 1);
       }
@@ -532,6 +536,7 @@ export function actSoldier(world: World, h: Human) {
       }
       const door = tileCenter(map, map.places[f.place].door);
       if (done && Math.hypot(door.x - h.x, door.y - h.y) < 1.5 * TILE) {
+        if (fightInside(world, h, f.place)) break; // clear the building before moving in
         f.progress++; // several soldiers working together finish faster
         if (f.progress >= FOUND_WORK) {
           buildBase(world, f.place, h.name);
@@ -585,8 +590,10 @@ export function actSoldier(world: World, h: Human) {
         h.action = 'idle';
       } else if (h.targetPlace >= 0) {
         const door = tileCenter(map, map.places[h.targetPlace].door);
-        if (Math.hypot(door.x - h.x, door.y - h.y) < TILE) h.busy = SEARCH_TICKS;
-        else h.action = 'idle';
+        if (Math.hypot(door.x - h.x, door.y - h.y) >= TILE) h.action = 'idle';
+        // the dead inside first (IFZ): fight through them, then search
+        else if (!fightInside(world, h, h.targetPlace)) h.busy = SEARCH_TICKS;
+        else h.reason = `入${map.places[h.targetPlace].name}清喪屍（仲有 ${infestedAt(world, h.targetPlace)} 隻）`;
       }
       break;
     }

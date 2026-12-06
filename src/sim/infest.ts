@@ -1,0 +1,138 @@
+// Infected inside buildings (Infection Free Zone style).
+//  • Every building in the city starts with some of the dead inside. Soldiers have to go in and
+//    clear it before they can search it (or set up a base in it). The fight is abstract: soldiers
+//    at the door "go in", shoot, get bitten.
+//  • Civilians shelter inside the zone's buildings (at work, at night, when an alarm goes).
+//    The dead that reach a door with people behind it can break in; then they bite whoever is
+//    inside until soldiers come and clear them out again.
+import type { World, Human } from './world';
+import { log, statsOf, gameClock, isNight } from './world';
+import { TILE } from './map';
+import { tileCenter } from './nav';
+import { ownedPlaces, placeOfTile } from './territory';
+
+/** Infected inside building i (older saves: none). */
+export const infestedAt = (world: World, i: number) => world.state.infested?.[i] ?? 0;
+
+/** Starting infestation: a few in homes, more in the big buildings people ran to. */
+export function initInfested(world: World) {
+  const { rng } = world;
+  world.state.infested = world.map.places.map((p) => {
+    const [a, b] = p.kind === 'hospital' ? [5, 9] : p.kind === 'police' ? [4, 8] : p.kind === 'supermarket' ? [3, 6] : [1, 4];
+    return a + Math.floor(rng.next() * (b - a + 1));
+  });
+}
+
+const atDoorOf = (world: World, h: Human, place: number, r = 1.4) => {
+  const d = tileCenter(world.map, world.map.places[place].door);
+  return Math.hypot(d.x - h.x, d.y - h.y) < r * TILE;
+};
+
+/** One tick of a soldier fighting the infected inside a building. Returns true while any are left. */
+export function fightInside(world: World, h: Human, place: number): boolean {
+  const { state } = world;
+  const inf = state.infested!;
+  if (inf[place] <= 0) return false;
+  const st = statsOf(world, h);
+  if ((state.tick + h.id) % Math.max(4, st.cooldown) === 0 && h.ammo >= st.ammoPerShot) {
+    h.ammo -= st.ammoPerShot;
+    if (world.rng.next() < Math.min(0.95, st.hit + 0.15)) {
+      const k = Math.min(inf[place], Math.max(1, Math.round(st.damage)));
+      inf[place] -= k;
+      h.kills += k;
+      state.stats.kills += k;
+      state.money += k;
+      const r = state.roster.find((e) => e.id === h.id);
+      if (r) r.kills = h.kills;
+    }
+  }
+  if (inf[place] > 0 && world.rng.next() < 0.0025 * Math.min(inf[place], 4)) h.hp -= 0.1 * (1 - st.armor);
+  if (inf[place] > 0) return true;
+  const p = world.map.places[place];
+  const d = tileCenter(world.map, p.door);
+  const owned = ownedPlaces(world).includes(place);
+  log(world, { type: 'cleared', level: owned ? 'major' : 'minor', who: h.name, x: d.x, y: d.y, data: { place: p.name, owned: owned ? 1 : 0 } });
+  return false;
+}
+
+/** Is this soldier inside a building right now (fighting or searching)? */
+export function soldierInside(world: World, h: Human): number {
+  if (h.kind !== 'soldier') return -1;
+  if (h.action === 'scavenge' && h.targetPlace >= 0 && atDoorOf(world, h, h.targetPlace)) return h.targetPlace;
+  if (h.action === 'clear' && h.targetPlace >= 0 && atDoorOf(world, h, h.targetPlace)) return h.targetPlace;
+  return -1;
+}
+
+/** Where a sheltering civilian wants to be indoors now (-1: outdoors). */
+export function shelterFor(world: World, h: Human): number {
+  const base = world.state.base;
+  if (!base || !h.recruited || h.kind !== 'civilian') return -1;
+  if (h.job === 'supply' || h.job === 'train') return -1;
+  // indoor workplace: inside that building
+  if (h.site !== undefined && h.site >= 0) {
+    const i = placeOfTile(world.map, h.site);
+    if (i >= 0) return i;
+  }
+  // builders keep working outside, except at night
+  if (h.job === 'build' && !isNight(world.state.tick)) return -1;
+  if (h.job && h.job !== 'build' && !isNight(world.state.tick)) return -1;
+  // night (or nothing to do): the nearest building of the zone
+  let best = -1;
+  let bd = Infinity;
+  for (const i of ownedPlaces(world)) {
+    const d = tileCenter(world.map, world.map.places[i].door);
+    const dist = Math.hypot(d.x - h.x, d.y - h.y);
+    if (dist < bd) (bd = dist), (best = i);
+  }
+  return best;
+}
+
+/** People sheltering inside building i. */
+export const peopleInside = (world: World, i: number) => world.state.humans.filter((h) => h.inside === i);
+
+/** Every few ticks: the dead at a sheltered door break in; inside, they bite. Buildings outside slowly fill up again. */
+export function infestTick(world: World) {
+  const { state, rng, map } = world;
+  if (!state.infested) return;
+  const base = state.base;
+  if (base && state.tick % 5 === 0) {
+    for (const i of ownedPlaces(world)) {
+      const inside = peopleInside(world, i);
+      if (!inside.length) continue;
+      const door = tileCenter(map, map.places[i].door);
+      // break-ins
+      let broke = 0;
+      state.zombies = state.zombies.filter((z) => {
+        if (z.hp <= 0 || Math.hypot(z.x - door.x, z.y - door.y) > TILE * 1.1 || rng.next() > 0.15) return true;
+        broke++;
+        return false;
+      });
+      if (broke) {
+        state.infested[i] += broke;
+        log(world, { type: 'breakin', level: 'major', x: door.x, y: door.y, data: { place: map.places[i].name, n: broke, people: inside.length } });
+      }
+    }
+  }
+  if (base && state.tick % 10 === 0) {
+    for (const i of ownedPlaces(world)) {
+      if (state.infested[i] <= 0) continue;
+      const inside = peopleInside(world, i);
+      for (let k = 0; k < Math.min(3, state.infested[i]) && inside.length; k++) {
+        if (rng.next() > 0.25) continue;
+        const v = inside.splice(Math.floor(rng.next() * inside.length), 1)[0];
+        v.hp = 0; // bitten in the dark (the death code turns some of them)
+        v.inside = undefined;
+      }
+      // the others try to get out
+      for (const v of inside) if (rng.next() < 0.3) v.inside = undefined;
+    }
+  }
+  // dawn: the dead drift back into buildings nobody holds
+  if (state.tick % 1440 === 22 * 60) {
+    const owned = new Set(ownedPlaces(world));
+    const day = gameClock(state.tick).day;
+    state.infested.forEach((n, i) => {
+      if (!owned.has(i) && n < 4 + day && rng.next() < 0.35) state.infested![i] = n + 1;
+    });
+  }
+}

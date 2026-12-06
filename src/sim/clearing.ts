@@ -7,6 +7,7 @@ import { tileCenter } from './nav';
 import type { World, Human } from './world';
 import { log, statsOf, gameClock, makeHuman } from './world';
 import { ownedPlaces } from './territory';
+import { fightInside, infestedAt } from './infest';
 
 /** Chance a cleared storey had survivors hiding in it (1, sometimes 2). */
 export const SURVIVOR_CHANCE = 0.3;
@@ -35,6 +36,9 @@ export const uncleared = (world: World) => ownedPlaces(world).filter((i) => clea
 export function clearTarget(world: World): number {
   const base = world.state.base;
   if (!base) return -1;
+  // the dead broke in somewhere: that comes first
+  const invaded = ownedPlaces(world).filter((i) => infestedAt(world, i) > 0);
+  if (invaded.length) return invaded[0];
   const left = uncleared(world);
   if (!left.length) return -1;
   if (base.clearOrder !== undefined && left.includes(base.clearOrder)) return base.clearOrder;
@@ -80,6 +84,10 @@ export function orderClear(world: World, place: number): string | null {
 export function clearStep(world: World, h: Human, place: number) {
   const { state } = world;
   const base = state.base!;
+  if (infestedAt(world, place) > 0) {
+    fightInside(world, h, place); // intruders first: no storey progress until they're dead
+    return;
+  }
   const c = current(world, place);
   const st = statsOf(world, h);
   // shooting at close quarters: easier to hit

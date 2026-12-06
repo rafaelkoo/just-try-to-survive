@@ -14,6 +14,7 @@ import type { TechId } from './research';
 import { hasTech } from './research';
 import { expeditionTick, awaySoldiers } from './expedition';
 import type { Expedition } from './expedition';
+import { initInfested, infestTick, shelterFor } from './infest';
 import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
 import { runnerStep } from './supply';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
@@ -103,6 +104,7 @@ export interface Human {
   role?: Role;
   roleTarget?: number; // civilian to rescue / soldier to cover
   busy: number; // ticks left searching a building
+  inside?: number; // civilian sheltering inside this building (map.places index): off the street
   shootCd: number;
   // civilian
   recruited: boolean;
@@ -244,6 +246,7 @@ export interface WorldState {
   won?: boolean; // the vaccine was finished
   alarms?: Alarm[]; // tower lookouts' sightings near the base
   stock: Stock[]; // per map.places index
+  infested?: number[]; // infected inside each building (map.places index)
   marker: { x: number; y: number } | null;
   nextSpawn: number;
   soldiersBought: number;
@@ -335,6 +338,7 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     const p = randomWalkablePoint(world);
     state.humans.push(makeHuman(world, 'civilian', p.x, p.y));
   }
+  initInfested(world);
   state.rng = rng.state;
   return world;
 }
@@ -644,6 +648,7 @@ export function buildBase(world: World, placeIdx: number, by?: string, prebuilt 
   const { state, map } = world;
   const place = map.places[placeIdx];
   state.base = { place: placeIdx, door: place.door, built: state.tick, places: [placeIdx], cleared: { [placeIdx]: 1 } }; // the founders cleared the ground floor
+  if (state.infested) state.infested[placeIdx] = 0;
   normaliseBase(state.base);
   state.base.materials = START_MATERIALS + 8 * perk(state.perks, 'materials');
   state.base.brick = 6 + 2 * perk(state.perks, 'materials'); // enough for the first workplaces
@@ -800,6 +805,7 @@ export function step(world: World): void {
   if (state.base) {
     baseTick(world);
     expeditionTick(world);
+    infestTick(world);
     turretsTick(world);
     tentsTick(world);
     if (state.tick % 30 === 15) assignJobs(world);
@@ -935,6 +941,29 @@ function actCivilian(world: World, h: Human) {
     for (const s of sols) {
       if (Math.hypot(s.x - h.x, s.y - h.y) < TILE * 1.2) {
         recruit(world, h, s);
+        return;
+      }
+    }
+  }
+
+  // sheltering indoors (work, night, nothing to do): walk to the door, then go in and stay off the street
+  if (h.recruited && state.base && !(z && d < 2 * TILE && h.inside === undefined)) {
+    const want = shelterFor(world, h);
+    if (want < 0) h.inside = undefined;
+    else if (h.inside === want) return; // indoors
+    else {
+      h.inside = undefined;
+      const door = map.places[want].door;
+      const c = tileCenter(map, door);
+      if (Math.hypot(c.x - h.x, c.y - h.y) < 1.2 * TILE && !(world.state.infested?.[want] ?? 0)) {
+        h.inside = want;
+        h.path = [];
+        return;
+      }
+      // not there yet: indoor workers fall through to the workplace walk below; others walk to the door
+      if (!(h.site !== undefined && h.site >= 0)) {
+        if (h.path.length === 0 || (state.tick + h.id) % 40 === 0) pathTo(world, h, door);
+        followPath(world, h, SPEED.civilian * 1.1);
         return;
       }
     }
@@ -1154,6 +1183,7 @@ function actZombie(world: World, z: Zombie) {
   let target: Human | null = null;
   let td = Infinity;
   for (const h of state.humans) {
+    if (h.inside !== undefined) continue; // indoors: out of reach (they break in at the door instead — infest.ts)
     const d = Math.hypot(h.x - z.x, h.y - z.y);
     if (d < td) {
       td = d;

@@ -11,7 +11,8 @@ import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
 import { BUILD_WORK, BuildKind, SiteKind, INDOOR, placeOfTile, roomTile, workSpot } from '../sim/territory';
 import { turretStats, tentStats } from '../sim/turrets';
 import { splitIcon, iconImage } from '../ui/icons';
-import { roomOpen, floorOfRoom, clearersAt, atDoor } from '../sim/clearing';
+import { roomOpen, floorOfRoom, clearersAt } from '../sim/clearing';
+import { infestedAt, soldierInside } from '../sim/infest';
 import { Camera } from '../ui/camera';
 import { Projector, Pt } from './projection';
 
@@ -411,6 +412,21 @@ export class Renderer {
     const push = (x: number, y: number, f: () => void, bias = 0) => q.push({ d: P.depth(x, y) + bias, f });
     const isOwned = new Set(owned);
     const mainBase = base?.place ?? -1;
+    // who's indoors where (for the roof badges): people sheltering, soldiers fighting inside
+    this.indoor = new Map();
+    for (const h of state.humans) {
+      const i = h.kind === 'soldier' ? soldierInside(world, h) : h.inside ?? -1;
+      if (i < 0) continue;
+      const e = this.indoor.get(i) ?? { people: 0, soldiers: 0 };
+      if (h.kind === 'soldier') e.soldiers++;
+      else e.people++;
+      this.indoor.set(i, e);
+    }
+    for (const [i, e] of this.indoor) {
+      if (!e.soldiers || infestedAt(world, i) <= 0) continue;
+      const d = tileCenter(map, map.places[i].door);
+      lights.push({ x: d.x, y: d.y, z: 8, r: 30 + 25 * Math.abs(Math.sin(now / 70 + i)) }); // muzzle flashes in the doorway
+    }
     for (const b of this.blds) push(b.x + b.w / 2, b.y + b.h / 2, () => this.drawBuilding(world, b, phase, isOwned.has(b.i), b.i === mainBase));
     for (const p of this.parks) for (const t of p.trees) push(t[0], t[1], () => this.drawTree(t, isNight, cam.pitch));
     const wallI = Math.min(3, lvl);
@@ -512,14 +528,11 @@ export class Renderer {
       if (h.id === opt.selected) selected = h;
       const p = pos(h);
       if (h.kind === 'civilian') {
-        if (h.site !== undefined && h.site >= 0 && h.job !== 'build' && h.id !== opt.selected && placeOfTile(map, h.site) >= 0) {
-          const d = tileCenter(map, workSpot(world, h.site));
-          if (Math.hypot(d.x - h.x, d.y - h.y) < 1.6 * TILE) continue; // working indoors
-        }
+        if (h.inside !== undefined && h.id !== opt.selected) continue; // sheltering / working indoors
         push(p.x, p.y, () => this.drawCivilian(p.x, p.y, h));
         continue;
       }
-      if (h.action === 'clear' && h.targetPlace >= 0 && h.id !== opt.selected && atDoor(world, h, h.targetPlace)) continue; // inside, clearing a storey
+      if (h.id !== opt.selected && soldierInside(world, h) >= 0) continue; // inside a building: clearing / searching
       const tw = towerAt(world, h);
       const nest = tw?.nest ? this.nestPos(tw.tile) : null;
       const z = nest ? nest.z : tw ? TOWER_Z : 0;
@@ -1100,6 +1113,8 @@ export class Renderer {
     }
   }
 
+  private indoor = new Map<number, { people: number; soldiers: number }>();
+
   private drawBuilding(world: World, b: Bld, phase: Phase, owned: boolean, isMain: boolean) {
     const P = this.P;
     const isNight = phase === 'night';
@@ -1161,6 +1176,13 @@ export class Renderer {
       if (H >= 46 && P.sinP > 0.06) this.box(b.x + b.w * 0.22, b.y + b.h * 0.22, b.w * 0.36, b.h * 0.34, H, H + 8, shade(roof, 1.12), shade(roof, 0.75));
       if (P.sinP > 0.06) for (const [u, v] of [[0.68, 0.3], [0.72, 0.62]]) this.box(b.x + b.w * u, b.y + b.h * v, 7, 6, H, H + 4, '#b9b7b1', '#85837e');
     }
+    // infected inside / fighting inside / people sheltering
+    const inf = infestedAt(world, b.i);
+    const ind = this.indoor.get(b.i);
+    if (inf > 0 && (owned || ind?.soldiers || r0.s > 0.5)) {
+      const txt = ind?.soldiers ? `💥 清緊　仲有 ${inf} 隻` : owned ? `🚨 ${inf} 隻衝咗入嚟！` : `🧟 ${inf}`;
+      this.tag(b.x + b.w / 2, b.y + b.h * 0.4, H + 20, txt, '#ff8f84');
+    } else if (owned && ind?.people) this.tag(b.x + b.w / 2, b.y + b.h * 0.3, H + 34, `👥 ${ind.people} 人喺入面`, '#cfe8ff');
     if (!owned && b.kind !== 'house') {
       const st = world.state.stock[b.i];
       const n = b.kind === 'supermarket' ? st.food : b.kind === 'police' ? st.ammo : st.med;

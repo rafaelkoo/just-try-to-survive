@@ -72,7 +72,8 @@ html, body {
 .ticker {
   position: absolute;
   left: 10px; right: 10px;
-  top: calc(env(safe-area-inset-top) + 40px);
+  /* just above the bottom bar, so it never covers the clock, money or the materials row */
+  bottom: calc(env(safe-area-inset-bottom) + 122px);
   padding: 8px 12px;
   border-radius: 10px;
   background: var(--panel);

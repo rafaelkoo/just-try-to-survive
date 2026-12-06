@@ -247,8 +247,10 @@ export function decideSoldier(world: World, h: Human) {
       const busy = state.humans.filter((o) => o !== h && o.kind === 'soldier' && o.action === 'clear').length;
       const night = isNight(state.tick) && !ordered && !invaded;
       if (invaded && busy < 3 && h.hp > 0.3 && h.ammo > 0.15 && h.role !== 'tower') s.clear = 1.15;
-      else if (!night && busy < (ordered ? 3 : 2) && h.hp > 0.5 && h.ammo > 0.35 && h.role !== 'tower') {
-        const needRoom = freeRooms(world) === 0 ? 0.25 : 0;
+      // more hands when people have no workplace to go to (every 6 soldiers: one more clearer)
+      else if (!night && busy < (ordered ? 3 : 2) + Math.floor(state.humans.filter((o) => o.kind === 'soldier').length / 6) && h.hp > 0.5 && h.ammo > 0.35 && h.role !== 'tower') {
+        const noSite = state.humans.filter((o) => o.kind === 'civilian' && o.recruited && o.job && o.job !== 'build' && o.job !== 'supply' && !(o.site !== undefined && o.site >= 0)).length;
+        const needRoom = freeRooms(world) === 0 ? 0.25 + Math.min(0.3, noSite * 0.03) : 0;
         s.clear = (0.35 + needRoom + (ordered ? 0.35 : 0)) * (0.4 + 0.6 * t.safety) * (t.near > 3 ? 0.4 : 1);
       }
     }

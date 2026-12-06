@@ -24,7 +24,7 @@ export interface Site {
   mode: 'auto' | 'on' | 'off';
 }
 /** Workers per site. */
-export const SITE_SLOTS = 3;
+export const SITE_SLOTS = 6; // a whole storey: room for six
 /** The civilian job each site is for. */
 export const SITE_JOB = { farm: 'farm', workshop: 'ammo', clinic: 'med', yard: 'mats', lab: 'research' } as const;
 

@@ -199,7 +199,7 @@ export const towerHit = (world: World, h: Human) => {
 /** Towers allowed: 2 with one block, +1 per extra block. */
 export const maxTowers = (world: World) => 1 + owned(world);
 /** How many of each work building the land allows. */
-export const siteLimit = (world: World, k: SiteKind) => (k === 'farm' ? 2 * owned(world) : k === 'workshop' || k === 'yard' ? owned(world) : 1);
+export const siteLimit = (world: World, k: SiteKind) => (k === 'farm' ? 2 * owned(world) : k === 'workshop' || k === 'yard' ? owned(world) : Math.max(1, Math.floor(owned(world) / 2)));
 /** Free floors for workplaces across the base's buildings (each floor holds one). */
 export { freeRooms };
 const sitesPlanned = (world: World, k: SiteKind) =>
@@ -731,6 +731,17 @@ function buildOrder(world: World) {
       // (a base with materials to spare doesn't wait for the last wall pieces: 80% of the line is enough)
       annex: (lineDone || rich) && closed >= 0.8 && canHoldMore ? (built.includes('walls2') ? 0.35 : 0.1) + Math.min(0.6, Math.max(0, waiting) * 0.06) + (base.materials! >= projectCost(world, 'annex') ? 0.25 : 0) : 0,
     };
+    // empty rooms while people have no workplace for their job: fit one out for the job with the most of them
+    if (freeRoom(world) >= 0) {
+      const KIND: Partial<Record<Job, SiteKind>> = { farm: 'farm', ammo: 'workshop', med: 'clinic', mats: 'yard', research: 'lab' };
+      const noSite = new Map<SiteKind, number>();
+      for (const h of state.humans) {
+        if (h.kind !== 'civilian' || !h.recruited || !h.job || (h.site !== undefined && h.site >= 0)) continue;
+        const k = KIND[h.job];
+        if (k) noSite.set(k, (noSite.get(k) ?? 0) + 1);
+      }
+      for (const [k, n] of noSite) if (n >= 3 && sitesPlanned(world, k) < siteLimit(world, k)) rule[k] = Math.max(rule[k], 0.55 + Math.min(0.4, n * 0.05));
+    }
     const pick = todo.filter((p) => rule[p] > 0 && extraOk(world, p)).sort((a, b) => rule[b] - rule[a])[0];
     if (!pick) return;
     base.project = pick;

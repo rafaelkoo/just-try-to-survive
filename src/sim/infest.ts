@@ -73,9 +73,9 @@ export function shelterFor(world: World, h: Human): number {
     const i = placeOfTile(world.map, h.site);
     if (i >= 0) return i;
   }
-  // builders keep working outside, except at night
-  if (h.job === 'build' && !isNight(world.state.tick)) return -1;
-  if (h.job && h.job !== 'build' && !isNight(world.state.tick)) return -1;
+  // by day, people with a job but no workplace work out on the zone's land (tested: keeping them all
+  // indoors invited more break-ins and cost ~2 days); at night everyone goes in
+  if (h.job && !isNight(world.state.tick)) return -1;
   // night (or nothing to do): the nearest building of the zone
   let best = -1;
   let bd = Infinity;

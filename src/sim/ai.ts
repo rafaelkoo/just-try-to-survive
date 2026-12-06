@@ -448,6 +448,11 @@ export function actSoldier(world: World, h: Human) {
     case 'repair': {
       followPath(world, h, SPEED.soldier);
       snapShot();
+      if (!world.state.base) {
+        h.action = 'idle';
+        h.targetId = -1;
+        break;
+      }
       const c = tileCenter(map, h.targetId);
       if (h.targetId < 0 || Math.hypot(c.x - h.x, c.y - h.y) > 1.3 * TILE) break;
       // rifle 0.65 · engineer ~2 (a civilian is 1)

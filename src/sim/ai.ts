@@ -202,8 +202,10 @@ export function decideSoldier(world: World, h: Human) {
 
   // a lookout raised the alarm: go meet it (not the lookouts themselves, not when hurt or dry)
   const alarm = h.role !== 'tower' && h.hp > 0.4 && h.ammo > 0.2 ? alarmFor(world, h) : undefined;
-  if (alarm && Math.hypot(alarm.gx - h.x, alarm.gy - h.y) > 3 * TILE) {
-    s.alarm = (0.5 + (alarm.inside ? 0.25 : 0) + Math.min(0.15, alarm.n * 0.02)) * w.fight;
+  // only soldiers with nothing more important going on answer (not mid-repair, resting, fetching or rescuing)
+  const busyWith = ['repair', 'rest', 'scavenge', 'heal', 'treat', 'rescue', 'found'].includes(h.action);
+  if (alarm && !busyWith && Math.hypot(alarm.gx - h.x, alarm.gy - h.y) > 3 * TILE) {
+    s.alarm = (0.5 + (alarm.inside ? 0.25 : 0) + (alarm.urgent ? 0.1 : 0) + Math.min(0.15, alarm.n * 0.02)) * w.fight;
   }
 
   // role bonus: the leader's plan nudges scores, it doesn't override them
@@ -329,7 +331,7 @@ export function decideSoldier(world: World, h: Human) {
       break;
     case 'alarm': {
       const a = alarm!;
-      h.reason = `${a.by}喺哨塔見到 ${a.n} 隻喪屍${a.inside ? '入咗據點，過去清咗佢' : '埋緊嚟，去嗰邊路障度頂住'}`;
+      h.reason = a.tower < 0 ? `路障被打${a.n ? `（${a.n} 隻）` : ''}，叫我去頂住` : `${a.by}喺哨塔見到 ${a.n} 隻喪屍${a.inside ? '入咗據點，過去清咗佢' : '埋緊嚟，去嗰邊路障度頂住'}`;
       if (prev !== 'alarm' || h.path.length === 0 || state.tick % 15 === 0) pathTo(world, h, nearestWalkable(world.map, a.gx, a.gy));
       break;
     }

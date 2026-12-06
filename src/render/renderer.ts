@@ -606,15 +606,17 @@ export class Renderer {
     for (const a of this.alarmsNow) {
       const age = (state.tick - a.t) / 40;
       const fade = Math.max(0.25, 1 - age);
-      const tw = tileCenter(map, a.tower);
-      const from = P.project(tw.x, tw.y, TOWER_Z);
       const g = P.project(a.x, a.y, this.gz(a.x, a.y) + 1);
       ctx.save();
-      ctx.strokeStyle = `rgba(255,79,109,${0.55 * fade})`;
-      ctx.setLineDash([5, 5]);
-      ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(g.x, g.y); ctx.stroke();
-      ctx.setLineDash([]);
+      if (a.tower >= 0) {
+        const tw = tileCenter(map, a.tower);
+        const from = P.project(tw.x, tw.y, TOWER_Z);
+        ctx.strokeStyle = `rgba(255,79,109,${0.55 * fade})`;
+        ctx.setLineDash([5, 5]);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(g.x, g.y); ctx.stroke();
+        ctx.setLineDash([]);
+      }
       const p = (now / 900) % 1;
       ctx.strokeStyle = `rgba(255,79,109,${(1 - p) * 0.9 * fade})`;
       ctx.lineWidth = 2;
@@ -639,7 +641,7 @@ export class Renderer {
       ctx.fillText('!', top.x, top.y + r * 0.12);
       ctx.fillStyle = '#ffe1e6';
       ctx.font = `700 ${Math.max(10, Math.round(10 * top.s))}px system-ui,sans-serif`;
-      ctx.fillText(`${a.n}`, top.x + r * 1.6, top.y);
+      if (a.n) ctx.fillText(`${a.n}`, top.x + r * 1.6, top.y);
       ctx.restore();
     }
 

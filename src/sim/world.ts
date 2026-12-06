@@ -10,7 +10,7 @@ import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedSt
 import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, towerAt } from './base';
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
 import { Perks, perk } from './perks';
-import { Alarm, towerWatch, nearAlarm, ALARM_FLEE } from './alarm';
+import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
 import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage } from './territory';
 
 // ── tuning ──────────────────────────────────────────────────────────────
@@ -189,6 +189,7 @@ export interface Base {
 export interface Barricade {
   tile: number;
   hp: number;
+  hitAt?: number; // tick it was last hit
 }
 
 /** One line per soldier ever deployed, for the end-of-run highlights. */
@@ -777,7 +778,10 @@ export function step(world: World): void {
   // layer 2: squads re-form every 30 ticks, leaders hand out roles every 10
   if (state.tick % 30 === 1) updateSquads(world);
   if (state.tick % 10 === 0) assignRoles(world);
-  if (state.tick % 10 === 5) towerWatch(world);
+  if (state.tick % 10 === 5) {
+    towerWatch(world);
+    wallWatch(world);
+  }
   if (state.tick % 20 === 0) shareSupplies(world);
 
   for (const h of state.humans) {
@@ -1048,6 +1052,7 @@ function zombieMove(world: World, z: Zombie, tx: number, ty: number, speed: numb
 function hitWall(world: World, wall: Barricade, dmg: number) {
   const was = wall.hp;
   wall.hp = Math.max(0, wall.hp - dmg);
+  wall.hitAt = world.state.tick; // the defence call (perk) listens for this
   if (was > 0 && wall.hp === 0) {
     const c = tileCenter(world.map, wall.tile);
     log(world, { type: 'breach', level: 'major', x: c.x, y: c.y });

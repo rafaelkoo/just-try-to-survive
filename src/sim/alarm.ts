@@ -9,6 +9,7 @@ import { log, insideBase } from './world';
 import { towerAt } from './base';
 import { borderTiles } from './territory';
 import { postThreat } from './squads';
+import { perk } from './perks';
 
 /** How far a lookout sees: the searchlight's reach. */
 export const WATCH_RANGE = 22 * TILE;
@@ -28,7 +29,9 @@ export interface Alarm {
   n: number; // zombies seen there
   inside: boolean; // already within the walls
   t: number; // tick last seen
-  tower: number; // tower tile that saw it
+  tower: number; // tower tile that saw it (-1: a wall being hit raised it)
+  send: number; // soldiers to send
+  urgent?: boolean; // drop everything (defence call level 3)
   by: string; // lookout's name
 }
 
@@ -58,6 +61,7 @@ export function towerWatch(world: World) {
   const { state, map } = world;
   const base = state.base;
   state.alarms = (state.alarms ?? []).filter((a) => state.tick - a.t <= ALARM_TTL);
+  for (const a of state.alarms) a.send ??= 1;
   if (!base?.towers?.length) return;
   const border = borderTiles(world).map((t) => tileCenter(map, t));
   const home = tileCenter(map, base.door);
@@ -104,10 +108,11 @@ export function towerWatch(world: World) {
       }
       const old = state.alarms.find((a) => Math.hypot(a.x - x, a.y - y) < 5 * TILE);
       if (old) {
-        Object.assign(old, { x, y, gx, gy, n: Math.max(cell.n, old.n), inside: cell.inside || old.inside, t: state.tick, tower: tw.tile, by: guard.name });
+        const n = Math.max(cell.n, old.n);
+        Object.assign(old, { x, y, gx, gy, n, inside: cell.inside || old.inside, t: state.tick, tower: tw.tile, by: guard.name, send: Math.max(old.send, towerSend(cell)) });
         continue;
       }
-      state.alarms.push({ x, y, gx, gy, n: cell.n, inside: cell.inside, t: state.tick, tower: tw.tile, by: guard.name });
+      state.alarms.push({ x, y, gx, gy, n: cell.n, inside: cell.inside, t: state.tick, tower: tw.tile, by: guard.name, send: towerSend(cell) });
       if (cell.inside || cell.n >= 6) postThreat(world, x, y, cell.n, guard.name);
       // shout it once per new spot (a handful of stragglers is only a minor note)
       log(world, {
@@ -119,6 +124,56 @@ export function towerWatch(world: World) {
         data: { n: cell.n, inside: cell.inside ? 1 : 0, dir: direction(home.x, home.y, x, y) },
       });
     }
+  }
+}
+
+/** A lookout counts them: one soldier per 4 (none for a couple of stragglers at the wall). */
+function towerSend(cell: { n: number; inside: boolean }) {
+  if (!cell.inside && cell.n < 4) return 0;
+  return Math.max(1, Math.ceil(cell.n / 4));
+}
+
+/**
+ * Defence call (medal perk): a wall being hit calls soldiers even with no tower manned.
+ * Level 1 sends the nearest soldier; level 2 counts the attackers (1 soldier per 4);
+ * level 3 sends 1 per 3 and they drop what they're doing.
+ */
+export function wallWatch(world: World) {
+  const { state, map } = world;
+  const lv = perk(state.perks, 'defence');
+  const base = state.base;
+  if (!lv || !base) return;
+  const home = tileCenter(map, base.door);
+  for (const w of state.barricades) {
+    if (w.hitAt === undefined || state.tick - w.hitAt > 15) continue;
+    const c = tileCenter(map, w.tile);
+    if (state.alarms!.some((a) => Math.hypot(a.x - c.x, a.y - c.y) < 4 * TILE)) {
+      // already called: refresh it
+      for (const a of state.alarms!) if (Math.hypot(a.x - c.x, a.y - c.y) < 4 * TILE) a.t = state.tick;
+      continue;
+    }
+    let n = 0;
+    for (const z of state.zombies) if (Math.abs(z.x - c.x) < 4 * TILE && Math.abs(z.y - c.y) < 4 * TILE) n++;
+    if (!n) continue;
+    const dx = home.x - c.x;
+    const dy = home.y - c.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const back = Math.min(len, 3 * TILE);
+    const send = lv === 1 ? 1 : Math.max(1, Math.ceil(n / (lv >= 3 ? 3 : 4)));
+    state.alarms!.push({
+      x: c.x,
+      y: c.y,
+      gx: c.x + (dx / len) * back,
+      gy: c.y + (dy / len) * back,
+      n: lv >= 2 ? n : 0,
+      inside: false,
+      t: state.tick,
+      tower: -1,
+      by: '路障',
+      send,
+      urgent: lv >= 3,
+    });
+    log(world, { type: 'defend', level: 'minor', x: c.x, y: c.y, data: { n: lv >= 2 ? n : 0, send, dir: direction(home.x, home.y, c.x, c.y) } });
   }
 }
 
@@ -138,19 +193,30 @@ export function nearAlarm(world: World, x: number, y: number, range: number, any
   return best;
 }
 
-/** The alarm this soldier should answer: nearest one that isn't already covered. */
+/** The alarm this soldier should answer: one still short of soldiers, where this soldier is among the nearest free ones. */
 export function alarmFor(world: World, h: Human): Alarm | undefined {
   const { state } = world;
   let best: Alarm | undefined;
   let bd = 28 * TILE;
   for (const a of state.alarms ?? []) {
-    // a couple of stragglers at the wall: the towers and walls deal with them
-    if (!a.inside && a.n < 4) continue;
+    if (a.send <= 0) continue;
     const d = Math.hypot(a.gx - h.x, a.gy - h.y);
     if (d > bd) continue;
-    // enough soldiers already there (one per ~4 zombies, at least one)?
     const there = state.humans.filter((o) => o.kind === 'soldier' && o.id !== h.id && Math.hypot(o.x - a.gx, o.y - a.gy) < 5 * TILE).length;
-    if (there >= Math.max(1, Math.ceil(a.n / 4))) continue;
+    const need = a.send - there;
+    if (need <= 0) continue;
+    // only the `need` nearest soldiers who could go (not on a tower, not hurt or dry) answer
+    const closer = state.humans.filter(
+      (o) =>
+        o.kind === 'soldier' &&
+        o.id !== h.id &&
+        o.role !== 'tower' &&
+        o.hp > 0.4 &&
+        o.ammo > 0.2 &&
+        Math.hypot(o.x - a.gx, o.y - a.gy) >= 5 * TILE &&
+        Math.hypot(o.x - a.gx, o.y - a.gy) < d,
+    ).length;
+    if (closer >= need) continue;
     bd = d;
     best = a;
   }

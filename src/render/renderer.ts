@@ -1,4 +1,4 @@
-// Neon 3D tactical renderer, ported from Rafael's Gemini demo (demo.js, render3DNeonWorld):
+// 3D tactical renderer (realistic Infection Free Zone-like palette since the IFZ direction), ported from Rafael's Gemini demo (demo.js, render3DNeonWorld):
 //   a tilted, rotatable camera (Projector), extruded buildings with lit windows and roof
 //   stencils, a sunken river with cyan shoreline, painter-sorted units, additive neon glow,
 //   a night darkness mask that only base lamps, flashlights, searchlights, muzzle flashes,
@@ -36,10 +36,20 @@ const SITE_H: Record<string, number> = { farm: 9, workshop: 14, clinic: 16, tent
 const BRIDGE_Z = 5;
 const WATER_Z = -11;
 
-const CLASS_CORE: Record<string, string> = { rifle: '#ffffff', sniper: '#7ceeff', medic: '#ff9eb8', engineer: '#ffd27a' };
+// realistic (Infection Free Zone-like) palette: muted fatigues, earthy city
+const CLASS_CORE: Record<string, string> = { rifle: '#7f9152', sniper: '#5f7f96', medic: '#e9e4da', engineer: '#c9923a' };
+/** Facade colours for ordinary buildings (picked by the building's seed). */
+const FACADES = ['#c8b89b', '#a65b48', '#b9b5ac', '#d9d3c6', '#8f9ba5', '#c49b6c', '#9e8c76', '#b07a5a'];
+/** Flat roofs: tar, gravel, concrete. */
+const ROOFS = ['#77797b', '#8a857c', '#6d6964', '#94918a', '#7f7a72'];
+const shade = (hex: string, k: number) => {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
+  return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`;
+};
 const JOB_COLOR: Record<string, string> = { farm: '#6fe38a', ammo: '#cfd6dd', build: '#f5b841', med: '#ff8fae', supply: '#38d6f5' };
-const WALL_TOP = ['#b47a44', '#b47a44', '#d99a3a', '#65b7d9'];
-const WALL_SIDE = ['#6e4926', '#6e4926', '#805a21', '#2a4559'];
+const WALL_TOP = ['#8b6a45', '#8b6a45', '#b1aca2', '#7f8a93'];
+const WALL_SIDE = ['#5c4329', '#5c4329', '#7c786f', '#545d65'];
 const WALL_H = [8, 8, 12, 16];
 const KIND_TAG: Record<string, string> = { police: '#cfefff', hospital: '#ffd4e3', supermarket: '#ffe4a8' };
 
@@ -278,8 +288,8 @@ export class Renderer {
 
     // sky / void
     const bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, isNight ? '#090d14' : isDusk ? '#181421' : '#18212d');
-    bg.addColorStop(1, isNight ? '#111620' : isDusk ? '#141822' : '#1a2028');
+    bg.addColorStop(0, isNight ? '#0b0d10' : isDusk ? '#2a2622' : '#3a3d40');
+    bg.addColorStop(1, isNight ? '#121417' : isDusk ? '#24221f' : '#2f3134');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
@@ -287,23 +297,23 @@ export class Renderer {
     const MH = map.h * TILE;
 
     // 1. ground slab with a thin skirt
-    const [g0, g1, g2, g3] = this.rect(0, 0, MW, MH, 0, isNight ? '#171b22' : isDusk ? '#1f232b' : '#262c35', 'rgba(56,214,245,0.14)', 1.5);
+    const [g0, g1, g2, g3] = this.rect(0, 0, MW, MH, 0, '#5a5d60', 'rgba(0,0,0,0.3)', 1.5);
     if (cam.pitch > 0.08) {
       const b0 = P.project(0, 0, -18), b1 = P.project(MW, 0, -18), b2 = P.project(MW, MH, -18), b3 = P.project(0, MH, -18);
-      if (P.cosY > 0) this.poly([g3, g2, b2, b3], '#0d1016');
-      if (P.cosY < 0) this.poly([g0, g1, b1, b0], '#0d1016');
-      if (P.sinY > 0) this.poly([g1, g2, b2, b1], '#0a0d12');
-      if (P.sinY < 0) this.poly([g0, g3, b3, b0], '#0a0d12');
+      if (P.cosY > 0) this.poly([g3, g2, b2, b3], '#3d3a35');
+      if (P.cosY < 0) this.poly([g0, g1, b1, b0], '#3d3a35');
+      if (P.sinY > 0) this.poly([g1, g2, b2, b1], '#34312d');
+      if (P.sinY < 0) this.poly([g0, g3, b3, b0], '#34312d');
     }
 
     // 2. curbs under every block
-    const curb = isNight ? '#1d222b' : isDusk ? '#252a34' : '#2e3540';
-    for (const b of this.blds) this.rect(b.x - 6, b.y - 6, b.w + 12, b.h + 12, 0, curb);
+    // concrete pavements round every block, a kerb line at the edge
+    for (const b of this.blds) this.rect(b.x - 6, b.y - 6, b.w + 12, b.h + 12, 0, '#9a968d', 'rgba(60,58,54,0.5)', 1);
 
     // 3. parks
     for (const p of this.parks) {
-      const [p0, p1, p2, p3] = this.rect(p.x, p.y, p.w, p.h, 0, isNight ? '#222e22' : isDusk ? '#2b3929' : '#334530', 'rgba(130,165,120,0.15)', 1.2);
-      ctx.strokeStyle = 'rgba(165,180,165,0.11)';
+      const [p0, p1, p2, p3] = this.rect(p.x, p.y, p.w, p.h, 0, '#5f7f3e', 'rgba(70,60,45,0.45)', 1.2);
+      ctx.strokeStyle = 'rgba(190,176,140,0.85)';
       ctx.lineWidth = Math.max(2, 5 * cam.zoom);
       ctx.beginPath();
       ctx.moveTo((p0.x + p1.x) / 2, (p0.y + p1.y) / 2);
@@ -315,7 +325,7 @@ export class Renderer {
 
     // 4. lane markings
     ctx.save();
-    ctx.strokeStyle = isNight ? 'rgba(128,144,168,0.15)' : 'rgba(160,175,195,0.22)';
+    ctx.strokeStyle = 'rgba(236,234,222,0.55)';
     ctx.lineWidth = Math.max(1, 1.4 * cam.zoom);
     ctx.setLineDash([10 * cam.zoom, 12 * cam.zoom]);
     for (const y of this.lanes.h) {
@@ -344,7 +354,7 @@ export class Renderer {
           }
           let e = x;
           while (e < map.w && world.territory[y * map.w + e]) e++;
-          this.rect(x * TILE, y * TILE, (e - x) * TILE, TILE, 0.2, 'rgba(56,214,245,0.06)');
+          this.rect(x * TILE, y * TILE, (e - x) * TILE, TILE, 0.2, 'rgba(150,205,110,0.09)');
           x = e;
         }
       }
@@ -352,7 +362,7 @@ export class Renderer {
 
     // 7. building shadows (light from the north-west)
     const shF = isNight ? 0.55 : isDusk ? 0.78 : 0.48;
-    const shCol = isNight ? 'rgba(3,5,9,0.62)' : isDusk ? 'rgba(5,7,13,0.52)' : 'rgba(6,9,14,0.36)';
+    const shCol = isNight ? 'rgba(0,0,0,0.5)' : isDusk ? 'rgba(20,10,0,0.42)' : 'rgba(0,0,0,0.26)';
     for (const b of this.blds) {
       const d = b.height * shF;
       this.poly(
@@ -410,7 +420,7 @@ export class Renderer {
       const f = Math.min(1, w.hp / Math.max(1, wallMax(world)));
       push(c.x, c.y, () => {
         ctx.globalAlpha = 0.5 + 0.5 * f;
-        this.box(c.x - 7, c.y - 7, 14, 14, 0, WALL_H[wallI], WALL_TOP[wallI], WALL_SIDE[wallI], wallI >= 3 ? 'rgba(56,214,245,0.55)' : 'rgba(30,20,8,0.6)');
+        this.box(c.x - 7, c.y - 7, 14, 14, 0, WALL_H[wallI], WALL_TOP[wallI], WALL_SIDE[wallI], 'rgba(30,24,18,0.6)');
         ctx.globalAlpha = 1;
       });
     }
@@ -543,19 +553,19 @@ export class Renderer {
     // 13. emissive pass
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const coneBoost = isNight ? 0.95 : isDusk ? 0.65 : 0.35;
+    const coneBoost = isNight ? 0.4 : isDusk ? 0.22 : 0; // torches and searchlights only show after dark
     for (const s of soldierPos) {
-      if (s.z > 0) continue;
+      if (s.z > 0 || !coneBoost) continue;
       const sn = s.h.cls === 'sniper';
       this.cone(s.x, s.y, this.gz(s.x, s.y) + 6, s.ang, sn ? 275 : 195, sn ? 0.18 : 0.36, 0.22 * coneBoost, '225,244,255');
     }
     for (const t of towers) {
-      if (t.guard < 0) continue;
+      if (t.guard < 0 || !coneBoost) continue;
       const c = tileCenter(map, t.tile);
       this.cone(c.x, c.y, TOWER_Z, this.towerAngle(t.tile, now), 355, 0.23, 0.28 * coneBoost, '200,238,255', true);
     }
     if (isNight || isDusk) {
-      ctx.globalAlpha = isNight ? 0.6 : 0.3;
+      ctx.globalAlpha = isNight ? 0.22 : 0.12;
       for (const l of lights) {
         if (l.r < 100) continue;
         const lp = P.project(l.x, l.y, l.z);
@@ -576,10 +586,11 @@ export class Renderer {
         if (lit <= 0.04) continue;
         const pt = P.project(p.x, p.y, this.gz(p.x, p.y) + 5);
         if (!this.onScreen(pt)) continue;
-        ctx.globalAlpha = Math.min(0.85, lit * 0.68);
-        const [spr, base] = z.kind === 'brute' ? [SPR.purple, 56] : z.kind === 'bomber' ? [SPR.crimson, 44] : [SPR.green, 30];
-        const sz = base * gScale * pt.s;
-        ctx.drawImage(spr, pt.x - sz / 2, pt.y - sz / 2, sz, sz);
+        // seen in the light: draw the figure again over the dark (normal paint, no glow)
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = Math.min(1, lit * 1.2);
+        this.drawZombie(p.x, p.y, z.kind, z.id, gScale, now);
+        ctx.globalCompositeOperation = 'lighter';
       }
       ctx.globalAlpha = 1;
     }
@@ -966,7 +977,7 @@ export class Renderer {
     l.clearRect(0, 0, lw, lh);
     const base = isNight ? darkness : Math.min(0.46, darkness * 0.45);
     const a = Math.max(0.06, base * (1 - this.lightning * 0.88));
-    l.fillStyle = isNight ? `rgba(2,4,9,${a})` : `rgba(14,10,22,${a})`;
+    l.fillStyle = isNight ? `rgba(4,6,10,${a})` : `rgba(42,24,10,${a})`;
     l.fillRect(0, 0, lw, lh);
     l.globalCompositeOperation = 'destination-out';
     for (const li of lights) {
@@ -1026,14 +1037,14 @@ export class Renderer {
   }
 
   // ── world pieces ──
-  private drawWater(isNight: boolean) {
+  private drawWater(_isNight: boolean) {
     const { ctx, P } = this;
-    for (const r of this.water) this.rect(r.x, r.y, r.w, r.h, WATER_Z, isNight ? '#0c1b30' : '#132a47');
+    for (const r of this.water) this.rect(r.x, r.y, r.w, r.h, WATER_Z, '#3f6b7c');
     if (P.sinP > 0.05) {
       // embankments: the north and south banks of every water strip
       for (const r of this.water) {
-        this.poly([P.project(r.x, r.y, 0), P.project(r.x + r.w, r.y, 0), P.project(r.x + r.w, r.y, WATER_Z), P.project(r.x, r.y, WATER_Z)], '#1c2633');
-        this.poly([P.project(r.x, r.y + r.h, 0), P.project(r.x + r.w, r.y + r.h, 0), P.project(r.x + r.w, r.y + r.h, WATER_Z), P.project(r.x, r.y + r.h, WATER_Z)], '#16202c');
+        this.poly([P.project(r.x, r.y, 0), P.project(r.x + r.w, r.y, 0), P.project(r.x + r.w, r.y, WATER_Z), P.project(r.x, r.y, WATER_Z)], '#8b877e');
+        this.poly([P.project(r.x, r.y + r.h, 0), P.project(r.x + r.w, r.y + r.h, 0), P.project(r.x + r.w, r.y + r.h, WATER_Z), P.project(r.x, r.y + r.h, WATER_Z)], '#77736b');
       }
     }
     ctx.save();
@@ -1044,10 +1055,10 @@ export class Renderer {
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
-        ctx.strokeStyle = 'rgba(56,214,245,0.25)';
+        ctx.strokeStyle = 'rgba(200,215,215,0.18)';
         ctx.lineWidth = 7 * P.project(r.x, yy).s;
         ctx.stroke();
-        ctx.strokeStyle = '#38c0e4';
+        ctx.strokeStyle = 'rgba(225,230,225,0.55)';
         ctx.lineWidth = Math.max(1.8, 2.6 * a.s);
         ctx.stroke();
       }
@@ -1055,7 +1066,7 @@ export class Renderer {
     ctx.restore();
   }
 
-  private drawBridges(isNight: boolean) {
+  private drawBridges(_isNight: boolean) {
     const { ctx, P } = this;
     for (const br of this.bridges) {
       const vertical = br.h > br.w;
@@ -1063,14 +1074,14 @@ export class Renderer {
       // side thickness facing the camera
       if (vertical) {
         const xx = P.sinY > 0 ? br.x + br.w : br.x;
-        this.poly([P.project(xx, br.y, BRIDGE_Z), P.project(xx, br.y + br.h, BRIDGE_Z), P.project(xx, br.y + br.h, WATER_Z + 2), P.project(xx, br.y, WATER_Z + 2)], '#1f252e');
+        this.poly([P.project(xx, br.y, BRIDGE_Z), P.project(xx, br.y + br.h, BRIDGE_Z), P.project(xx, br.y + br.h, WATER_Z + 2), P.project(xx, br.y, WATER_Z + 2)], '#55524d');
       } else {
         const yy = P.cosY >= 0 ? br.y + br.h : br.y;
-        this.poly([P.project(br.x, yy, BRIDGE_Z), P.project(br.x + br.w, yy, BRIDGE_Z), P.project(br.x + br.w, yy, WATER_Z + 2), P.project(br.x, yy, WATER_Z + 2)], '#1f252e');
+        this.poly([P.project(br.x, yy, BRIDGE_Z), P.project(br.x + br.w, yy, BRIDGE_Z), P.project(br.x + br.w, yy, WATER_Z + 2), P.project(br.x, yy, WATER_Z + 2)], '#55524d');
       }
-      const [d0, d1, d2, d3] = this.rect(br.x, br.y, br.w, br.h, BRIDGE_Z, isNight ? '#29303b' : '#353e4c', '#4a5568', 1);
+      const [d0, d1, d2, d3] = this.rect(br.x, br.y, br.w, br.h, BRIDGE_Z, '#626568', '#45474a', 1);
       ctx.save();
-      ctx.strokeStyle = 'rgba(185,200,220,0.28)';
+      ctx.strokeStyle = 'rgba(236,234,222,0.55)';
       ctx.lineWidth = Math.max(1, 1.5 * d0.s);
       ctx.setLineDash([8 * d0.s, 8 * d0.s]);
       ctx.beginPath();
@@ -1085,7 +1096,7 @@ export class Renderer {
       ctx.restore();
       // guard rails
       const rails: Rect[] = vertical ? [{ x: br.x, y: br.y, w: 3, h: br.h }, { x: br.x + br.w - 3, y: br.y, w: 3, h: br.h }] : [{ x: br.x, y: br.y, w: br.w, h: 3 }, { x: br.x, y: br.y + br.h - 3, w: br.w, h: 3 }];
-      for (const r of rails) this.box(r.x, r.y, r.w, r.h, BRIDGE_Z, BRIDGE_Z + 5, '#5b677a', '#394252', 'rgba(0,0,0,0)');
+      for (const r of rails) this.box(r.x, r.y, r.w, r.h, BRIDGE_Z, BRIDGE_Z + 5, '#a9a7a1', '#77756f', 'rgba(0,0,0,0)');
     }
   }
 
@@ -1098,50 +1109,57 @@ export class Renderer {
     if (Math.max(g0.x, g1.x, g2.x, g3.x, r0.x, r1.x, r2.x, r3.x) < -20 || Math.min(g0.x, g1.x, g2.x, g3.x, r0.x, r1.x, r2.x, r3.x) > this.W + 20) return;
     if (Math.max(g0.y, g1.y, g2.y, g3.y) < -20 || Math.min(r0.y, r1.y, r2.y, r3.y) > this.H + 20) return;
     if (P.sinP > 0.02) {
-      const n = isNight ? '#313742' : '#434b59';
-      const w = isNight ? '#353b47' : '#485160';
-      const s = isNight ? '#262b35' : '#363d4a';
-      const e = isNight ? '#1e222b' : '#2c323e';
+      // one facade colour per building; faces shaded by the light from the north-west
+      const kc = b.kind === 'hospital' ? '#e4e1da' : b.kind === 'police' ? '#7d8b99' : b.kind === 'supermarket' ? '#cbb48a' : FACADES[Math.floor(b.seed * 997) % FACADES.length];
+      const n = shade(kc, 1.0);
+      const w = shade(kc, 0.92);
+      const s = shade(kc, 0.74);
+      const e = shade(kc, 0.64);
       if (P.cosY < 0) this.facade(r0, r1, g1, g0, b, H, n, 1, isNight, owned);
       if (P.cosY > 0) this.facade(r3, r2, g2, g3, b, H, s, 2, isNight, owned);
       if (P.sinY < 0) this.facade(r0, r3, g3, g0, b, H, w, 3, isNight, owned);
       if (P.sinY > 0) this.facade(r1, r2, g2, g1, b, H, e, 4, isNight, owned);
     }
     const dusk = phase === 'dusk';
-    let roof = isNight ? '#3c424d' : dusk ? '#464d59' : '#535b69';
-    let rim = 'rgba(210,224,242,0.2)';
-    if (owned) (roof = isNight ? '#273d50' : '#315069'), (rim = '#f0b443');
-    else if (b.kind === 'hospital') (roof = isNight ? '#492b39' : '#5b3648'), (rim = '#d64e7d');
-    else if (b.kind === 'supermarket') (roof = isNight ? '#493c28' : '#5e4d32'), (rim = '#e0a23b');
-    else if (b.kind === 'police') (roof = isNight ? '#2a3646' : '#34445a'), (rim = '#38b9dd');
-    this.poly([r0, r1, r2, r3], roof, rim, owned || b.kind !== 'house' ? 2 : 1);
+    void dusk;
+    let roof = ROOFS[Math.floor(b.seed * 631) % ROOFS.length];
+    let rim = 'rgba(40,36,32,0.55)';
+    if (b.kind === 'hospital') roof = '#dcd8d0';
+    else if (b.kind === 'supermarket') roof = '#8f8a80';
+    else if (b.kind === 'police') roof = '#5f6d7c';
+    if (owned) rim = '#7fd36a'; // the zone's buildings: a green outline, like a claimed lot
+    this.poly([r0, r1, r2, r3], roof, rim, owned ? 2.4 : 1);
+    // parapet: a slightly darker inner edge on the roof
+    this.poly([quad(r0, r1, r2, r3, 0.04, 0.04), quad(r0, r1, r2, r3, 0.96, 0.04), quad(r0, r1, r2, r3, 0.96, 0.96), quad(r0, r1, r2, r3, 0.04, 0.96)], undefined, 'rgba(0,0,0,0.18)', 1);
 
     const qp = (u: number, v: number) => quad(r0, r1, r2, r3, u, v);
     const place = world.map.places[b.i];
     if (isMain) {
-      this.poly([[0.5, 0.22], [0.6, 0.31], [0.58, 0.56], [0.5, 0.72], [0.42, 0.56], [0.4, 0.31]].map(([u, v]) => qp(u, v)), 'rgba(56,214,245,0.18)', 'rgba(232,248,255,0.9)', 1.8);
+      // the zone's HQ: a painted helipad-style marking on the roof
+      this.poly([[0.5, 0.22], [0.6, 0.31], [0.58, 0.56], [0.5, 0.72], [0.42, 0.56], [0.4, 0.31]].map(([u, v]) => qp(u, v)), 'rgba(60,90,50,0.55)', 'rgba(240,238,228,0.9)', 1.8);
       const star = qp(0.5, 0.45);
-      this.ctx.fillStyle = '#f5b841';
+      this.ctx.fillStyle = '#e8c35a';
       this.ctx.beginPath();
       this.ctx.arc(star.x, star.y, 3.2 * r0.s, 0, Math.PI * 2);
       this.ctx.fill();
-      this.tag(b.x + b.w / 2, b.y + b.h * 0.85, H + 6, `${place.name} · 據點${'★'.repeat(world.state.base?.level ?? 1)}`, '#dff6ff');
+      this.tag(b.x + b.w / 2, b.y + b.h * 0.85, H + 6, `${place.name} · 據點${'★'.repeat(world.state.base?.level ?? 1)}`, '#e9f5df');
     } else if (owned) {
-      this.tag(b.x + b.w / 2, b.y + b.h / 2, H + 6, place.name, '#dff6ff');
+      this.tag(b.x + b.w / 2, b.y + b.h / 2, H + 6, place.name, '#e9f5df');
     } else if (b.kind === 'hospital') {
-      this.poly([qp(0.45, 0.22), qp(0.55, 0.22), qp(0.55, 0.72), qp(0.45, 0.72)], 'rgba(255,232,240,0.88)');
-      this.poly([qp(0.34, 0.39), qp(0.66, 0.39), qp(0.66, 0.55), qp(0.34, 0.55)], 'rgba(255,232,240,0.88)');
+      this.poly([qp(0.45, 0.22), qp(0.55, 0.22), qp(0.55, 0.72), qp(0.45, 0.72)], '#c8312f');
+      this.poly([qp(0.34, 0.39), qp(0.66, 0.39), qp(0.66, 0.55), qp(0.34, 0.55)], '#c8312f');
     } else if (b.kind === 'supermarket') {
-      this.poly([qp(0.36, 0.26), qp(0.64, 0.26), qp(0.64, 0.68), qp(0.36, 0.68)], 'rgba(245,185,75,0.16)', 'rgba(250,200,105,0.88)', 1.8);
+      this.poly([qp(0.36, 0.26), qp(0.64, 0.26), qp(0.64, 0.68), qp(0.36, 0.68)], 'rgba(205,120,40,0.35)', 'rgba(205,120,40,0.9)', 1.8);
       const l1 = qp(0.36, 0.42), l2 = qp(0.64, 0.42);
-      this.ctx.strokeStyle = 'rgba(250,200,105,0.85)';
+      this.ctx.strokeStyle = 'rgba(205,120,40,0.85)';
       this.ctx.lineWidth = 1.6;
       this.ctx.beginPath(); this.ctx.moveTo(l1.x, l1.y); this.ctx.lineTo(l2.x, l2.y); this.ctx.stroke();
     } else if (b.kind === 'police') {
-      this.poly([[0.5, 0.24], [0.6, 0.32], [0.58, 0.54], [0.5, 0.68], [0.42, 0.54], [0.4, 0.32]].map(([u, v]) => qp(u, v)), 'rgba(56,214,245,0.12)', 'rgba(200,235,255,0.7)', 1.5);
+      this.poly([[0.5, 0.24], [0.6, 0.32], [0.58, 0.54], [0.5, 0.68], [0.42, 0.54], [0.4, 0.32]].map(([u, v]) => qp(u, v)), 'rgba(30,50,80,0.45)', 'rgba(235,238,240,0.8)', 1.5);
     } else {
-      this.poly([qp(0.1, 0.1), qp(0.9, 0.1), qp(0.9, 0.9), qp(0.1, 0.9)], 'rgba(10,14,20,0.18)', 'rgba(255,255,255,0.06)', 1);
-      if (H >= 46 && P.sinP > 0.06) this.box(b.x + b.w * 0.22, b.y + b.h * 0.22, b.w * 0.36, b.h * 0.34, H, H + 8, isNight ? '#474f5c' : '#5e6878', isNight ? '#252a33' : '#363d4a');
+      // rooftop plant: stair housing + AC boxes
+      if (H >= 46 && P.sinP > 0.06) this.box(b.x + b.w * 0.22, b.y + b.h * 0.22, b.w * 0.36, b.h * 0.34, H, H + 8, shade(roof, 1.12), shade(roof, 0.75));
+      if (P.sinP > 0.06) for (const [u, v] of [[0.68, 0.3], [0.72, 0.62]]) this.box(b.x + b.w * u, b.y + b.h * v, 7, 6, H, H + 4, '#b9b7b1', '#85837e');
     }
     if (!owned && b.kind !== 'house') {
       const st = world.state.stock[b.i];
@@ -1151,7 +1169,7 @@ export class Renderer {
   }
 
   private facade(tl: Pt, tr: Pt, br: Pt, bl: Pt, b: Bld, H: number, fill: string, face: number, isNight: boolean, lit: boolean) {
-    this.poly([tl, tr, br, bl], fill, 'rgba(180,200,225,0.12)', 0.8);
+    this.poly([tl, tr, br, bl], fill, 'rgba(0,0,0,0.2)', 0.8);
     const floors = Math.max(2, Math.min(7, Math.floor(H / 12)));
     const span = face === 1 || face === 2 ? b.w : b.h;
     const cols = Math.max(3, Math.min(8, Math.floor(span / 20)));
@@ -1163,11 +1181,10 @@ export class Renderer {
         const u1 = u0 + 0.58 / cols;
         const hsh = Math.sin(b.seed * 19.3 + face * 7.1 + f * 31.7 + c * 13.9) * 43758.5453;
         const fr = hsh - Math.floor(hsh);
-        let col = 'rgba(15,22,32,0.34)';
+        let col = fr > 0.85 ? 'rgba(30,30,28,0.75)' : 'rgba(52,66,78,0.72)'; // glass, the odd broken/boarded one
         if (isNight) {
-          col = 'rgba(8,12,18,0.56)';
-          if (lit && fr > 0.48) col = 'rgba(130,232,255,0.52)';
-          else if (lit && fr > 0.34) col = 'rgba(255,215,130,0.42)';
+          col = 'rgba(10,12,14,0.75)';
+          if (lit && fr > 0.4) col = 'rgba(255,214,140,0.75)'; // the zone's windows: warm lamp light
         }
         this.poly([quad(tl, tr, br, bl, u0, v0), quad(tl, tr, br, bl, u1, v0), quad(tl, tr, br, bl, u1, v1), quad(tl, tr, br, bl, u0, v1)], col);
       }
@@ -1516,7 +1533,7 @@ export class Renderer {
     ctx.beginPath(); ctx.arc(top.x, top.y, 2.5 * top.s, 0, Math.PI * 2); ctx.fill();
   }
 
-  private drawTree(t: [number, number, number], isNight: boolean, pitch: number) {
+  private drawTree(t: [number, number, number], _isNight: boolean, pitch: number) {
     const { ctx, P } = this;
     const [x, y, r] = t;
     const crown = P.project(x, y, 14);
@@ -1531,9 +1548,9 @@ export class Renderer {
       ctx.lineWidth = Math.max(2, 3 * base.s);
       ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(crown.x, crown.y); ctx.stroke();
     }
-    ctx.fillStyle = isNight ? '#2e432c' : '#3e5a3b';
+    ctx.fillStyle = '#41612e';
     ctx.beginPath(); ctx.arc(crown.x, crown.y, r * crown.s, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = isNight ? '#3c5739' : '#4f704b';
+    ctx.fillStyle = '#58803c';
     ctx.beginPath(); ctx.arc(crown.x - 2 * crown.s, crown.y - 2 * crown.s, r * 0.55 * crown.s, 0, Math.PI * 2); ctx.fill();
   }
 
@@ -1631,7 +1648,10 @@ export class Renderer {
     const { ctx } = this;
     const pt = this.P.project(x, y, this.gz(x, y) + 5);
     if (!this.onScreen(pt)) return;
-    ctx.fillStyle = h.recruited ? '#b9f5c8' : '#9ddff2';
+    // a dark outline so they read against pavement and grass; zone members in blue, strays grey
+    ctx.fillStyle = 'rgba(15,15,15,0.85)';
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, 3.6 * pt.s, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = h.recruited ? '#4f8fd6' : '#a9adb2';
     ctx.beginPath(); ctx.arc(pt.x, pt.y, 2.8 * pt.s, 0, Math.PI * 2); ctx.fill();
     if (h.job) {
       ctx.fillStyle = JOB_COLOR[h.job] ?? '#f5b841';
@@ -1650,23 +1670,19 @@ export class Renderer {
     const base = P.project(x, y, gz + zUp);
     const head = P.project(x, y, gz + zUp + 8);
     if (!this.onScreen(head)) return;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const sz = 20 * Math.max(0.65, gScale * 0.85) * head.s;
-    ctx.drawImage(SPR.white, head.x - sz / 2, head.y - sz / 2, sz, sz);
-    ctx.restore();
+    void gScale;
     if (pitch > 0.15) {
-      ctx.strokeStyle = 'rgba(200,225,245,0.65)';
+      ctx.strokeStyle = 'rgba(40,44,36,0.9)';
       ctx.lineWidth = Math.max(1.5, 2.2 * head.s);
       ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(head.x, head.y); ctx.stroke();
     }
-    ctx.fillStyle = '#0c1017';
-    ctx.beginPath(); ctx.arc(head.x, head.y, 4.6 * head.s, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#15170f';
+    ctx.beginPath(); ctx.arc(head.x, head.y, 4.8 * head.s, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = CLASS_CORE[h.cls ?? 'rifle'];
     ctx.beginPath(); ctx.arc(head.x, head.y, 3.3 * head.s, 0, Math.PI * 2); ctx.fill();
     if (leader) {
-      ctx.strokeStyle = '#f5b841';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#e8c35a';
+      ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.arc(head.x, head.y, 6.8 * head.s, 0, Math.PI * 2); ctx.stroke();
     }
     if (h.hp < 0.99) {
@@ -1682,18 +1698,12 @@ export class Renderer {
     const { ctx } = this;
     const pt = this.P.project(x, y, this.gz(x, y) + (kind === 'brute' ? 9 : 5));
     if (!this.onScreen(pt)) return;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    let spr = SPR.green;
-    let sz = (kind === 'runner' ? 25 : 28) * gScale * pt.s;
-    if (kind === 'brute') (spr = SPR.purple), (sz = 52 * gScale * pt.s);
-    else if (kind === 'bomber') (spr = SPR.crimson), (sz = 42 * gScale * (0.85 + Math.sin(now / 110 + id) * 0.2) * pt.s);
-    ctx.drawImage(spr, pt.x - sz / 2, pt.y - sz / 2, sz, sz);
-    ctx.restore();
-    ctx.fillStyle = kind === 'brute' ? '#f0c4ff' : kind === 'bomber' ? '#ffb3be' : '#baff9c';
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, (kind === 'brute' ? 3.8 : kind === 'bomber' ? 3 : 2.1) * pt.s, 0, Math.PI * 2);
-    ctx.fill();
+    // the infected: dark-red figures (brutes bigger and darker, bombers swollen and pulsing orange)
+    const r = (kind === 'brute' ? 5.2 : kind === 'bomber' ? 3.8 * (0.9 + Math.sin(now / 110 + id) * 0.12) : 2.9) * Math.max(0.8, gScale) * pt.s;
+    ctx.fillStyle = 'rgba(12,6,6,0.85)';
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, r + 0.9 * pt.s, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = kind === 'brute' ? '#6e2230' : kind === 'bomber' ? '#d0702c' : kind === 'runner' ? '#d0423a' : '#b2352f';
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2); ctx.fill();
   }
 
   private drawRally(x: number, y: number, now: number, pitch: number) {

@@ -97,6 +97,7 @@ export function runnerStep(world: World, h: Human): { x: number; y: number } | n
   if (to.kind === 'turret') {
     const t = base.turrets!.find((x) => x.tile === to.id)!;
     t.mag = 1;
+    t.reload = undefined;
   } else {
     const s = state.humans.find((x) => x.id === to.id)!;
     s.ammo = Math.min(1, s.ammo + DELIVERY_SOLDIER);

@@ -5,12 +5,14 @@ import { TILE } from './map';
 import { tileCenter } from './nav';
 import type { World } from './world';
 import { alertZombies } from './world';
+import { perk, AUTOFEED_TICKS } from './perks';
 
 export interface Turret {
   tile: number;
   hp: number;
   cd: number; // ticks until it can fire
   mag?: number; // magazine 0–1 (1 = 10 shots); refilled by ammo runners
+  reload?: number; // ticks left on a self-reload from the stock (autofeed perk)
 }
 
 export const TURRET_HP = 40;
@@ -38,7 +40,17 @@ export function turretsTick(world: World) {
     }
     // fires from its own magazine: ammo runners (civilians) keep it topped up
     t.mag ??= 1;
-    if (t.mag < TURRET_AMMO - 1e-9) continue;
+    if (t.mag < TURRET_AMMO - 1e-9) {
+      // autofeed perk: a belt from the base's stock reloads it after a while
+      const feed = AUTOFEED_TICKS[perk(state.perks, 'autofeed')];
+      const stock = state.stock[base.place];
+      if (!feed || stock.ammo <= 0) continue;
+      t.reload = (t.reload ?? feed) - 1;
+      if (t.reload > 0) continue;
+      t.reload = undefined;
+      stock.ammo--;
+      t.mag = 1;
+    }
     const c = tileCenter(map, t.tile);
     let target = null;
     let best = TURRET_RANGE;

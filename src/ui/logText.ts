@@ -47,9 +47,10 @@ export function logText(e: LogEvent): string {
         : `💀 平民 ${e.who} ${at}畀喪屍咬死，變咗喪屍`;
     case 'floorclear': {
       const loot = { food: '1 份糧', ammo: '1 份彈藥', med: '1 份藥' }[d.loot as string] ?? '';
+      const ppl = d.found ? `，仲救出 ${d.found} 個躲喺入面嘅倖存者 🙋（帶埋 ${d.found} 份糧）` : '';
       return d.floor >= d.floors
-        ? `🏢 ${e.who}清晒${d.place}（${d.floors} 層），全座可以用嚟起工作間`
-        : `🧟 ${e.who}清咗${d.place}第 ${d.floor} 層（${d.zombies} 隻），搵到 2 份建材同${loot}`;
+        ? `🏢 ${e.who}清晒${d.place}（${d.floors} 層），全座可以用嚟起工作間${ppl}`
+        : `🧟 ${e.who}清咗${d.place}第 ${d.floor} 層（${d.zombies} 隻），搵到 2 份建材同${loot}${ppl}`;
     }
     case 'wave':
       return `🌙 屍潮來襲！${d.n} 隻喪屍湧入城市${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬）` : ''}`;

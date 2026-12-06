@@ -5,8 +5,11 @@
 import { TILE, placeFloors, ROOM_AREA } from './map';
 import { tileCenter } from './nav';
 import type { World, Human } from './world';
-import { log, statsOf, gameClock } from './world';
+import { log, statsOf, gameClock, makeHuman } from './world';
 import { ownedPlaces } from './territory';
+
+/** Chance a cleared storey had survivors hiding in it (1, sometimes 2). */
+export const SURVIVOR_CHANCE = 0.3;
 
 /** Storeys cleared in a building. Saves from before floor clearing count everything as cleared. */
 export function clearedFloors(world: World, place: number): number {
@@ -104,15 +107,28 @@ export function clearStep(world: World, h: Human, place: number) {
   const what = (['food', 'ammo', 'med'] as const)[Math.floor(world.rng.next() * 3)];
   stock[what]++;
   const p = world.map.places[place];
+  // sometimes people were hiding up there: they come out and join the base
+  let found = 0;
+  // (only when the base has beds for them: 6 a block; with no room they stay hidden where they are)
+  const room = 6 * ownedPlaces(world).length - state.humans.filter((o) => o.kind === 'civilian' && o.recruited).length;
+  if (room > 0 && world.rng.next() < SURVIVOR_CHANCE) found = Math.min(room, world.rng.next() < 0.25 ? 2 : 1);
+  const door = tileCenter(world.map, p.door);
+  for (let i = 0; i < found; i++) {
+    const s = makeHuman(world, 'civilian', door.x + (i - 0.5) * 6, door.y);
+    s.recruited = true;
+    s.leader = -1;
+    state.humans.push(s);
+    state.stock[base.place].food++; // they kept a little food up there
+  }
   const done = c.floor + 1 >= placeFloors(p);
   if (done && base.clearOrder === place) base.clearOrder = undefined;
   const d = tileCenter(world.map, p.door);
   log(world, {
     type: 'floorclear',
-    level: done ? 'major' : 'minor',
+    level: done || found ? 'major' : 'minor',
     who: h.name,
     x: d.x,
     y: d.y,
-    data: { place: p.name, floor: c.floor + 1, floors: placeFloors(p), zombies: c.total, loot: what },
+    data: { place: p.name, floor: c.floor + 1, floors: placeFloors(p), zombies: c.total, loot: what, found },
   });
 }

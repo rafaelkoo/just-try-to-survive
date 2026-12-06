@@ -134,6 +134,9 @@ export class Hud {
    * Modal card: title, optional text, optional custom content, buttons.
    * Returns a close function. onDismiss runs when tapping outside the card.
    */
+  /** Where the last sheet was scrolled when a button closed it, so re-opening the same sheet stays put. */
+  private scrollMemo: { title: string; top: number; at: number } | null = null;
+
   sheet(title: string, text: string, buttons: SheetButton[], content?: HTMLElement, onDismiss?: () => void) {
     const wrap = el('div', 'sheet');
     const card = el('div', 'card');
@@ -145,6 +148,7 @@ export class Hud {
       const btn = el('button', b.primary ? 'btn on' : 'btn', b.label);
       btn.disabled = !!b.disabled;
       btn.onclick = () => {
+        this.scrollMemo = { title, top: card.scrollTop, at: Date.now() };
         close();
         b.onClick();
       };
@@ -160,6 +164,10 @@ export class Hud {
     }
     wrap.append(card);
     this.root.append(wrap);
+    // same sheet re-opened right after one of its buttons (buy, toggle…): keep the scroll position
+    const m = this.scrollMemo;
+    if (m && m.title === title && Date.now() - m.at < 1500) card.scrollTop = m.top;
+    this.scrollMemo = null;
     return close;
   }
 }

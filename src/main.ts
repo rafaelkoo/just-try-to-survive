@@ -848,19 +848,56 @@ function highlights() {
 
 function openShop(after: () => void) {
   menuOpen = true;
+  const ALL: SoldierClass[] = ['rifle', 'sniper', 'medic', 'engineer'];
   const content = el('div', 'stats');
   content.style.gridTemplateColumns = '1fr';
   content.append(el('span', 'muted', `可用勳章 ${meta.medals}　·　累積 ${meta.earned}　·　最耐撐到 ${meta.bestDays.toFixed(1)} 日　·　玩咗 ${meta.runs} 局`));
-  for (const u of UNLOCKS) content.append(el('span', 'muted', `${u.label}：${u.desc}`));
-  content.append(el('span', undefined, '⬆ 兵種升級（解鎖咗嘅兵種先升得；下一局開始生效）'));
-  for (const c of availableClasses(meta)) {
-    content.append(el('span', 'muted', `${CLASSES[c].icon} ${CLASSES[c].label} ${meta.upgrades[c] ?? 0}/${MAX_UPGRADE} 級：${UPGRADE_DESC[c]}`));
+  content.append(el('span', undefined, '🪖 兵種：未解鎖就解鎖，解鎖咗就喺同一個掣升級（下一局開始生效）'));
+  for (const c of ALL) {
+    const open = availableClasses(meta).includes(c);
+    const lv = meta.upgrades[c] ?? 0;
+    content.append(el('span', 'muted', `${CLASSES[c].icon} ${CLASSES[c].label}${open ? ` ${lv}/${MAX_UPGRADE} 級` : '（未解鎖）'}：${CLASSES[c].desc}；${UPGRADE_DESC[c]}`));
   }
+  const others = UNLOCKS.filter((u) => !u.id.startsWith('class:'));
+  content.append(el('span', undefined, '🗺 地圖同其他'));
+  for (const u of others) content.append(el('span', 'muted', `${u.label}：${u.desc}`));
   hud.sheet(
     '🎖 勳章同解鎖',
     '每局按撐咗幾耐、救人、殺敵攞勳章。用嚟解鎖兵種同地圖，或者升級兵種。',
     [
-      ...UNLOCKS.map((u) => {
+      // one button per class: unlock it, then the same button upgrades it
+      ...ALL.map((c) => {
+        const name = `${CLASSES[c].icon} ${CLASSES[c].label}`;
+        if (!availableClasses(meta).includes(c)) {
+          const u = UNLOCKS.find((x) => x.id === `class:${c}`)!;
+          return {
+            label: `🔓 解鎖 ${name}　🎖${u.cost}`,
+            disabled: meta.medals < u.cost,
+            onClick: () => {
+              meta.medals -= u.cost;
+              meta.unlocked.push(u.id);
+              void saveMeta(meta);
+              hud.toast(`已解鎖 ${CLASSES[c].label}`);
+              openShop(after);
+            },
+          };
+        }
+        const lv = meta.upgrades[c] ?? 0;
+        const maxed = lv >= MAX_UPGRADE;
+        const cost = UPGRADE_COST[lv];
+        return {
+          label: maxed ? `✅ ${name}　滿級 ${MAX_UPGRADE}/${MAX_UPGRADE}` : `⬆ ${name}　${lv} → ${lv + 1} 級　🎖${cost}`,
+          disabled: maxed || meta.medals < cost,
+          onClick: () => {
+            meta.medals -= cost;
+            meta.upgrades[c] = lv + 1;
+            void saveMeta(meta);
+            hud.toast(`${CLASSES[c].label} 升到 ${lv + 1} 級（下一局生效）`);
+            openShop(after);
+          },
+        };
+      }),
+      ...others.map((u) => {
         const owned = hasUnlock(meta, u.id);
         return {
           label: owned ? `✅ ${u.label}` : `${u.label}　🎖${u.cost}`,
@@ -870,22 +907,6 @@ function openShop(after: () => void) {
             meta.unlocked.push(u.id);
             void saveMeta(meta);
             hud.toast(`已解鎖 ${u.label}`);
-            openShop(after);
-          },
-        };
-      }),
-      ...availableClasses(meta).map((c) => {
-        const lv = meta.upgrades[c] ?? 0;
-        const cost = UPGRADE_COST[lv];
-        const maxed = lv >= MAX_UPGRADE;
-        return {
-          label: maxed ? `✅ ${CLASSES[c].icon} ${CLASSES[c].label} 已經滿級` : `⬆ ${CLASSES[c].icon} ${CLASSES[c].label} 升到 ${lv + 1} 級　🎖${cost}`,
-          disabled: maxed || meta.medals < cost,
-          onClick: () => {
-            meta.medals -= cost;
-            meta.upgrades[c] = lv + 1;
-            void saveMeta(meta);
-            hud.toast(`${CLASSES[c].label} 升到 ${lv + 1} 級（下一局生效）`);
             openShop(after);
           },
         };

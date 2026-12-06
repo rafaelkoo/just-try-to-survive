@@ -43,7 +43,7 @@ export const ARRIVAL_REWARD = 20; // a survivor who finds the base on their own
 export const ZOMBIES_AT_START = 20;
 export const NO_SOLDIER_GRACE = 180; // ticks (3 game hours) to airdrop a new soldier
 export const BARRICADE_HP = 30; // level 1; see WALL_HP in base.ts
-export const MAX_BASE_SIZE = 6; // city blocks a base can own
+export const MAX_BASE_SIZE = Infinity; // city blocks a base can own: no limit (each one costs more, and the AI needs the soldiers and towers to hold it)
 export const START_MATERIALS = 12; // a new base starts with this much to build its first walls
 export const BASE_PICK_RANGE = 2 * TILE; // how close to a building you must tap to fortify it
 

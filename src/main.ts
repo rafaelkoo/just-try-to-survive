@@ -37,7 +37,6 @@ import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, 
 import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/territory';
 import { clearedFloors, orderClear } from './sim/clearing';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
-import { MAX_BASE_SIZE } from './sim/world';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta } from './save/save';
 
 const AUTOSAVE_MS = 30_000;
@@ -728,7 +727,7 @@ function openBase(back: () => void) {
 
   // header chips
   const head = el('div', 'chips2');
-  head.append(chip(`🏘 街區 ${(b.places ?? [b.place]).length}/${MAX_BASE_SIZE}`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`), chip(`⛺ 帳篷 ${(b.tents ?? []).filter((t) => t.hp > 0).length}/${maxTents(world)}`), chip(`🎯 狙擊點 ${(b.towers ?? []).filter((t) => t.nest).length}`), chip(`🧟 未清 ${(b.places ?? [b.place]).reduce((n, i) => n + Math.max(0, placeFloors(world.map.places[i]) - clearedFloors(world, i)), 0)} 層`));
+  head.append(chip(`🏘 街區 ${(b.places ?? [b.place]).length}`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`), chip(`⛺ 帳篷 ${(b.tents ?? []).filter((t) => t.hp > 0).length}/${maxTents(world)}`), chip(`🎯 狙擊點 ${(b.towers ?? []).filter((t) => t.nest).length}`), chip(`🧟 未清 ${(b.places ?? [b.place]).reduce((n, i) => n + Math.max(0, placeFloors(world.map.places[i]) - clearedFloors(world, i)), 0)} 層`));
   box.append(head);
 
   // stock
@@ -806,7 +805,6 @@ function openBase(back: () => void) {
 
   // people
   const workers = s.humans.filter((h) => h.job);
-  const sheltering = s.humans.filter((h) => h.recruited).length;
   const civN = s.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
   const beds = baseCapacity(world);
   const pp = section(`平民　${civN} 人　🛏 床位 ${beds}${civN > beds ? `（${civN - beds} 人瞓走廊，做嘢慢一半）` : ''}`);
@@ -817,10 +815,7 @@ function openBase(back: () => void) {
   }
   if (!workers.length) jobs.append(el('span', 'muted', '未有平民喺據點做嘢'));
   pp.append(jobs);
-  if (sheltering > workers.length) {
-    const full = (b.places ?? [b.place]).length >= MAX_BASE_SIZE;
-    pp.append(el('div', 'warn', full ? `${sheltering - workers.length} 個平民冇位做嘢（據點已經最大）` : `${sheltering - workers.length} 個平民等緊位，要買多座建築`));
-  }
+  if (civN > beds) pp.append(el('div', 'warn', `${civN - beds} 個平民冇床：派兵清多啲層，或者買多座大廈`));
 
   // orders the player has queued
   const queued = (b.orders ?? []).map((o) => PROJECTS[o].label);

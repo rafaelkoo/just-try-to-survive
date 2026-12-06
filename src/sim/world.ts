@@ -63,7 +63,8 @@ export type Action =
   | 'repair' // fix the base's barricades
   | 'found' // set up a stronghold at a building
   | 'man' // stand guard on a tower
-  | 'alarm'; // answer a tower lookout's alarm
+  | 'alarm' // answer a tower lookout's alarm
+  | 'clear'; // clear the dead out of an owned building, storey by storey
 export type Priority = 'balanced' | 'rescue' | 'scavenge' | 'defend';
 export type Phase = 'deploy' | 'play' | 'over';
 
@@ -188,6 +189,9 @@ export interface Base {
   towers?: { tile: number; guard: number; nest?: boolean }[]; // guard = soldier id or -1; nest = sniper rooftop post at a building's door
   turrets?: Turret[]; // engineers' auto turrets
   tents?: Tent[]; // medics' field tents
+  cleared?: Record<number, number>; // storeys cleared per owned building (missing in older saves: all cleared)
+  clearing?: { place: number; floor: number; left: number; total: number }; // the storey being cleared now
+  clearOrder?: number; // player: clear this building next
   armory?: number; // tile of the armory (riflemen research)
   turretAmmo?: number; // shots' worth of ammo loaded (1 = 10 shots)
   hunger?: number; // meals owed by the civilians
@@ -625,7 +629,7 @@ export function builtLog(world: World, kind: BuildKind, tile: number, by: string
 export function buildBase(world: World, placeIdx: number, by?: string, prebuilt = false) {
   const { state, map } = world;
   const place = map.places[placeIdx];
-  state.base = { place: placeIdx, door: place.door, built: state.tick, places: [placeIdx] };
+  state.base = { place: placeIdx, door: place.door, built: state.tick, places: [placeIdx], cleared: { [placeIdx]: 1 } }; // the founders cleared the ground floor
   normaliseBase(state.base);
   state.base.materials = START_MATERIALS + 8 * perk(state.perks, 'materials'); // furniture and planks from the building itself
   state.founding = null;

@@ -27,6 +27,8 @@ import { writeBoard, squadOf, knownThreatNear } from './squads';
 import { pickBaseSite, wallMax, towerBonus, towerAt, towerHit, FOUND_WORK } from './base';
 import { nextJobFor, workOn, wallCoverage, workSpot } from './territory';
 import { alarmFor } from './alarm';
+import { clearTarget, clearedFloors, clearStep, atDoor } from './clearing';
+import { freeRooms } from './territory';
 
 type Weights = Record<'fight' | 'flee' | 'scavenge' | 'rescue' | 'order', number>;
 
@@ -104,7 +106,7 @@ export function decideSoldier(world: World, h: Human) {
   const cls = statsOf(world, h);
   const canShoot = h.ammo >= cls.ammoPerShot;
   const s: Record<Action, number> = {
-    fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, support: 0, treat: 0, repair: 0, found: 0, man: 0, alarm: 0, idle: 0.08,
+    fight: 0, flee: 0, scavenge: 0, rescue: 0, heal: 0, rest: 0, order: 0, support: 0, treat: 0, repair: 0, found: 0, man: 0, alarm: 0, clear: 0, idle: 0.08,
   };
   writeBoard(world, h, t.near);
   const squad = squadOf(state, h);
@@ -233,6 +235,21 @@ export function decideSoldier(world: World, h: Human) {
   }
 
   if (state.marker && Math.hypot(state.marker.x - h.x, state.marker.y - h.y) > 1.5 * TILE) s.order = 0.5 * w.order;
+  // clear the dead out of the base's buildings, storey by storey (daytime, fit and armed)
+  let clearPlace = -1;
+  if (state.base) {
+    clearPlace = clearTarget(world);
+    if (clearPlace >= 0) {
+      const ordered = state.base.clearOrder === clearPlace;
+      const busy = state.humans.filter((o) => o !== h && o.kind === 'soldier' && o.action === 'clear').length;
+      const night = isNight(state.tick) && !ordered;
+      if (!night && busy < (ordered ? 3 : 2) && h.hp > 0.5 && h.ammo > 0.35 && h.role !== 'tower') {
+        const needRoom = freeRooms(world) === 0 ? 0.25 : 0;
+        s.clear = (0.35 + needRoom + (ordered ? 0.35 : 0)) * (0.4 + 0.6 * t.safety) * (t.near > 3 ? 0.4 : 1);
+      }
+    }
+  }
+
   // at night everyone heads back behind the walls
   const goHome = !!state.base && isNight(state.tick) && !t.sheltered;
   if (goHome) s.order = Math.max(s.order, 0.55 * w.order);
@@ -335,6 +352,16 @@ export function decideSoldier(world: World, h: Human) {
       if (prev !== 'alarm' || h.path.length === 0 || state.tick % 15 === 0) pathTo(world, h, nearestWalkable(world.map, a.gx, a.gy));
       break;
     }
+    case 'clear': {
+      const p = world.map.places[clearPlace];
+      const c = state.base?.clearing;
+      h.reason = `入${p.name}清第 ${clearedFloors(world, clearPlace) + 1} 層${c && c.place === clearPlace ? `（仲有 ${c.left} 隻）` : ''}`;
+      if (prev !== 'clear' || h.targetPlace !== clearPlace || (h.path.length === 0 && !atDoor(world, h, clearPlace))) {
+        h.targetPlace = clearPlace;
+        pathTo(world, h, p.door);
+      }
+      break;
+    }
     case 'support':
       h.reason = `隊長叫我去支援${mate!.name}`;
       if (prev !== 'support' || h.path.length === 0 || state.tick % 15 === 0) pathTo(world, h, tileIndex(world.map, mate!.x, mate!.y));
@@ -425,6 +452,21 @@ export function actSoldier(world: World, h: Human) {
         }
       }
       if (target) shoot(world, h, target);
+      break;
+    }
+
+    case 'clear': {
+      if (!state.base || h.targetPlace < 0) {
+        h.action = 'idle';
+        break;
+      }
+      if (atDoor(world, h, h.targetPlace)) {
+        h.path = [];
+        clearStep(world, h, h.targetPlace);
+      } else {
+        followPath(world, h, SPEED.soldier);
+        snapShot();
+      }
       break;
     }
 

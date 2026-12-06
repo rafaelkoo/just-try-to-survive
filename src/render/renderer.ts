@@ -10,6 +10,7 @@ import { World, Human, TICKS_PER_DAY } from '../sim/world';
 import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
 import { BUILD_WORK, BuildKind, SiteKind, INDOOR, placeOfTile, roomTile, workSpot } from '../sim/territory';
 import { turretStats, tentStats } from '../sim/turrets';
+import { roomOpen, floorOfRoom, clearersAt, atDoor } from '../sim/clearing';
 import { Camera } from '../ui/camera';
 import { Projector, Pt } from './projection';
 
@@ -63,7 +64,7 @@ const SPR = {
   fire: glow(128, [[0, 'rgba(255,245,190,0.98)'], [0.2, 'rgba(255,138,36,0.68)'], [0.52, 'rgba(225,58,14,0.24)'], [1, 'rgba(150,20,0,0)']]),
 };
 
-type Room = { kind: SiteKind | 'armory'; mode: 'auto' | 'on' | 'off'; busy: boolean; done?: number; plan?: number; queued?: boolean } | null;
+type Room = { kind: SiteKind | 'armory' | 'locked'; mode: 'auto' | 'on' | 'off'; busy: boolean; done?: number; plan?: number; queued?: boolean; fighting?: boolean } | null;
 interface Bld { i: number; x: number; y: number; w: number; h: number; height: number; seed: number; kind: string }
 interface Rect { x: number; y: number; w: number; h: number }
 interface Park extends Rect { trees: [number, number, number][] }
@@ -417,7 +418,8 @@ export class Renderer {
       const c = tileCenter(map, bp.tile);
       push(c.x, c.y, () => this.drawBlueprint(c.x, c.y, bp.kind, bp.work / BUILD_WORK[bp.kind], !!bp.queued, wallI));
     }
-    // workplaces inside buildings: one lit cell per floor on the roof
+    // workplaces inside buildings: one lit cell per room on the roof (red: storey not cleared yet)
+    const clearTags: { x: number; y: number; z: number; text: string }[] = [];
     for (const i of owned) {
       const b = this.blds[i];
       const rooms = placeRooms(map.places[i]);
@@ -432,7 +434,13 @@ export class Renderer {
           cells.push({ kind: st.kind, mode: st.mode, busy });
         } else if (base?.armory === t) cells.push({ kind: 'armory', mode: 'on', busy: false, done: (['armor', 'mags', 'ap'] as const).filter((x) => base.facilities?.includes(x)).length });
         else if (bp) cells.push({ kind: bp.kind as SiteKind | 'armory', mode: 'auto', busy: false, plan: bp.work / BUILD_WORK[bp.kind], queued: !!bp.queued });
+        else if (!roomOpen(world, i, k)) cells.push({ kind: 'locked', mode: 'on', busy: false, fighting: base?.clearing?.place === i && floorOfRoom(world, i, k) === base.clearing.floor });
         else cells.push(null);
+      }
+      const cl = base?.clearing;
+      if (cl && cl.place === i && clearersAt(world, i).length) {
+        clearTags.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, z: b.height + 14, text: `🧟 清緊第 ${cl.floor + 1} 層　仲有 ${cl.left} 隻` });
+        lights.push({ x: b.x + b.w / 2, y: b.y + b.h - 4, z: 10, r: 40 + 10 * Math.sin(now / 90) });
       }
       push(b.x + b.w / 2, b.y + b.h / 2, () => this.drawRooms(b, cells, phase, now), 1);
       if (cells.some((c) => c?.busy)) lights.push({ x: b.x + b.w / 2, y: b.y + 10, z: b.height, r: 60 });
@@ -500,6 +508,7 @@ export class Renderer {
         push(p.x, p.y, () => this.drawCivilian(p.x, p.y, h));
         continue;
       }
+      if (h.action === 'clear' && h.targetPlace >= 0 && h.id !== opt.selected && atDoor(world, h, h.targetPlace)) continue; // inside, clearing a storey
       const tw = towerAt(world, h);
       const nest = tw?.nest ? this.nestPos(tw.tile) : null;
       const z = nest ? nest.z : tw ? TOWER_Z : 0;
@@ -516,6 +525,7 @@ export class Renderer {
     }
     q.sort((a, b) => a.d - b.d);
     for (const it of q) it.f();
+    for (const t of clearTags) this.tag(t.x, t.y, t.z, t.text, '#ff6b6b');
     if (state.founding && !base) {
       const b = this.blds[state.founding.place];
       this.tag(b.x + b.w / 2, b.y + b.h / 2, b.height + 10, `建設中 ${Math.round((state.founding.progress / FOUND_WORK) * 100)}%`, '#f0b443');
@@ -1285,6 +1295,11 @@ export class Renderer {
       const pts = [P.project(x, y0, z), P.project(x + sz, y0, z), P.project(x + sz, y0 + sz, z), P.project(x, y0 + sz, z)];
       if (!c) {
         this.poly(pts, 'rgba(255,255,255,0.05)', 'rgba(220,235,255,0.22)', 0.8);
+        return;
+      }
+      if (c.kind === 'locked') {
+        const flash = c.fighting ? 0.35 + 0.35 * Math.abs(Math.sin(now / 160)) : 0.18;
+        this.poly(pts, `rgba(255,79,109,${flash})`, 'rgba(255,79,109,0.55)', 0.8);
         return;
       }
       const col = COL[c.kind];

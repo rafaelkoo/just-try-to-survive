@@ -34,7 +34,8 @@ import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map
 import { PERKS, PERK_COST, MAX_PERK } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
 import { PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
-import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile } from './sim/territory';
+import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/territory';
+import { clearedFloors, orderClear } from './sim/clearing';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { MAX_BASE_SIZE } from './sim/world';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta } from './save/save';
@@ -326,7 +327,7 @@ function openDropMenu(x: number, y: number) {
       resume,
     );
   };
-  const floorsFree = (place: number) => placeRooms(world.map.places[place]) - roomsUsed(world, place).length;
+  const floorsFree = (place: number) => openRooms(world, place) - roomsUsed(world, place).length;
   const buildInside = (place: number, resume: () => void) => {
     const kinds = [
       ['farm', '🌱 菜園'],
@@ -336,11 +337,11 @@ function openDropMenu(x: number, y: number) {
     const free = floorsFree(place);
     hud.sheet(
       `🏢 ${world.map.places[place].name}`,
-      `${placeFloors(world.map.places[place])} 層、佔地 ${world.map.places[place].w}×${world.map.places[place].h} 格，可以做 ${placeRooms(world.map.places[place])} 個工作間（每間 3 個工位），仲有 ${free} 間空。大廈越高、佔地越大，間數越多。建材 ${s.base?.materials ?? 0}，即刻扣；平民會行去門口起。`,
+      `${placeFloors(world.map.places[place])} 層（清咗 ${Math.min(clearedFloors(world, place), placeFloors(world.map.places[place]))} 層）、佔地 ${world.map.places[place].w}×${world.map.places[place].h} 格，可以做 ${placeRooms(world.map.places[place])} 個工作間（每間 3 個工位）；清咗嘅層先用得，而家仲有 ${free} 間空。大廈越高、佔地越大，間數越多。建材 ${s.base?.materials ?? 0}，即刻扣；平民會行去門口起。`,
       [
         ...kinds.map(([k, label]) => {
           const cost = PROJECTS[k].cost;
-          const why = free <= 0 ? '全部都用晒' : (s.base?.materials ?? 0) < cost ? `建材唔夠（要 ${cost}）` : null;
+          const why = free <= 0 ? (openRooms(world, place) < placeRooms(world.map.places[place]) ? '要先派兵清上面嘅層' : '全部都用晒') : (s.base?.materials ?? 0) < cost ? `建材唔夠（要 ${cost}）` : null;
           return {
             label: why ? `${label}　✖ ${why}` : `${label}　${cost} 建材`,
             disabled: !!why,
@@ -362,6 +363,19 @@ function openDropMenu(x: number, y: number) {
     const buttons = [
       ...(s.base ? [{ label: '🏠 據點詳情', onClick: () => openBase(resume) }] : []),
       ...(onLand ? [{ label: '🔨 喺度起建築', onClick: () => buildHere(resume) }] : []),
+      ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace) && clearedFloors(world, basePlace) < placeFloors(world.map.places[basePlace])
+        ? [
+            {
+              label: `🧟 派兵清${world.map.places[basePlace].name}（清咗 ${clearedFloors(world, basePlace)}/${placeFloors(world.map.places[basePlace])} 層）${s.base.clearOrder === basePlace ? '　✅ 已落單' : ''}`,
+              onClick: () => {
+                const err = orderClear(world, basePlace);
+                hud.toast(err ?? '士兵會優先入去逐層清（日頭先去，最多 3 個）');
+                dirty = true;
+                resume();
+              },
+            },
+          ]
+        : []),
       ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace)
         ? [{ label: `🏢 喺${world.map.places[basePlace].name}入面起（${floorsFree(basePlace)}/${placeRooms(world.map.places[basePlace])} 間空）`, onClick: () => buildInside(basePlace, resume) }]
         : []),
@@ -714,7 +728,7 @@ function openBase(back: () => void) {
 
   // header chips
   const head = el('div', 'chips2');
-  head.append(chip(`🏘 街區 ${(b.places ?? [b.place]).length}/${MAX_BASE_SIZE}`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`), chip(`⛺ 帳篷 ${(b.tents ?? []).filter((t) => t.hp > 0).length}/${maxTents(world)}`), chip(`🎯 狙擊點 ${(b.towers ?? []).filter((t) => t.nest).length}`));
+  head.append(chip(`🏘 街區 ${(b.places ?? [b.place]).length}/${MAX_BASE_SIZE}`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`), chip(`⛺ 帳篷 ${(b.tents ?? []).filter((t) => t.hp > 0).length}/${maxTents(world)}`), chip(`🎯 狙擊點 ${(b.towers ?? []).filter((t) => t.nest).length}`), chip(`🧟 未清 ${(b.places ?? [b.place]).reduce((n, i) => n + Math.max(0, placeFloors(world.map.places[i]) - clearedFloors(world, i)), 0)} 層`));
   box.append(head);
 
   // stock
@@ -1107,6 +1121,7 @@ function showHelp(after: () => void) {
       '🗼 據點會起哨塔，隊長會派兵上塔（狙擊手優先），夜晚或者有危險就全部上。',
       '🚨 塔上面嘅兵睇到探照燈照到嘅範圍（建築物會擋住）。見到喪屍入據點或者埋緊嚟就會發警報：附近平民走去主建築門口躲，得閒嘅兵會過去頂住。',
       '🎒 平民可以做「送彈藥」：由主建築門口攞彈藥，送去據點附近冇乜子彈嘅兵同炮台。炮台只靠佢哋補彈。',
+      '🏢 據點大廈除咗地下，上面每層都有喪屍：士兵日頭會入去逐層清，清完先可以起工作間，每層搵到少少物資。撳大廈可以叫兵優先清嗰座。',
       '⛺ 醫護兵可以起野戰醫療帳篷：附近嘅兵慢慢回血。🎯 狙擊手可以喺據點建築天台起狙擊點：射得更遠、喪屍咬唔到。🛡 軍械庫起好之後可以研究步兵裝備。',
       '🔫 有工程兵就可以起自動炮台：自己射 5 格內嘅喪屍、彈藥靠平民送（或者勳章強化「炮台自動供彈」）；畀喪屍打爛咗，工程兵整得快，平民都整得但慢一半。',
       '📣 勳章強化「防守通報」：路障被打就算冇哨塔都會叫兵去頂；升級之後會報埋有幾多隻、按數量派兵。',

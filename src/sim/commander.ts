@@ -87,6 +87,11 @@ function pickClass(world: World, sols: Human[], allowed: SoldierClass[]): { cls:
     return { cls: 'sniper', why: brutes >= 2 ? `有 ${brutes} 隻大隻佬` : '哨塔要狙擊手' };
   }
   if (ok('engineer') && state.base && wallsHurt && has('engineer') === 0) return { cls: 'engineer', why: '路障爛咗要人修' };
+  // a base with its walls up and room for turrets wants an engineer to build them (one per 2 blocks)
+  const blocks = state.base?.places?.length ?? 1;
+  const lineDone = !!state.base && !(state.base.blueprints ?? []).some((b) => b.kind === 'wall');
+  const turretRoom = (state.base?.turrets?.length ?? 0) < 2 * blocks;
+  if (ok('engineer') && lineDone && turretRoom && has('engineer') < Math.ceil(blocks / 2)) return { cls: 'engineer', why: '要工程兵起自動炮台' };
   if (ok('medic') && avgHp < 0.6 && has('medic') === 0) return { cls: 'medic', why: '隊員傷得多' };
   return { cls: 'rifle', why: `增援（${CLASSES.rifle.label}）` };
 }

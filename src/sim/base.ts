@@ -374,7 +374,9 @@ function finishTraining(world: World) {
   const { state } = world;
   for (const h of state.humans) {
     if (h.kind !== 'civilian' || h.job !== 'train' || h.trainDone === undefined || state.tick < h.trainDone) continue;
-    const want = SKILL_CLASS[skillOf(h)];
+    let want = SKILL_CLASS[skillOf(h)];
+    // no engineer in the base: the next trainee learns the tools so turrets can go up
+    if (!want && !hasEngineer(world) && (state.base?.turrets?.length ?? 0) < maxTurrets(world)) want = 'engineer';
     const cls = want && state.classes?.includes(want) ? want : 'rifle';
     promoteToSoldier(world, h, cls);
   }
@@ -549,7 +551,7 @@ function buildOrder(world: World) {
       workshop: sitesPlanned(world, 'workshop') === 0 ? 0.4 + (1 - stock.ammo / CAP.ammo) : sitesFull(world, 'workshop') ? 0.15 + (1 - stock.ammo / CAP.ammo) : 0,
       // defence once the line is (nearly) closed
       tower: lineDone ? 0.6 + breaches * 0.2 - towersPlanned(world) * 0.12 : 0,
-      turret: lineDone ? 0.55 + breaches * 0.15 - turretsPlanned(world) * 0.1 : 0,
+      turret: lineDone ? 0.75 + breaches * 0.15 - turretsPlanned(world) * 0.08 : 0,
       walls2: lineDone ? 0.7 + breaches * 0.4 : 0,
       walls3: lineDone ? 0.3 + breaches * 0.3 : 0,
       clinic: 0.45,

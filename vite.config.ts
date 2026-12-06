@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 // version shown in the menu, so it's easy to check the phone has the latest build
 let sha = 'dev';
@@ -9,7 +10,9 @@ try {
 } catch {
   /* not a git checkout */
 }
-const BUILD = `${sha} · ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+// game version (package.json, from 0.0.1; bump the last number for every release) + commit + build time
+const VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+const BUILD = `v${VERSION}（${sha}）· ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 // base './' so the build works from any GitHub Pages sub-path
 export default defineConfig({

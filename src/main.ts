@@ -468,7 +468,7 @@ function updatePanel() {
   };
   actions.append(followBtn);
   if (h.kind === 'civilian' && h.recruited && world.state.base && h.job !== 'train') {
-    const order: (Job | undefined)[] = [undefined, 'farm', 'ammo', 'build', 'med'];
+    const order: (Job | undefined)[] = [undefined, 'farm', 'ammo', 'build', 'med', 'supply'];
     const jobBtn = el('button', h.jobLock ? 'btn on' : 'btn', h.jobLock ? `📌 ${JOB_LABEL[h.jobLock]}` : '🤖 指揮官派工');
     jobBtn.onclick = () => {
       let next = order[(order.indexOf(h.jobLock) + 1) % order.length];
@@ -748,7 +748,7 @@ function openBase(back: () => void) {
   const sheltering = s.humans.filter((h) => h.recruited).length;
   const pp = section(`平民　${workers.length}/${baseCapacity(world)} 個位`);
   const jobs = el('div', 'chips2');
-  for (const j of ['farm', 'ammo', 'build', 'med', 'train'] as Job[]) {
+  for (const j of ['farm', 'ammo', 'build', 'med', 'supply', 'train'] as Job[]) {
     const n = workers.filter((h) => h.job === j).length;
     if (n) jobs.append(chip(`${JOB_LABEL[j]} ×${n}`));
   }
@@ -1059,7 +1059,8 @@ function showHelp(after: () => void) {
       '📻 每日朝早會有一班倖存者出現，平時亦會陸續有人；有據點之後，部分人會自己行去據點加入。',
       '🗼 據點會起哨塔，隊長會派兵上塔（狙擊手優先），夜晚或者有危險就全部上。',
       '🚨 塔上面嘅兵睇到探照燈照到嘅範圍（建築物會擋住）。見到喪屍入據點或者埋緊嚟就會發警報：附近平民走去主建築門口躲，得閒嘅兵會過去頂住。',
-      '🔫 有工程兵就可以起自動炮台：自己射 5 格內嘅喪屍、用據點彈藥；畀喪屍打爛咗，工程兵整得快，平民都整得但慢一半。',
+      '🎒 平民可以做「送彈藥」：由主建築門口攞彈藥，送去據點附近冇乜子彈嘅兵同炮台。炮台只靠佢哋補彈。',
+      '🔫 有工程兵就可以起自動炮台：自己射 5 格內嘅喪屍、彈藥靠平民送；畀喪屍打爛咗，工程兵整得快，平民都整得但慢一半。',
       '📣 勳章強化「防守通報」：路障被打就算冇哨塔都會叫兵去頂；升級之後會報埋有幾多隻、按數量派兵。',
       '🤖 選單入面嘅「自動指揮」開咗（預設開）就由 AI 用錢空投兵同物資，你可以淨係睇；想自己控制就閂咗佢。',
       '🦍 第 3 日開始有大隻佬（好硬、打爛路障快），第 4 日開始有爆炸屍（近身會爆，連喪屍都炸埋）。',

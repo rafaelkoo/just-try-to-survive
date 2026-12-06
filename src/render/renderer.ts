@@ -35,7 +35,7 @@ const BRIDGE_Z = 5;
 const WATER_Z = -11;
 
 const CLASS_CORE: Record<string, string> = { rifle: '#ffffff', sniper: '#7ceeff', medic: '#ff9eb8', engineer: '#ffd27a' };
-const JOB_COLOR: Record<string, string> = { farm: '#6fe38a', ammo: '#cfd6dd', build: '#f5b841', med: '#ff8fae' };
+const JOB_COLOR: Record<string, string> = { farm: '#6fe38a', ammo: '#cfd6dd', build: '#f5b841', med: '#ff8fae', supply: '#38d6f5' };
 const WALL_TOP = ['#b47a44', '#b47a44', '#d99a3a', '#65b7d9'];
 const WALL_SIDE = ['#6e4926', '#6e4926', '#805a21', '#2a4559'];
 const WALL_H = [8, 8, 12, 16];
@@ -424,7 +424,7 @@ export class Renderer {
     }
     for (const tu of base?.turrets ?? []) {
       const c = tileCenter(map, tu.tile);
-      push(c.x, c.y, () => this.drawTurret(c.x, c.y, tu.hp, tu.tile, now), 3);
+      push(c.x, c.y, () => this.drawTurret(c.x, c.y, tu.hp, tu.tile, now, tu.mag ?? 1), 3);
     }
     const towers = base?.towers ?? [];
     towers.forEach((t, k) => {
@@ -1219,7 +1219,7 @@ export class Renderer {
   }
 
   /** Auto turret: squat armoured base, a barrel that tracks the nearest zombie; dark and sparking when broken. */
-  private drawTurret(x: number, y: number, hp: number, tile: number, now: number) {
+  private drawTurret(x: number, y: number, hp: number, tile: number, now: number, mag: number) {
     const { ctx, P } = this;
     const f = Math.max(0, hp / TURRET_HP);
     const broken = hp <= 0;
@@ -1243,7 +1243,23 @@ export class Renderer {
         ctx.fillStyle = '#ffb347';
         ctx.beginPath(); ctx.arc(top.x + 2, top.y - 2, 1.6 * top.s, 0, Math.PI * 2); ctx.fill();
       }
-    } else if (f < 0.99) {
+    } else if (mag < 0.1) {
+      // empty: blinking amber ring until a runner brings a box
+      if (Math.sin(now / 200) > 0) {
+        ctx.strokeStyle = '#f5b841';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(top.x, top.y, 6 * top.s, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    if (!broken) {
+      // magazine bar
+      const w = 14 * top.s;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(top.x - w / 2, top.y + 6 * top.s, w, 2 * top.s);
+      ctx.fillStyle = '#f5b841';
+      ctx.fillRect(top.x - w / 2, top.y + 6 * top.s, w * Math.max(0, mag), 2 * top.s);
+    }
+    if (!broken && f < 0.99) {
       // health bar
       const w = 14 * top.s;
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
@@ -1388,6 +1404,11 @@ export class Renderer {
     if (h.job) {
       ctx.fillStyle = JOB_COLOR[h.job] ?? '#f5b841';
       ctx.fillRect(pt.x + 2.4 * pt.s, pt.y - 2.4 * pt.s, 2.6 * pt.s, 2.6 * pt.s);
+    }
+    if (h.carry) {
+      // an ammo box on their back
+      ctx.fillStyle = '#f5b841';
+      ctx.fillRect(pt.x - 2 * pt.s, pt.y - 6.5 * pt.s, 4 * pt.s, 3 * pt.s);
     }
   }
 

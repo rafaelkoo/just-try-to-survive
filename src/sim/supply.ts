@@ -1,0 +1,108 @@
+// Ammo runners: civilians with the 'supply' job take ammo from the base's stock (at the
+// main building's door) and carry it to soldiers in and around the base and to turrets.
+// Turrets only fire from their own magazine, so without runners they run dry.
+import { TILE } from './map';
+import { tileCenter } from './nav';
+import type { World, Human } from './world';
+import { log, insideBase } from './world';
+
+/** A soldier this low on ammo, near the base, gets a delivery. */
+const SOLDIER_LOW = 0.5;
+/** A turret magazine this low gets a delivery. */
+const TURRET_LOW = 0.6;
+/** One stock unit: +0.5 to a soldier's ammo, or a full turret magazine (10 shots). */
+export const DELIVERY_SOLDIER = 0.5;
+
+export interface SupplyTarget {
+  kind: 'soldier' | 'turret';
+  id: number; // soldier id or turret tile
+  x: number;
+  y: number;
+  need: number; // 0–1, higher first
+}
+
+/** Soldiers near the base (inside its land or within 6 tiles of the main door) and turrets that need ammo. */
+export function supplyTargets(world: World): SupplyTarget[] {
+  const { state, map } = world;
+  const base = state.base;
+  if (!base) return [];
+  const door = tileCenter(map, base.door);
+  const out: SupplyTarget[] = [];
+  for (const t of base.turrets ?? []) {
+    if (t.hp <= 0) continue;
+    const mag = t.mag ?? 1;
+    if (mag >= TURRET_LOW) continue;
+    const c = tileCenter(map, t.tile);
+    out.push({ kind: 'turret', id: t.tile, x: c.x, y: c.y, need: 1.2 - mag }); // turrets can't fetch for themselves
+  }
+  for (const h of state.humans) {
+    if (h.kind !== 'soldier' || h.ammo >= SOLDIER_LOW) continue;
+    if (!insideBase(world, h.x, h.y) && Math.hypot(h.x - door.x, h.y - door.y) > 6 * TILE) continue;
+    out.push({ kind: 'soldier', id: h.id, x: h.x, y: h.y, need: 1 - h.ammo });
+  }
+  return out.sort((a, b) => b.need - a.need);
+}
+
+function targetPos(world: World, kind: 'soldier' | 'turret', id: number) {
+  if (kind === 'turret') {
+    const t = world.state.base?.turrets?.find((x) => x.tile === id && x.hp > 0);
+    return t ? tileCenter(world.map, t.tile) : null;
+  }
+  const h = world.state.humans.find((x) => x.id === id && x.kind === 'soldier');
+  return h ? { x: h.x, y: h.y } : null;
+}
+
+/**
+ * One tick of a runner. Returns where they want to walk next (or null to idle).
+ * Empty-handed: go to the main door and pick up one unit if the stock has any.
+ * Carrying: take it to the neediest target nobody else is already bringing ammo to.
+ */
+export function runnerStep(world: World, h: Human): { x: number; y: number } | null {
+  const { state, map } = world;
+  const base = state.base;
+  if (!base) return null;
+  const door = tileCenter(map, base.door);
+  if (!h.carry) {
+    if (Math.hypot(door.x - h.x, door.y - h.y) > 1.4 * TILE) return door;
+    const stock = state.stock[base.place];
+    if (stock.ammo <= 0) return null; // nothing to carry: wait at the door
+    const taken = new Set(state.humans.filter((o) => o !== h && o.carry && o.supplyTo).map((o) => `${o.supplyTo!.kind}:${o.supplyTo!.id}`));
+    const next = supplyTargets(world).find((t) => !taken.has(`${t.kind}:${t.id}`));
+    if (!next) return null;
+    stock.ammo--;
+    h.carry = 1;
+    h.supplyTo = { kind: next.kind, id: next.id };
+    return { x: next.x, y: next.y };
+  }
+  // carrying: find the target (it may have moved, died, or been filled by someone else)
+  const to = h.supplyTo;
+  const pos = to ? targetPos(world, to.kind, to.id) : null;
+  if (!to || !pos) {
+    // pick another, or bring it back
+    const next = supplyTargets(world)[0];
+    if (next) {
+      h.supplyTo = { kind: next.kind, id: next.id };
+      return { x: next.x, y: next.y };
+    }
+    if (Math.hypot(door.x - h.x, door.y - h.y) <= 1.4 * TILE) {
+      state.stock[base.place].ammo++;
+      h.carry = 0;
+      h.supplyTo = undefined;
+      return null;
+    }
+    return door;
+  }
+  if (Math.hypot(pos.x - h.x, pos.y - h.y) > 1.3 * TILE) return pos;
+  // hand it over
+  if (to.kind === 'turret') {
+    const t = base.turrets!.find((x) => x.tile === to.id)!;
+    t.mag = 1;
+  } else {
+    const s = state.humans.find((x) => x.id === to.id)!;
+    s.ammo = Math.min(1, s.ammo + DELIVERY_SOLDIER);
+  }
+  log(world, { type: 'deliver', level: 'debug', who: h.name, x: h.x, y: h.y, data: { to: to.kind } });
+  h.carry = 0;
+  h.supplyTo = undefined;
+  return door;
+}

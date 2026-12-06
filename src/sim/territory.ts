@@ -288,7 +288,7 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
     base.blueprints = base.blueprints!.filter((b) => b !== bp);
     if (bp.kind === 'wall') state.barricades.push({ tile, hp: maxHp });
     else if (bp.kind === 'tower') base.towers!.push({ tile, guard: -1 });
-    else if (bp.kind === 'turret') (base.turrets ??= []).push({ tile, hp: TURRET_HP, cd: 0 });
+    else if (bp.kind === 'turret') (base.turrets ??= []).push({ tile, hp: TURRET_HP, cd: 0, mag: 1 });
     else {
       (base.sites ??= []).push({ kind: bp.kind, tile, mode: 'auto' });
       if (!base.facilities!.includes(bp.kind)) base.facilities!.push(bp.kind);

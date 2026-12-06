@@ -10,6 +10,7 @@ export interface Turret {
   tile: number;
   hp: number;
   cd: number; // ticks until it can fire
+  mag?: number; // magazine 0–1 (1 = 10 shots); refilled by ammo runners
 }
 
 export const TURRET_HP = 40;
@@ -17,7 +18,7 @@ export const TURRET_RANGE = 5 * TILE;
 export const TURRET_COOLDOWN = 12;
 export const TURRET_HIT = 0.55;
 export const TURRET_DAMAGE = 1;
-/** Base ammo per shot (1 stock unit = 10 shots). */
+/** Magazine used per shot (a full magazine = 10 shots = 1 stock unit, brought by a runner). */
 export const TURRET_AMMO = 0.1;
 /** lastHitBy value for zombies a turret hit (kills still pay). */
 export const TURRET_SHOOTER = -2;
@@ -29,19 +30,15 @@ export function turretsTick(world: World) {
   const { state, map, rng } = world;
   const base = state.base;
   if (!base?.turrets?.length) return;
-  const stock = state.stock[base.place];
   for (const t of base.turrets) {
     if (t.hp <= 0) continue;
     if (t.cd > 0) {
       t.cd--;
       continue;
     }
-    // out of ammo: the base's stock feeds it
-    if ((base.turretAmmo ?? 0) <= 0) {
-      if (stock.ammo <= 0) continue;
-      stock.ammo--;
-      base.turretAmmo = 1;
-    }
+    // fires from its own magazine: ammo runners (civilians) keep it topped up
+    t.mag ??= 1;
+    if (t.mag < TURRET_AMMO - 1e-9) continue;
     const c = tileCenter(map, t.tile);
     let target = null;
     let best = TURRET_RANGE;
@@ -55,7 +52,7 @@ export function turretsTick(world: World) {
     }
     if (!target) continue;
     t.cd = TURRET_COOLDOWN;
-    base.turretAmmo! -= TURRET_AMMO;
+    t.mag -= TURRET_AMMO;
     world.fx.shots.push({ x1: c.x, y1: c.y, x2: target.x, y2: target.y, t: state.tick, turret: true });
     if (rng.next() < TURRET_HIT) {
       target.hp -= TURRET_DAMAGE;

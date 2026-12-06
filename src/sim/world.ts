@@ -11,6 +11,7 @@ import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, towerAt } f
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
 import { Perks, perk } from './perks';
 import { Turret, turretsTick, turretInReach, TURRET_SHOOTER } from './turrets';
+import { runnerStep } from './supply';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
 import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage } from './territory';
 
@@ -108,6 +109,8 @@ export interface Human {
   militia?: boolean; // a civilian who was trained to fight
   site?: number; // tile of the farm / workshop / clinic they work at (-1 / undefined: none)
   jobLock?: Job; // the player pinned this person to a job
+  carry?: number; // ammo units an ammo runner is carrying
+  supplyTo?: { kind: 'soldier' | 'turret'; id: number }; // where the runner is taking it
   seekBase?: boolean; // heard about the base and is walking there
 }
 
@@ -956,6 +959,20 @@ function actCivilian(world: World, h: Human) {
       }
       return; // at the door: wait it out
     }
+  }
+
+  // ammo runners: from the stock at the main door out to soldiers and turrets
+  if (h.recruited && state.base && h.job === 'supply') {
+    const to = runnerStep(world, h);
+    if (to) {
+      const tile = tileIndex(map, to.x, to.y);
+      if (h.path.length === 0 || h.targetId !== tile || (state.tick + h.id) % 20 === 0) {
+        h.targetId = tile;
+        pathTo(world, h, tile);
+      }
+      followPath(world, h, SPEED.civilian * 1.25);
+    } else h.path = [];
+    return;
   }
 
   if (h.recruited) {

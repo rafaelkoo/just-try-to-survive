@@ -45,6 +45,7 @@ export type LogType =
   | 'alarm' // a tower lookout spots zombies coming in
   | 'defend' // a wall is hit: soldiers called (defence perk)
   | 'turretdown' // zombies wrecked a turret
+  | 'deliver' // an ammo runner handed over ammo
   | 'nosoldier' // last soldier died: airdrop one soon or lose
   | 'over';
 

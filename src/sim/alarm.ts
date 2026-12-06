@@ -17,9 +17,7 @@ const APPROACH = 6 * TILE;
 /** How long an alarm stays up without being seen again. */
 export const ALARM_TTL = 40;
 /** Civilians this close to an alarm run inside. */
-export const ALARM_FLEE = 7 * TILE;
-/** …unless the zombies are still outside the walls: then only this close. */
-const ALARM_NEAR_WALL = 3.5 * TILE;
+export const ALARM_FLEE = 5 * TILE;
 
 export interface Alarm {
   x: number;
@@ -91,11 +89,18 @@ export function towerWatch(world: World) {
       let gx = x;
       let gy = y;
       if (!cell.inside) {
+        // stand behind the wall nearest them, a few steps in (not on the wall, where they'd get bitten)
         let bd = Infinity;
         for (const b of border) {
           const d = Math.hypot(b.x - x, b.y - y);
           if (d < bd) (bd = d), (gx = b.x), (gy = b.y);
         }
+        const dx = home.x - gx;
+        const dy = home.y - gy;
+        const len = Math.hypot(dx, dy) || 1;
+        const back = Math.min(len, 3 * TILE);
+        gx += (dx / len) * back;
+        gy += (dy / len) * back;
       }
       const old = state.alarms.find((a) => Math.hypot(a.x - x, a.y - y) < 5 * TILE);
       if (old) {
@@ -103,7 +108,7 @@ export function towerWatch(world: World) {
         continue;
       }
       state.alarms.push({ x, y, gx, gy, n: cell.n, inside: cell.inside, t: state.tick, tower: tw.tile, by: guard.name });
-      postThreat(world, x, y, cell.n, guard.name);
+      if (cell.inside || cell.n >= 6) postThreat(world, x, y, cell.n, guard.name);
       // shout it once per new spot (a handful of stragglers is only a minor note)
       log(world, {
         type: 'alarm',
@@ -123,8 +128,8 @@ export function nearAlarm(world: World, x: number, y: number, range: number): Al
   let bd = range;
   for (const a of world.state.alarms ?? []) {
     const d = Math.hypot(a.x - x, a.y - y);
-    // outside the walls they only scare people right by that wall
-    if (!a.inside && d > ALARM_NEAR_WALL) continue;
+    // behind standing walls people keep working (builders repair under attack); only a breach sends them running
+    if (!a.inside) continue;
     if (d < bd) {
       bd = d;
       best = a;
@@ -139,6 +144,8 @@ export function alarmFor(world: World, h: Human): Alarm | undefined {
   let best: Alarm | undefined;
   let bd = 28 * TILE;
   for (const a of state.alarms ?? []) {
+    // a couple of stragglers at the wall: the towers and walls deal with them
+    if (!a.inside && a.n < 4) continue;
     const d = Math.hypot(a.gx - h.x, a.gy - h.y);
     if (d > bd) continue;
     // enough soldiers already there (one per ~4 zombies, at least one)?

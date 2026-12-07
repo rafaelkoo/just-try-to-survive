@@ -36,7 +36,7 @@ import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map
 import { getRealMap, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
 import { PERKS, PERK_COST, MAX_PERK, PERK_CAT } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { EXTRA, costText, PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
+import { buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
 import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/territory';
 import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
@@ -308,7 +308,7 @@ function openDropMenu(x: number, y: number) {
     );
   };
   const tile = tileIndex(world.map, x, y);
-  const onLand = !!s.base && !!world.territory[tile];
+  const onLand = buildableAt(world, tile); // the zone's land, or open ground just outside it (outposts)
   const buildHere = (resume: () => void) => {
     const kinds = [
       ['tower', '🗼 哨塔'],
@@ -378,7 +378,7 @@ function openDropMenu(x: number, y: number) {
   pauseFor((resume) => {
     const buttons = [
       ...(s.base ? [{ label: '🏠 據點詳情', onClick: () => openBase(resume) }] : []),
-      ...(onLand ? [{ label: '🔨 喺度起建築', onClick: () => buildHere(resume) }] : []),
+      ...(onLand ? [{ label: world.territory[tile] ? '🔨 喺度起建築' : '🔨 喺呢塊空地起（據點外圍）', onClick: () => buildHere(resume) }] : []),
       ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace) && clearedFloors(world, basePlace) < placeFloors(world.map.places[basePlace])
         ? [
             {
@@ -1177,7 +1177,7 @@ function showHelp(after: () => void) {
       '🧱 據點會封街口：路障同哨塔先畫藍圖，平民要親身行去起，用木。據點佔幾個街區，夠兵守先會擴建。',
       '🙋 倖存者唔多，據點要靠糧食收人：有空位又有多餘糧，就會用 2 份糧收留一個（4 個鐘後到），好似 AoE 主城出農民；你都可以落單。',
       '🏘 擴建：AI 會自己揀隔籬邊個街區收；你都可以撳貼住據點嘅建築揀「收埋」，或者喺「🔨 落單」揀。',
-      '🔨 撳據點範圍入面（淡藍色地）可以揀「喺度起建築」，自己決定哨塔、炮台、帳篷擺邊；撳據點大廈可以喺入面起菜園、工場、醫療站、建材房；唔理就由 AI 自己擺。',
+      '🔨 撳據點範圍入面，或者據點外圍 6 格內嘅空地，可以揀「喺度起建築」，自己決定哨塔、炮台、帳篷擺邊；撳據點大廈可以喺入面起菜園、工場、醫療站、建材房；唔理就由 AI 自己擺。',
       '🏚 每座大廈入面都有喪屍（屋頂紅色數字）：兵要入去清咗先搜得、先起得據點。平民返工、夜晚、聽到警報都會躲入據點嘅大廈；但如果喪屍行到門口，可能衝入去咬人，兵會即刻去清。',
       '🔬 起實驗室（入大廈）研究科技；最後三段疫苗要遠征帶返嘅樣本 🧪，研究完就贏。🚙 遠征：指揮官有餘兵會派 2 個兵出地圖外一日，帶返料、倖存者同樣本。',
       '🪵 三種料：木（路障、大部分建築）、🔩 金屬（炮台、鋼板、軍械研究：搜警署 / 屋、清大廈、工場整子彈剩落嚟）、🧱 磚（加固路障、工作間、擴建：清大廈、平民做建材時缺磚就拆磚）。',

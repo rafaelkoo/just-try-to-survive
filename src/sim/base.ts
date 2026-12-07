@@ -6,6 +6,7 @@
 //     (close the walls first, then economy, towers, stronger walls, more land)
 //   • the player can add orders; queued items are built first
 import { TILE, placeFloors, ROOM_AREA } from './map';
+import { walkableTile } from './nav';
 import { tileCenter, tileIndex } from './nav';
 import type { World, Human, Base } from './world';
 import { log, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
@@ -873,11 +874,27 @@ function completeProject(world: World, p: Project) {
 
 /** Player order: queue a project; the base saves up and builds it before its own plans. */
 /** Can a work building or tower go on this tile? Returns why not, or null. */
+/** How far outside the zone's land (tiles) towers, turrets and tents may be put up as outposts. */
+export const OUTPOST = 6;
+/** Open ground the player may build on: the zone's land, or walkable ground within OUTPOST tiles of it. */
+export function buildableAt(world: World, tile: number): boolean {
+  const { map } = world;
+  if (!world.state.base || !walkableTile(map, tile)) return false;
+  if (world.territory[tile]) return true;
+  const x = tile % map.w, y = Math.floor(tile / map.w);
+  for (let dy = -OUTPOST; dy <= OUTPOST; dy++)
+    for (let dx = -OUTPOST; dx <= OUTPOST; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < map.w && ny < map.h && world.territory[ny * map.w + nx]) return true;
+    }
+  return false;
+}
+
 export function placeProblem(world: World, kind: 'tower' | 'turret' | 'tent', tile: number): string | null {
   const { state, map } = world;
   const base = state.base;
   if (!base) return '未有據點';
-  if (!world.territory[tile]) return '要起喺據點範圍入面（淡藍色地）';
+  if (!buildableAt(world, tile)) return `要起喺據點範圍或者外圍 ${OUTPOST} 格內嘅空地`;
   const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile), ...(base.turrets ?? []).map((t) => t.tile), ...(base.tents ?? []).map((t) => t.tile), ...(base.armory !== undefined ? [base.armory] : [])];
   const x = tile % map.w;
   const y = Math.floor(tile / map.w);

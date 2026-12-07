@@ -42,6 +42,7 @@ export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turr
 export const BUILD_METAL: Partial<Record<BuildKind, number>> = { turret: 3, tower: 1 };
 export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, turret: 10, tent: 10, nest: 8, armory: 0, farm: 0, workshop: 0, clinic: 0, yard: 0, lab: 0 };
 export const STREET = 2; // street width around a block
+const BIG_FOOTPRINT = 60; // tiles (16 m² each): past this a real building is walled at its door only
 export const REPAIR_RATE = 1.5; // wall hp per tick for one civilian
 export const REPAIR_PER_MATERIAL = 25; // hp repaired per material
 
@@ -53,7 +54,10 @@ export const ownedPlaces = (world: World): number[] => {
 
 /** A block's land: the block itself and the street ring around it. */
 function forEachLandTile(map: GameMap, placeIdx: number, fn: (tile: number) => void) {
-  const p = map.places[placeIdx].land ?? map.places[placeIdx];
+  const pl = map.places[placeIdx];
+  let p: { x: number; y: number; w: number; h: number } = pl.land ?? pl;
+  // a big real building is solid all round: its land is the forecourt at its door (7 × 7), which is what gets walled
+  if (pl.full && (pl.area ?? 0) > BIG_FOOTPRINT) p = { x: (pl.door % map.w) - 3 + STREET, y: Math.floor(pl.door / map.w) - 3 + STREET, w: 7 - 2 * STREET, h: 7 - 2 * STREET };
   for (let y = p.y - STREET; y < p.y + p.h + STREET; y++) {
     for (let x = p.x - STREET; x < p.x + p.w + STREET; x++) {
       if (x < 0 || y < 0 || x >= map.w || y >= map.h) continue;
@@ -154,8 +158,8 @@ export function annexCandidates(world: World): number[] {
   const owned = new Set(ownedPlaces(world));
   const mask = world.territory;
   // normally a block must touch the land; when nothing does (a wide road all round, as on real maps),
-  // look further across the street: 4, 8, then 14 tiles
-  for (const reach of [0, 4, 8, 14]) {
+  // take the nearest across the street: within 6, 10, then 16 tiles
+  for (const reach of [0, 6, 10, 16]) {
     const out: number[] = [];
     map.places.forEach((_p, i) => {
       if (owned.has(i)) return;
@@ -165,14 +169,17 @@ export function annexCandidates(world: World): number[] {
           if (mask[t]) touches = true;
         });
       } else {
+        // gap between this building's outline and any building the base owns
         const p = map.places[i].land ?? map.places[i];
-        const r = STREET + reach;
-        for (let y = Math.max(0, p.y - r); y < Math.min(map.h, p.y + p.h + r) && !touches; y++)
-          for (let x = Math.max(0, p.x - r); x < Math.min(map.w, p.x + p.w + r); x++)
-            if (mask[y * map.w + x]) {
-              touches = true;
-              break;
-            }
+        for (const j of owned) {
+          const q = map.places[j].land ?? map.places[j];
+          const dx = Math.max(0, p.x - (q.x + q.w), q.x - (p.x + p.w));
+          const dy = Math.max(0, p.y - (q.y + q.h), q.y - (p.y + p.h));
+          if (Math.max(dx, dy) <= reach) {
+            touches = true;
+            break;
+          }
+        }
       }
       if (touches) out.push(i);
     });

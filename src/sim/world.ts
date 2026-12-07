@@ -506,11 +506,15 @@ function makeZombie(world: World, kind: ZombieKind, x: number, y: number): Zombi
   return { id: world.state.nextId++, kind, x, y, px: x, py: y, hp, atkCd: 0, alertUntil: 0, wx: x, wy: y, lastHitBy: -1 };
 }
 
-/** How bad this map is: the city's size (real maps) and how far the campaign has got. */
-export const threat = (world: World) => mapThreat(world.map) * (1 + 0.25 * (world.state.district ?? 0));
+/** How bad it is here: the city's size (real maps) and how far the campaign has got. */
+export const threat = (world: World) => {
+  // a dense city's extra dead take a while to find the zone: the map's share builds up over the first 12 days
+  const ramp = Math.min(1, world.state.tick / (12 * TICKS_PER_DAY));
+  return (1 + (mapThreat(world.map) - 1) * ramp) * (1 + 0.25 * (world.state.district ?? 0));
+};
 
-/** Buildings the base must hold to free the district (a few may be out of reach). */
-export const liberateNeed = (world: World) => Math.ceil(world.map.places.length * 0.9);
+/** Buildings the base must hold to free the district: 9 in 10 (a few may be out of reach), 40 at most. */
+export const liberateNeed = (world: World) => Math.min(40, Math.ceil(world.map.places.length * 0.9)); // big districts: 40 is plenty
 
 const EDGES = new WeakMap<GameMap, number[]>();
 /** Walkable tiles on the rim of the map: where the dead walk in from. */

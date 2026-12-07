@@ -181,6 +181,8 @@ export interface Base {
   samples?: number; // 🧪 virus samples (expeditions) for the vaccine
   expOrder?: boolean; // player: send an expedition
   lastExpedition?: number;
+  fort?: number; // 🏗 fortification works done (repeatable project): +10% wall HP each
+  arms?: number; // 🔫 heavy weapons issued (repeatable project): +2% hit each
   scrap?: number; // workshop scrap towards the next metal
   metal?: number; // 🔩 metal: turrets, steel walls, armory research (scavenged, cleared storeys, workshop scrap)
   brick?: number; // 🧱 bricks: reinforced walls, workplaces, new land (from rubble: cleared storeys, material makers)
@@ -500,6 +502,7 @@ export const statsOf = (world: World, h: Human) => {
   const st = upgradedStats(h.cls ?? 'rifle', world.state.upgrades);
   if (h.militia && !world.state.base?.facilities?.includes('range')) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
   if (hasTech(world, 'powder')) st.hit += 0.05;
+  st.hit += 0.02 * (world.state.base?.arms ?? 0);
   if ((h.cls ?? 'rifle') === 'rifle') {
     // armory research and the armory perk: riflemen only
     const f = world.state.base?.facilities ?? [];
@@ -915,17 +918,44 @@ function landDrops(world: World) {
 }
 
 // ── civilians ───────────────────────────────────────────────────────────
-function nearestZombie(world: World, x: number, y: number) {
-  let best: Zombie | null = null;
+// Position snapshots for the two all-pairs searches (who's the nearest zombie / human). Hundreds of
+// people and hundreds of the dead make these the sim's hot spot; flat arrays and squared distances
+// give the same answers several times faster. Rebuilt whenever the list they mirror changes.
+let zx = new Float64Array(512), zy = new Float64Array(512), zSrc: Zombie[] | null = null, zN = -1, zTick = -1;
+function snapZombies(world: World) {
+  const zs = world.state.zombies;
+  if (zSrc === zs && zN === zs.length && zTick === world.state.tick) return;
+  if (zs.length > zx.length) (zx = new Float64Array(zs.length * 2)), (zy = new Float64Array(zs.length * 2));
+  for (let i = 0; i < zs.length; i++) (zx[i] = zs[i].x), (zy[i] = zs[i].y);
+  (zSrc = zs), (zN = zs.length), (zTick = world.state.tick);
+}
+/** Nearest zombie to a point (positions as they stood when the humans started acting this tick). */
+export function nearestZombie(world: World, x: number, y: number) {
+  snapZombies(world);
+  let best = -1;
   let bestD = Infinity;
-  for (const z of world.state.zombies) {
-    const d = Math.hypot(z.x - x, z.y - y);
-    if (d < bestD) {
-      bestD = d;
-      best = z;
-    }
+  for (let i = 0; i < zN; i++) {
+    const dx = zx[i] - x, dy = zy[i] - y;
+    const d = dx * dx + dy * dy;
+    if (d < bestD) (bestD = d), (best = i);
   }
-  return { z: best, d: bestD };
+  return best < 0 ? { z: null as Zombie | null, d: Infinity } : { z: world.state.zombies[best] as Zombie | null, d: Math.hypot(zx[best] - x, zy[best] - y) };
+}
+let hx = new Float64Array(512), hy = new Float64Array(512), hRef: Human[] = [], hN = 0, hSrc: Human[] | null = null, hLen = -1, hTick = -1;
+/** People out on the street (indoors ones are out of the dead's reach), as they stand when the dead start acting. */
+function snapHumans(world: World) {
+  const hs = world.state.humans;
+  if (hSrc === hs && hLen === hs.length && hTick === world.state.tick) return;
+  if (hs.length > hx.length) (hx = new Float64Array(hs.length * 2)), (hy = new Float64Array(hs.length * 2));
+  hN = 0;
+  hRef.length = 0;
+  for (const h of hs) {
+    if (h.inside !== undefined) continue;
+    (hx[hN] = h.x), (hy[hN] = h.y);
+    hRef.push(h);
+    hN++;
+  }
+  (hSrc = hs), (hLen = hs.length), (hTick = world.state.tick);
 }
 
 export function recruit(world: World, civ: Human, by: Human) {
@@ -942,6 +972,8 @@ export function recruit(world: World, civ: Human, by: Human) {
 
 function actCivilian(world: World, h: Human) {
   const { state, rng, map } = world;
+  // safely indoors where they mean to be: nothing to do this tick
+  if (h.inside !== undefined && h.recruited && state.base && shelterFor(world, h) === h.inside) return;
   let { z, d } = nearestZombie(world, h.x, h.y);
   // behind standing walls, zombies outside them aren't scary unless they're right there
   if (z && h.recruited && insideBase(world, h.x, h.y) && !insideBase(world, z.x, z.y) && wallCoverage(world) >= 0.6 && d > 1.5 * TILE) {
@@ -1194,15 +1226,18 @@ function actZombie(world: World, z: Zombie) {
   if (z.atkCd > 0) z.atkCd--;
 
   // nearest human
+  // (indoors people are out of reach: the dead break in at the door instead — infest.ts)
+  snapHumans(world);
   let target: Human | null = null;
   let td = Infinity;
-  for (const h of state.humans) {
-    if (h.inside !== undefined) continue; // indoors: out of reach (they break in at the door instead — infest.ts)
-    const d = Math.hypot(h.x - z.x, h.y - z.y);
-    if (d < td) {
-      td = d;
-      target = h;
+  {
+    let bi = -1, bd = Infinity;
+    for (let i = 0; i < hN; i++) {
+      const dx = hx[i] - z.x, dy = hy[i] - z.y;
+      const d = dx * dx + dy * dy;
+      if (d < bd) (bd = d), (bi = i);
     }
+    if (bi >= 0) (target = hRef[bi]), (td = Math.sqrt(bd));
   }
 
   // a turret right here and nobody closer: tear it up

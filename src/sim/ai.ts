@@ -3,6 +3,7 @@
 import { TILE } from './map';
 import { nearestWalkable, tileCenter, tileIndex, walkableTile } from './nav';
 import {
+  nearestZombie as nearestZombieAt,
   World,
   Human,
   Zombie,
@@ -405,18 +406,7 @@ function fleePath(world: World, h: Human): number[] {
   return h.path;
 }
 
-function nearestZombie(world: World, h: Human) {
-  let z: Zombie | null = null;
-  let d = Infinity;
-  for (const o of world.state.zombies) {
-    const od = Math.hypot(o.x - h.x, o.y - h.y);
-    if (od < d) {
-      d = od;
-      z = o;
-    }
-  }
-  return { z, d };
-}
+const nearestZombie = (world: World, h: Human) => nearestZombieAt(world, h.x, h.y);
 
 function shoot(world: World, h: Human, z: Zombie) {
   const cls = statsOf(world, h);

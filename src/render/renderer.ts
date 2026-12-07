@@ -11,7 +11,7 @@ import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
 import { BUILD_WORK, BuildKind, SiteKind, INDOOR, placeOfTile, roomTile, workSpot } from '../sim/territory';
 import { turretStats, tentStats } from '../sim/turrets';
 import { splitIcon, iconImage } from '../ui/icons';
-import { roomOpen, floorOfRoom, clearersAt } from '../sim/clearing';
+import { roomOpen, floorOfRoom, clearersAt, clearedFloors } from '../sim/clearing';
 import { infestedAt, soldierInside } from '../sim/infest';
 import { Camera } from '../ui/camera';
 import { Projector, Pt } from './projection';
@@ -1256,7 +1256,7 @@ export class Renderer {
     const inf = infestedAt(world, b.i);
     const ind = this.indoor.get(b.i);
     if (inf > 0 && (owned || ind?.soldiers || r0.s > 0.5)) {
-      const txt = ind?.soldiers ? `💥 清緊　仲有 ${inf} 隻` : owned ? `🚨 ${inf} 隻衝咗入嚟！` : `🧟 ${inf}`;
+      const txt = ind?.soldiers ? `💥 清緊　仲有 ${inf} 隻` : owned ? (clearedFloors(world, b.i) === 0 ? `🧟 地下未清：${inf} 隻` : `🚨 ${inf} 隻衝咗入嚟！`) : `🧟 ${inf}`;
       this.tag(b.x + b.w / 2, b.y + b.h * 0.4, H + 20, txt, '#ff8f84');
     } else if (owned && ind?.people) this.tag(b.x + b.w / 2, b.y + b.h * 0.3, H + 34, `👥 ${ind.people} 人喺入面`, '#cfe8ff');
     if (!owned && b.kind !== 'house') {

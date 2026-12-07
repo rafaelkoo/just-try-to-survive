@@ -54,7 +54,11 @@ export function fightInside(world: World, h: Human, place: number): boolean {
   const p = world.map.places[place];
   const d = tileCenter(world.map, p.door);
   const owned = ownedPlaces(world).includes(place);
-  log(world, { type: 'cleared', level: owned ? 'major' : 'minor', who: h.name, x: d.x, y: d.y, data: { place: p.name, owned: owned ? 1 : 0 } });
+  // one count per building: a zone building's ground floor is these same dead — killing them clears storey 1
+  const base = state.base;
+  const ground = owned && !!base?.cleared && (base.cleared[place] ?? 0) === 0;
+  if (ground) base!.cleared![place] = 1;
+  log(world, { type: 'cleared', level: owned ? 'major' : 'minor', who: h.name, x: d.x, y: d.y, data: { place: p.name, owned: ground ? 2 : owned ? 1 : 0 } });
   return false;
 }
 
@@ -79,10 +83,11 @@ export function shelterFor(world: World, h: Human): number {
   // by day, people with a job but no workplace work out on the zone's land (tested: keeping them all
   // indoors invited more break-ins and cost ~2 days); at night everyone goes in
   if (h.job && !isNight(world.state.tick)) return -1;
-  // night (or nothing to do): the nearest building of the zone
+  // night (or nothing to do): the nearest building of the zone that's safe to be in
   let best = -1;
   let bd = Infinity;
   for (const i of ownedPlaces(world)) {
+    if (infestedAt(world, i) > 0) continue;
     const d = tileCenter(world.map, world.map.places[i].door);
     const dist = Math.hypot(d.x - h.x, d.y - h.y);
     if (dist < bd) (bd = dist), (best = i);
@@ -131,6 +136,8 @@ export function infestTick(world: World) {
       for (const v of inside) if (rng.next() < 0.3) v.inside = undefined;
     }
   }
+  // a zone building with nobody left on its ground floor (searched earlier, or never had any): storey 1 is clear
+  if (base?.cleared && state.tick % 30 === 3) for (const i of ownedPlaces(world)) if ((base.cleared[i] ?? 0) === 0 && state.infested[i] <= 0) base.cleared[i] = 1;
   // dawn: the dead drift back into buildings nobody holds
   if (state.tick % 1440 === 22 * 60) {
     const owned = new Set(ownedPlaces(world));

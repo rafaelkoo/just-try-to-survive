@@ -46,6 +46,7 @@ export function logText(e: LogEvent): string {
         ? `💀 ${e.who} ${at}畀喪屍咬死（殺咗 ${d.kills} 隻），變咗喪屍`
         : `💀 平民 ${e.who} ${at}畀喪屍咬死，變咗喪屍`;
     case 'cleared':
+      if (d.owned === 2) return `🏢 ${e.who}清空咗${d.place}地下，可以入去住同起工作間；上面嘅層要再逐層清`;
       return d.owned ? `✅ ${e.who}清走咗衝入${d.place}嘅喪屍` : `🏚 ${e.who}清空咗${d.place}，可以入去搜`;
     case 'breakin':
       return `🚨 ${d.n} 隻喪屍衝入咗${d.place}！入面有 ${d.people} 個人`;

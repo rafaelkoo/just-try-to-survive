@@ -90,6 +90,10 @@ export function clearStep(world: World, h: Human, place: number) {
     fightInside(world, h, place); // intruders first: no storey progress until they're dead
     return;
   }
+  if (base.cleared && (base.cleared[place] ?? 0) === 0) {
+    base.cleared[place] = 1; // nobody left on the ground floor: it's clear, the storeys above come next
+    return;
+  }
   const c = current(world, place);
   const st = statsOf(world, h);
   // shooting at close quarters: easier to hit

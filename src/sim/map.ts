@@ -93,6 +93,16 @@ export function registerRealMap(key: string, m: GameMap) {
 }
 export const realMap = (key: string) => REAL.get(key);
 
+/**
+ * How much bigger a city's threat is than the standard generated map (1 there): by its total floor
+ * space (which is also how many people it can end up sheltering). Real high-rise districts: up to 3.
+ */
+export function mapThreat(m: { kind: MapKind; places: Place[] }): number {
+  if (m.kind !== 'real') return 1;
+  const space = m.places.reduce((a, p) => a + Math.min(placeFloors(p), 20) * sizeFactor(p), 0);
+  return Math.max(1, Math.min(3, Math.sqrt(space / 220)));
+}
+
 export interface GameMap {
   kind: MapKind;
   /** real maps: the key they're stored under, and what to draw on the ground */

@@ -1,5 +1,5 @@
 import { Rng } from './rng';
-import { GameMap, MapKind, TILE, generateMap } from './map';
+import { GameMap, MapKind, TILE, generateMap, mapThreat } from './map';
 import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableAt, walkableTile } from './nav';
 import { LogEvent, pushLog } from './log';
 import { NAMES } from './names';
@@ -713,7 +713,9 @@ export function clearMarker(world: World) {
 }
 
 // ── spawning ────────────────────────────────────────────────────────────
-function spawnZombie(world: World, kind: ZombieKind, minTilesFromHumans: number, cap = MAX_ZOMBIES) {
+function spawnZombie(world: World, kind: ZombieKind, minTilesFromHumans: number, cap0 = MAX_ZOMBIES) {
+  // denser cities hold more of the dead at once (up to 1.5× the usual caps)
+  const cap = Math.round(cap0 * Math.min(1.5, mapThreat(world.map)));
   const { state, rng } = world;
   if (state.zombies.length >= cap) return;
   const minD = minTilesFromHumans * TILE;
@@ -753,7 +755,7 @@ function spawning(world: World) {
   const minuteOfDay = (state.tick + 8 * 60) % TICKS_PER_DAY;
   if (minuteOfDay === 20 * 60) {
     // a crowded zone is a loud one: every 6 people sheltered draw one more
-    const n = 8 + day * 7 + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
+    const n = Math.round((8 + day * 7) * mapThreat(world.map)) + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
     // the nightly horde may go past the normal cap
     for (let i = 0; i < n; i++) spawnZombie(world, pickKind(world, day, true), 16, WAVE_CAP);
     const brutes = Math.floor(day / 2);
@@ -812,7 +814,7 @@ export function step(world: World): void {
     if (holdTick(world) === 'pack') {
       // the cultures draw a pack at the zone, bigger each day
       const dayNow = gameClock(state.tick).day;
-      const n = 4 + dayNow;
+      const n = Math.round((4 + dayNow) * mapThreat(map));
       for (let i = 0; i < n; i++) spawnZombie(world, pickKind(world, dayNow, true), 16, WAVE_CAP);
       alertZombies(world, 0, 0, 1e9, state.tick + 200);
       log(world, { type: 'vaccine', level: 'minor', data: { what: 'pack', n } });

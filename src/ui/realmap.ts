@@ -81,20 +81,38 @@ export async function getRealMap(q: string, label: string, status: (s: string) =
   status('搵緊地點…');
   const place = await findPlace(q);
   if (!place) throw new Error(`搵唔到「${q}」`);
-  const key = `v2:${place.lat.toFixed(4)},${place.lon.toFixed(4)}`; // v2: real footprints + sea
+  return getRealMapAt(place.lat, place.lon, label || place.name, status);
+}
+
+/** The same, for a known spot (campaign: the district next door). */
+export async function getRealMapAt(lat: number, lon: number, label: string, status: (s: string) => void): Promise<string> {
+  const key = `v2:${lat.toFixed(4)},${lon.toFixed(4)}`; // v2: real footprints + sea
   const cached = await loadRealMap(key);
   if (cached) {
     registerRealMap(key, cached.map);
     return key;
   }
-  const data = await fetchOsm(place.lat, place.lon, status);
+  const data = await fetchOsm(lat, lon, status);
   status('轉換緊地圖…');
-  const { map, info } = osmToGameMap(data, place.lat, place.lon, REAL_W, REAL_H, label || place.name);
-  if (map.places.length < 12) throw new Error(`呢度得 ${map.places.length} 座大廈，太少，揀第二個地方`);
+  const { map, info } = osmToGameMap(data, lat, lon, REAL_W, REAL_H, label);
+  if (map.places.length < 12) throw new Error(`呢度得 ${map.places.length} 座大廈，太少，揀第二個方向`);
   const m: GameMap = { ...map, realKey: key, real: info };
   registerRealMap(key, m);
   await saveRealMap({ key, savedAt: Date.now(), map: m });
   return key;
+}
+
+/** What the neighbourhood at a spot is called (best effort; undefined when the lookup fails). */
+export async function placeName(lat: number, lon: number): Promise<string | undefined> {
+  try {
+    const r = await withTimeout(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=16&accept-language=zh-HK,zh,en&lat=${lat}&lon=${lon}`, {}, 10000);
+    if (!r.ok) return;
+    const j = (await r.json()) as { name?: string; address?: Record<string, string> };
+    const a = j.address ?? {};
+    return a.neighbourhood || a.suburb || a.quarter || a.city_district || j.name || undefined;
+  } catch {
+    return;
+  }
 }
 
 /** Load a stored map by key (for continuing a saved run). */

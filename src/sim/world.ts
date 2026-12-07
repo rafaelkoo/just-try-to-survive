@@ -247,6 +247,10 @@ export interface WorldState {
   drops: PendingDrop[];
   expedition?: Expedition; // squad away from the map
   won?: boolean; // the vaccine was finished
+  freedCounted?: boolean; // this district is already in the all-time count
+  liberated?: boolean; // the base took (nearly) every building on the map
+  district?: number; // campaign: districts freed before this one (each makes the dead 25% worse)
+  carry?: Carry; // campaign: what came along from the last district
   endless?: number; // tick the player chose to hold on after the vaccine
   medalsPaid?: number; // medals already handed out for this run
   alarms?: Alarm[]; // tower lookouts' sightings near the base
@@ -289,7 +293,17 @@ export interface World {
   territory: Uint8Array;
 }
 
+/** Campaign: veterans and stores brought from the district just freed. */
+export interface Carry {
+  classes: SoldierClass[];
+  wood: number;
+  metal: number;
+  brick: number;
+}
+
 export interface NewRunOptions {
+  district?: number;
+  carry?: Carry;
   mapKind?: MapKind;
   realKey?: string;
   bonusMoney?: number;
@@ -313,6 +327,8 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     seed,
     mapKind,
     realKey: opts.realKey,
+    district: opts.district || undefined,
+    carry: opts.carry,
     tick: 0,
     rng: 0,
     nextId: 1,
@@ -490,6 +506,57 @@ function makeZombie(world: World, kind: ZombieKind, x: number, y: number): Zombi
   return { id: world.state.nextId++, kind, x, y, px: x, py: y, hp, atkCd: 0, alertUntil: 0, wx: x, wy: y, lastHitBy: -1 };
 }
 
+/** How bad this map is: the city's size (real maps) and how far the campaign has got. */
+export const threat = (world: World) => mapThreat(world.map) * (1 + 0.25 * (world.state.district ?? 0));
+
+/** Buildings the base must hold to free the district (a few may be out of reach). */
+export const liberateNeed = (world: World) => Math.ceil(world.map.places.length * 0.9);
+
+const EDGES = new WeakMap<GameMap, number[]>();
+/** Walkable tiles on the rim of the map: where the dead walk in from. */
+function edgeTiles(map: GameMap) {
+  let e = EDGES.get(map);
+  if (!e) {
+    e = [];
+    for (let y = 0; y < map.h; y++)
+      for (let x = 0; x < map.w; x++) {
+        if (x > 1 && y > 1 && x < map.w - 2 && y < map.h - 2) continue;
+        if (walkableTile(map, y * map.w + x)) e.push(y * map.w + x);
+      }
+    EDGES.set(map, e);
+  }
+  return e;
+}
+
+const SIDE = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
+/** A stretch of the map's rim for a horde to come in by, and which way that is from the middle. */
+function hordeGate(world: World): { tiles: number[]; side: string } | undefined {
+  const { map, rng } = world;
+  const e = edgeTiles(map);
+  if (!e.length) return;
+  const a = e[rng.int(0, e.length)];
+  const ax = a % map.w, ay = Math.floor(a / map.w);
+  const tiles = e.filter((t) => Math.abs((t % map.w) - ax) + Math.abs(Math.floor(t / map.w) - ay) <= 24);
+  const ang = Math.atan2(ax - map.w / 2, -(ay - map.h / 2));
+  return { tiles, side: SIDE[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8] };
+}
+
+/** The whole rim of the map as one wide gate. */
+function rimGate(world: World): { tiles: number[]; side: string } | undefined {
+  const e = edgeTiles(world.map);
+  return e.length ? { tiles: e, side: '' } : undefined;
+}
+
+/** One of a horde walks in at the gate (hordes may pass the normal cap). */
+function spawnAtGate(world: World, kind: ZombieKind, gate: { tiles: number[] } | undefined, cap0 = WAVE_CAP) {
+  if (!gate) return spawnZombie(world, kind, 16, cap0);
+  const { state, rng, map } = world;
+  const cap = Math.round(cap0 * Math.min(1.5, threat(world)) * Math.min(1.4, endlessFactor(state)));
+  if (state.zombies.length >= cap) return;
+  const c = tileCenter(map, gate.tiles[rng.int(0, gate.tiles.length)]);
+  state.zombies.push(makeZombie(world, kind, c.x + rng.next() * 8 - 4, c.y + rng.next() * 8 - 4));
+}
+
 /** Full days held since the player chose to carry on after the vaccine (0 when not in endless). */
 export function endlessDays(s: WorldState) {
   return s.endless === undefined ? 0 : Math.floor((s.tick - s.endless) / TICKS_PER_DAY) + 1;
@@ -499,9 +566,22 @@ export function endlessDays(s: WorldState) {
 export const endlessFactor = (s: WorldState) => 1 + 0.15 * endlessDays(s);
 
 /** After the vaccine: keep the zone going for as long as it lasts. */
+/** What a freed district sends on to the next: its 4 best soldiers and a fifth of its stores. */
+export function carryFrom(world: World): Carry {
+  const s = world.state;
+  const best = soldiers(s)
+    .map((h) => ({ h, k: s.roster.find((r) => r.id === h.id)?.kills ?? 0 }))
+    .sort((a, b) => b.k - a.k)
+    .slice(0, 4)
+    .map((x) => x.h.cls ?? 'rifle');
+  const b = s.base;
+  const part = (n: number | undefined, max: number) => Math.min(max, Math.floor((n ?? 0) / 5));
+  return { classes: best, wood: part(b?.materials, 80), metal: part(b?.metal, 40), brick: part(b?.brick, 40) };
+}
+
 export function continueEndless(world: World) {
   const s = world.state;
-  if (!s.won || s.endless !== undefined) return;
+  if (!(s.won || s.liberated) || s.endless !== undefined) return;
   s.endless = s.tick;
   s.phase = 'play';
   log(world, { type: 'endless', level: 'major', data: {} });
@@ -680,6 +760,13 @@ export function buildBase(world: World, placeIdx: number, by?: string, prebuilt 
   state.base.materials = START_MATERIALS + 8 * perk(state.perks, 'materials');
   state.base.brick = 6 + 2 * perk(state.perks, 'materials'); // enough for the first workplaces
   state.base.metal = 2; // furniture and planks from the building itself
+  if (state.carry) {
+    // campaign: the stores hauled over from the last district
+    state.base.materials += state.carry.wood;
+    state.base.metal += state.carry.metal;
+    state.base.brick += state.carry.brick;
+    state.carry = { ...state.carry, wood: 0, metal: 0, brick: 0 };
+  }
   state.founding = null;
   state.barricades = [];
   const { added } = replanWalls(world, prebuilt);
@@ -693,6 +780,8 @@ export function deploy(world: World, x: number, y: number, cls: SoldierClass = '
   if (state.phase !== 'deploy') return false;
   const c = tileCenter(map, nearestWalkable(map, x, y));
   addSoldier(world, c.x, c.y, cls);
+  // campaign: the veterans land with the first soldier
+  for (const v of state.carry?.classes ?? []) addSoldier(world, c.x + (world.rng.next() - 0.5) * 12, c.y + (world.rng.next() - 0.5) * 12, v);
   state.phase = 'play';
   // first zombies spawn away from the landing point
   for (let i = 0; i < ZOMBIES_AT_START; i++) spawnZombie(world, 'walker', 18);
@@ -739,7 +828,7 @@ export function clearMarker(world: World) {
 // ── spawning ────────────────────────────────────────────────────────────
 function spawnZombie(world: World, kind: ZombieKind, minTilesFromHumans: number, cap0 = MAX_ZOMBIES) {
   // denser cities hold more of the dead at once (up to 1.5× the usual caps)
-  const cap = Math.round(cap0 * Math.min(1.5, mapThreat(world.map)) * Math.min(1.4, endlessFactor(world.state)));
+  const cap = Math.round(cap0 * Math.min(1.5, threat(world)) * Math.min(1.4, endlessFactor(world.state)));
   const { state, rng } = world;
   if (state.zombies.length >= cap) return;
   const minD = minTilesFromHumans * TILE;
@@ -750,6 +839,11 @@ function spawnZombie(world: World, kind: ZombieKind, minTilesFromHumans: number,
       return;
     }
   }
+  // people everywhere (a zone that covers the map): they come in from outside instead
+  const e = edgeTiles(world.map);
+  if (!e.length) return;
+  const c = tileCenter(world.map, e[rng.int(0, e.length)]);
+  state.zombies.push(makeZombie(world, kind, c.x, c.y));
 }
 
 function runnerChance(day: number) {
@@ -779,20 +873,24 @@ function spawning(world: World) {
   const minuteOfDay = (state.tick + 8 * 60) % TICKS_PER_DAY;
   if (minuteOfDay === 20 * 60) {
     // a crowded zone is a loud one: every 6 people sheltered draw one more
-    const n = Math.round((8 + day * 7) * mapThreat(world.map) * endlessFactor(state)) + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
+    // (a horde that walks in together by one road hits harder than one scattered over the city: 15% fewer)
+    const n = Math.round((8 + day * 7) * (day >= 8 ? 0.85 : 1) * threat(world) * endlessFactor(state)) + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
     // the nightly horde may go past the normal cap
-    for (let i = 0; i < n; i++) spawnZombie(world, pickKind(world, day, true), 16, WAVE_CAP);
+    // the first week they drift in from every side (a young base can't take a column yet); after that, one road
+    const gate = day >= 8 ? hordeGate(world) : rimGate(world);
+    for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, day, true), gate);
     const brutes = Math.floor(day / 2) + endlessDays(state);
-    for (let i = 0; i < brutes; i++) spawnZombie(world, 'brute', 16, WAVE_CAP);
+    for (let i = 0; i < brutes; i++) spawnAtGate(world, 'brute', gate);
     alertZombies(world, 0, 0, 1e9, state.tick + 200);
-    log(world, { type: 'wave', level: 'major', data: { n: n + brutes, day, brutes } });
+    log(world, { type: 'wave', level: 'major', data: { n: n + brutes, day, brutes, side: gate?.side ?? '' } });
   }
   // endless, from the 3rd day: a second pack before dawn
   if (endlessDays(state) >= 3 && minuteOfDay === 3 * 60) {
-    const n = Math.round((4 + day * 3) * mapThreat(world.map) * endlessFactor(state));
-    for (let i = 0; i < n; i++) spawnZombie(world, pickKind(world, day, true), 16, WAVE_CAP);
+    const n = Math.round((4 + day * 3) * threat(world) * endlessFactor(state));
+    const gate = hordeGate(world);
+    for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, day, true), gate);
     alertZombies(world, 0, 0, 1e9, state.tick + 200);
-    log(world, { type: 'wave', level: 'major', data: { n, day, brutes: 0, dawn: 1 } });
+    log(world, { type: 'wave', level: 'major', data: { n, day, brutes: 0, dawn: 1, side: gate?.side ?? '' } });
   }
 }
 
@@ -845,8 +943,9 @@ export function step(world: World): void {
     if (holdTick(world) === 'pack') {
       // the cultures draw a pack at the zone, bigger each day
       const dayNow = gameClock(state.tick).day;
-      const n = Math.round((4 + dayNow) * mapThreat(map));
-      for (let i = 0; i < n; i++) spawnZombie(world, pickKind(world, dayNow, true), 16, WAVE_CAP);
+      const n = Math.round((4 + dayNow) * threat(world));
+      const gate = hordeGate(world);
+      for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, dayNow, true), gate);
       alertZombies(world, 0, 0, 1e9, state.tick + 200);
       log(world, { type: 'vaccine', level: 'minor', data: { what: 'pack', n } });
     }
@@ -894,6 +993,13 @@ export function step(world: World): void {
     actZombie(world, z);
   }
   separateZombies(world);
+
+  // the base holds (nearly) every building: the district is free
+  if (state.base && !state.liberated && state.tick % 60 === 30 && (state.base.places?.length ?? 1) >= liberateNeed(world)) {
+    state.liberated = true;
+    if (state.endless === undefined) state.phase = 'over';
+    log(world, { type: 'liberated', level: 'major', data: { n: state.base.places!.length } });
+  }
 
   resolveDeaths(world);
   state.stats.peakZombies = Math.max(state.stats.peakZombies, state.zombies.length);

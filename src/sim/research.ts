@@ -62,7 +62,7 @@ export function holdTick(world: World): 'pack' | undefined {
   log(world, { type: 'research', level: 'major', data: { tech: t.id, label: t.label, desc: '培養完成' } });
   if (h.id === 'vaccine3') {
     world.state.won = true;
-    world.state.phase = 'over';
+    if (world.state.endless === undefined) world.state.phase = 'over'; // (already carrying on after freeing the district: play on)
     log(world, { type: 'vaccine', level: 'major', data: {} });
   }
   return;

@@ -23,6 +23,10 @@ import {
   PRICES,
   TICKS_PER_SECOND,
   continueEndless,
+  carryFrom,
+  liberateNeed,
+  soldiers as liveSoldiers,
+  Carry,
   endlessDays,
 } from './sim/world';
 import { LogEvent } from './sim/log';
@@ -35,7 +39,7 @@ import { logText, logTime, ACTION_LABEL } from './ui/logText';
 import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map';
-import { getRealMap, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
+import { getRealMap, getRealMapAt, placeName, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
 import { PERKS, PERK_COST, MAX_PERK, PERK_CAT } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
 import { buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
@@ -696,6 +700,11 @@ function showResult() {
     meta.medals += due;
     meta.earned += due;
     meta.bestDays = Math.max(meta.bestDays, s.tick / 1440);
+    if (s.liberated && !s.freedCounted) {
+      s.freedCounted = true;
+      meta.freed = (meta.freed ?? 0) + 1;
+      meta.bestDistrict = Math.max(meta.bestDistrict ?? 0, (s.district ?? 0) + 1);
+    }
     void saveMeta(meta);
     void save('auto');
   }
@@ -711,17 +720,51 @@ function showResult() {
   for (const e of recent) r.append(el('p', undefined, `${logTime(e)}　${logText(e)}`));
   content.append(r);
   menuOpen = true;
-  const canGoOn = !!s.won && s.endless === undefined;
+  const canGoOn = !!(s.won || s.liberated) && s.endless === undefined;
+  const canMoveOn = !!s.liberated && liveSoldiers(s).length > 0;
   const held = s.endless === undefined ? 0 : (s.tick - s.endless) / 1440;
-  const title = canGoOn ? '🧬 研究出疫苗！你贏咗' : s.endless !== undefined ? '☠️ 全軍覆沒（無盡模式）' : '☠️ 全軍覆沒';
-  const sub = canGoOn ? '人類有希望喇。今局多 20 個勳章。可以繼續守落去：屍潮每日大 15%，多守一日多 2 個勳章。' : s.endless !== undefined ? `有咗疫苗之後再守多咗 ${held.toFixed(1)} 日。` : '';
+  const zone = (s.district ?? 0) + 1;
+  const title = canGoOn ? (s.liberated ? `🏙 第 ${zone} 區解放咗！` : '🧬 研究出疫苗！你贏咗') : s.endless !== undefined ? '☠️ 全軍覆沒（無盡模式）' : '☠️ 全軍覆沒';
+  const sub = canGoOn
+    ? (s.liberated ? `成區都係你嘅。今局多 ${30 + 10 * (s.district ?? 0)} 個勳章。可以帶 4 個最叻嘅兵同五分一物資去下一區（喪屍多 25%），或者留低繼續守。` : '人類有希望喇。今局多 20 個勳章。可以繼續守落去：屍潮每日大 15%，多守一日多 2 個勳章。')
+    : s.endless !== undefined ? `之後再守多咗 ${held.toFixed(1)} 日。` : '';
   hud.sheet(title, sub, [
-    ...(canGoOn ? [{ label: '♾️ 繼續守落去（無盡模式）', primary: true, onClick: () => goEndless() }] : []),
+    ...(canMoveOn ? [{ label: `➡️ 去下一區（第 ${zone + 1} 區）`, primary: true, onClick: () => void nextDistrict() }] : []),
+    ...(canGoOn ? [{ label: '♾️ 繼續守落去（無盡模式）', primary: !canMoveOn, onClick: () => goEndless() }] : []),
     { label: '📜 睇完整記錄', onClick: () => openLog(() => showResultAgain()) },
     { label: '⬇ 匯出記錄', onClick: () => (exportLog(), showResultAgain()) },
     { label: `🎖 勳章同解鎖（${meta.medals}）`, onClick: () => openShop(() => showResultAgain()) },
     { label: '再嚟一局', primary: !canGoOn, onClick: () => newRun() },
   ], content);
+}
+
+/** Campaign: leave the freed district for the next one, with the veterans and a share of the stores. */
+async function nextDistrict() {
+  const s = world.state;
+  const carry = carryFrom(world);
+  const district = (s.district ?? 0) + 1;
+  const real = world.map.real;
+  if (s.mapKind !== 'real' || !real) return void startRun(s.mapKind ?? 'grid', undefined, { district, carry });
+  // real city: the district next door, in the direction the player picks
+  const dLat = REAL_H / 111320;
+  const dLon = REAL_W / (111320 * Math.cos((real.lat * Math.PI) / 180));
+  const go = (name: string, la: number, lo: number) => ({
+    label: `${name}面`,
+    onClick: () => void (async () => {
+      menuOpen = true;
+      hud.showTicker('🗺 準備下載下一區…');
+      try {
+        const lat = real.lat + la * dLat, lon = real.lon + lo * dLon;
+        const label = (await placeName(lat, lon)) ?? `${real.name}（${name}）`;
+        const key = await getRealMapAt(lat, lon, label, (t) => hud.showTicker(`🗺 ${t}`));
+        await startRun('real', key, { district, carry });
+      } catch (e) {
+        hud.sheet('去唔到嗰邊', `${(e as Error).message}\n檢查吓有冇網，或者揀第二個方向。`, [{ label: '返回', primary: true, onClick: () => showResultAgain() }]);
+      }
+    })(),
+  });
+  menuOpen = true;
+  hud.sheet('➡️ 去邊一面？', `由${real.name}出發，下一區係隔籬嗰格地圖（要上網下載一次）。`, [go('北', 1, 0), go('東', 0, 1), go('南', -1, 0), go('西', 0, -1), { label: '返回', onClick: () => showResultAgain() }]);
 }
 
 function goEndless() {
@@ -772,7 +815,7 @@ function openBase(back: () => void) {
 
   // header chips
   const head = el('div', 'chips2');
-  head.append(chip(`🏘 街區 ${(b.places ?? [b.place]).length}`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`), chip(`⛺ 帳篷 ${(b.tents ?? []).filter((t) => t.hp > 0).length}/${maxTents(world)}`), chip(`🎯 狙擊點 ${(b.towers ?? []).filter((t) => t.nest).length}`), chip(`🏗 工事 ${b.fort ?? 0}/10`), chip(`🔫 重武器 ${b.arms ?? 0}/10`), chip(`🧟 未清 ${(b.places ?? [b.place]).reduce((n, i) => n + Math.max(0, placeFloors(world.map.places[i]) - clearedFloors(world, i)), 0)} 層`));
+  head.append(...(s.district ? [chip(`🗺 第 ${s.district + 1} 區`)] : []), chip(`🏘 大廈 ${(b.places ?? [b.place]).length}/${liberateNeed(world)}（夠數 = 解放）`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`), chip(`⛺ 帳篷 ${(b.tents ?? []).filter((t) => t.hp > 0).length}/${maxTents(world)}`), chip(`🎯 狙擊點 ${(b.towers ?? []).filter((t) => t.nest).length}`), chip(`🏗 工事 ${b.fort ?? 0}/10`), chip(`🔫 重武器 ${b.arms ?? 0}/10`), chip(`🧟 未清 ${(b.places ?? [b.place]).reduce((n, i) => n + Math.max(0, placeFloors(world.map.places[i]) - clearedFloors(world, i)), 0)} 層`));
   box.append(head);
 
   // stock
@@ -1083,7 +1126,7 @@ function openShop(after: () => void) {
           hud.toast(`已解鎖 ${u.label}`);
         });
       }
-      box.append(el('div', 'muted', `累積勳章 ${meta.earned}　·　最耐撐到 ${meta.bestDays.toFixed(1)} 日　·　玩咗 ${meta.runs} 局`));
+      box.append(el('div', 'muted', `累積勳章 ${meta.earned}　·　最耐撐到 ${meta.bestDays.toFixed(1)} 日　·　玩咗 ${meta.runs} 局${meta.freed ? `　·　解放 ${meta.freed} 區（最遠第 ${meta.bestDistrict} 區）` : ''}`));
     } else {
       for (const p of PERKS.filter((x) => PERK_CAT[x.id] === shopTab)) {
         const lv = meta.perks[p.id] ?? 0;
@@ -1296,15 +1339,15 @@ async function startStored(key: string) {
   else hud.toast('搵唔到呢個地圖，要重新下載');
 }
 
-async function startRun(mapKind: MapKind, realKey?: string) {
+async function startRun(mapKind: MapKind, realKey?: string, campaign?: { district: number; carry: Carry }) {
   await clearRun();
   startWorld(
-    newWorld(randomSeed(), { mapKind, realKey, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
+    newWorld(randomSeed(), { mapKind, realKey, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
   );
   menuOpen = false;
   speed = 0;
   hud.setSpeed(0);
-  hud.showTicker('🪂 撳地圖揀第一個兵嘅落點');
+  hud.showTicker(campaign ? `🪂 第 ${campaign.district + 1} 區：撳地圖揀落點，${campaign.carry.classes.length} 個老兵會一齊落` : '🪂 撳地圖揀第一個兵嘅落點');
   void save('auto');
 }
 

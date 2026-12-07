@@ -451,10 +451,16 @@ export class Renderer {
 
     // 10. lights for the darkness mask
     const lights: Light[] = [];
+    this.tagBoxes.length = 0;
     const owned = base ? base.places ?? [base.place] : [];
     const lvl = base?.level ?? 1;
     for (const i of owned) {
       const b = this.blds[i];
+      // a big zone: one modest light per building, or the night turns into one yellow blob (and slows down)
+      if (owned.length > 6) {
+        lights.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, z: 18, r: Math.min(150, 50 + Math.max(b.w, b.h) * 0.7) });
+        continue;
+      }
       lights.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, z: 18, r: 150 + lvl * 30 });
       for (const [lx, ly] of [[b.x - 14, b.y - 14], [b.x + b.w + 14, b.y - 14], [b.x - 14, b.y + b.h + 14], [b.x + b.w + 14, b.y + b.h + 14]]) {
         lights.push({ x: lx, y: ly, z: 18, r: 70 + lvl * 16 });
@@ -505,7 +511,7 @@ export class Renderer {
     const clearTags: { x: number; y: number; z: number; text: string }[] = [];
     for (const i of owned) {
       const b = this.blds[i];
-      const rooms = placeRooms(map.places[i]);
+      const rooms = Math.min(12, placeRooms(map.places[i])); // the roof shows the first dozen at most
       const cells: Room[] = [];
       for (let k = 0; k < rooms; k++) {
         const t = roomTile(map, i, k);
@@ -605,7 +611,7 @@ export class Renderer {
     }
     q.sort((a, b) => a.d - b.d);
     for (const it of q) it.f();
-    for (const t of clearTags) this.tag(t.x, t.y, t.z, t.text, '#ff6b6b');
+    for (const t of clearTags) this.tag(t.x, t.y, t.z, t.text, '#ff6b6b', -1, true);
     if (state.founding && !base) {
       const b = this.blds[state.founding.place];
       this.tag(b.x + b.w / 2, b.y + b.h / 2, b.height + 10, `建設中 ${Math.round((state.founding.progress / FOUND_WORK) * 100)}%`, '#f0b443');
@@ -617,6 +623,13 @@ export class Renderer {
     // 12. darkness mask
     const shots = world.fx.shots;
     const shotAge = (t: number) => Math.min(1, (state.tick - t + alpha) / 3);
+    // only lights on screen matter, and at most 48 of them (the biggest)
+    {
+      const vis = lights.filter((l) => this.onScreen(P.project(l.x, l.y, l.z), l.r));
+      if (vis.length > 48) vis.sort((a, b) => b.r - a.r).length = 48;
+      lights.length = 0;
+      lights.push(...vis);
+    }
     if (isNight || isDusk) this.drawDarkness(isNight, darkness, lights, soldierPos, towers.filter((t) => t.guard >= 0).map((t) => tileCenter(map, t.tile)), shots, shotAge, now, state.marker);
 
     // 13. emissive pass
@@ -634,7 +647,7 @@ export class Renderer {
       this.cone(c.x, c.y, TOWER_Z, this.towerAngle(t.tile, now), 355, 0.23, 0.28 * coneBoost, '200,238,255', true);
     }
     if (isNight || isDusk) {
-      ctx.globalAlpha = isNight ? 0.22 : 0.12;
+      ctx.globalAlpha = (isNight ? 0.22 : 0.12) * Math.min(1, 8 / Math.max(1, lights.length));
       for (const l of lights) {
         if (l.r < 100) continue;
         const lp = P.project(l.x, l.y, l.z);
@@ -1283,13 +1296,13 @@ export class Renderer {
         faces.push({ k, d: P.depth((poly[2 * k] + poly[2 * j]) / 2, (poly[2 * k + 1] + poly[2 * j + 1]) / 2), nx, ny });
       }
       faces.sort((a, b) => a.d - b.d);
-      const rows = Math.max(2, Math.min(9, Math.floor(H / 14)));
+      const rows = Math.max(2, Math.min(6, Math.floor(H / 14)));
       for (const f of faces) {
         const j = (f.k + 1) % n;
         const tl = top[f.k], tr = top[j];
         const bl = P.project(poly[2 * f.k], poly[2 * f.k + 1], 0), br = P.project(poly[2 * j], poly[2 * j + 1], 0);
         this.poly([tl, tr, br, bl], shade(wall, 0.83 - 0.13 * f.ny - 0.14 * f.nx), 'rgba(0,0,0,0.2)', 0.8);
-        if (tl.s < 0.45 || Math.hypot(tr.x - tl.x, tr.y - tl.y) < 10) continue;
+        if (tl.s < 0.7 || Math.hypot(tr.x - tl.x, tr.y - tl.y) < 14) continue; // windows only when zoomed in
         // window bands, one per storey shown
         for (let r = 0; r < rows; r++) {
           const v0 = 0.1 + (r / rows) * 0.82;
@@ -1327,9 +1340,18 @@ export class Renderer {
     }
   }
 
-  private tag(wx: number, wy: number, wz: number, text: string, color: string, pips = -1) {
+  /** Labels drawn this frame: a new one that would overlap is skipped (unless forced), so a big zone stays readable. */
+  private tagBoxes: number[][] = [];
+
+  private tag(wx: number, wy: number, wz: number, text: string, color: string, pips = -1, force = false) {
     const pt = this.P.project(wx, wy, wz);
     if (!this.onScreen(pt, 100)) return;
+    {
+      const bw = text.length * 6.5 + 14, bh = 12;
+      const box = [pt.x - bw, pt.y - bh, pt.x + bw, pt.y + bh];
+      if (!force && this.tagBoxes.some((o) => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) return;
+      this.tagBoxes.push(box);
+    }
     const { ctx } = this;
     ctx.save();
     ctx.font = `700 ${Math.max(10, Math.round(11 * Math.min(1.2, pt.s)))}px "PingFang HK","Microsoft JhengHei",system-ui,sans-serif`;
@@ -1442,6 +1464,7 @@ export class Renderer {
   /** One cell per floor along the roof's north edge: what each floor is used for (empty floors dim). */
   private drawRooms(b: Bld, cells: Room[], phase: Phase, now: number) {
     const { ctx, P } = this;
+    if (P.project(b.x, b.y, b.height).s < 0.55) return; // too far out to read: skip
     // a grid along the roof's north side: up to 6 a row, smaller cells when there are many
     const cols = Math.min(cells.length, 6);
     const sz = cells.length > 12 ? 9 : 12;

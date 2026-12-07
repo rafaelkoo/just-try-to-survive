@@ -16,7 +16,13 @@ export const PRESETS: { label: string; q: string }[] = [
   { label: '沙田', q: 'Sha Tin, Hong Kong' },
 ];
 
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+const OVERPASS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.osm.jp/api/interpreter',
+];
 
 async function withTimeout(url: string, init: RequestInit, ms: number) {
   const ctl = new AbortController();
@@ -38,20 +44,36 @@ export async function findPlace(q: string): Promise<{ lat: number; lon: number; 
   return { lat: +j[0].lat, lon: +j[0].lon, name: j[0].display_name.split(',')[0].trim() };
 }
 
+/** What a server said when it didn't send JSON (Overpass answers errors and "too busy" as an XML/HTML page). */
+function serverSaid(text: string, status: number): string {
+  const plain = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const m = plain.match(/(Error[^.]*\.[^.]*\.?|runtime error[^.]*\.|rate_limited[^.]*\.?|Too Many Requests|timeout[^.]*\.?)/i);
+  return `${status} ${(m ? m[0] : plain).slice(0, 110)}`;
+}
+
 async function fetchOsm(lat: number, lon: number, status: (s: string) => void): Promise<OsmData> {
   const body = 'data=' + encodeURIComponent(overpassQuery(lat, lon, REAL_W, REAL_H));
-  let last = '';
-  for (const [i, url] of OVERPASS.entries()) {
-    status(`下載緊街道同大廈…（伺服器 ${i + 1}/${OVERPASS.length}）`);
-    try {
-      const r = await withTimeout(url, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }, 60000);
-      if (r.ok) return (await r.json()) as OsmData;
-      last = `${r.status}`;
-    } catch (e) {
-      last = (e as Error).name === 'AbortError' ? '太耐冇回應' : (e as Error).message;
+  const said: string[] = [];
+  // two rounds: public servers are often busy for a few seconds
+  for (let round = 0; round < 2; round++) {
+    for (const [i, url] of OVERPASS.entries()) {
+      status(`下載緊街道同大廈…（伺服器 ${i + 1}/${OVERPASS.length}${round ? '，再試' : ''}）`);
+      const host = new URL(url).host;
+      try {
+        const r = await withTimeout(url, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }, 45000);
+        const text = await r.text();
+        if (r.ok && text.trimStart().startsWith('{')) {
+          const j = JSON.parse(text) as OsmData & { remark?: string };
+          if (j.elements?.length) return j;
+          said.push(`${host}: ${j.remark ? j.remark.slice(0, 90) : '冇資料'}`);
+        } else said.push(`${host}: ${serverSaid(text, r.status)}`);
+      } catch (e) {
+        said.push(`${host}: ${(e as Error).name === 'AbortError' ? '太耐冇回應' : (e as Error).message}`);
+      }
     }
+    if (round === 0) await new Promise((res) => setTimeout(res, 4000));
   }
-  throw new Error(`下載唔到地圖（${last}）`);
+  throw new Error(`全部伺服器都下載唔到：\n${said.slice(-OVERPASS.length).join('\n')}`);
 }
 
 /** A stored or freshly downloaded real map, registered for the game. Returns its key. */

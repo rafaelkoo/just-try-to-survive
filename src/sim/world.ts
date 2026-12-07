@@ -248,6 +248,7 @@ export interface WorldState {
   expedition?: Expedition; // squad away from the map
   won?: boolean; // the vaccine was finished
   freedCounted?: boolean; // this district is already in the all-time count
+  liberateSince?: number; // tick the district has been fully held and clear since
   liberated?: boolean; // the base took (nearly) every building on the map
   district?: number; // campaign: districts freed before this one (each makes the dead 25% worse)
   carry?: Carry; // campaign: what came along from the last district
@@ -515,6 +516,16 @@ export const threat = (world: World) => {
 
 /** Buildings the base must hold to free the district: 9 in 10 (a few may be out of reach), 40 at most. */
 export const liberateNeed = (world: World) => Math.min(40, Math.ceil(world.map.places.length * 0.9)); // big districts: 40 is plenty
+
+export const LIBERATE_HOLD = TICKS_PER_DAY; // the district must stay clear this long
+/** What still stands between the base and a free district: buildings to take, and its own that aren't safe. */
+export function liberateLeft(world: World): { buildings: number; unsafe: number } {
+  const b = world.state.base;
+  if (!b) return { buildings: liberateNeed(world), unsafe: 0 };
+  const places = b.places ?? [b.place];
+  const unsafe = places.filter((i) => (b.cleared ? (b.cleared[i] ?? 0) < 1 : false) || (world.state.infested?.[i] ?? 0) > 0).length;
+  return { buildings: Math.max(0, liberateNeed(world) - places.length), unsafe };
+}
 
 const EDGES = new WeakMap<GameMap, number[]>();
 /** Walkable tiles on the rim of the map: where the dead walk in from. */
@@ -998,11 +1009,19 @@ export function step(world: World): void {
   }
   separateZombies(world);
 
-  // the base holds (nearly) every building: the district is free
-  if (state.base && !state.liberated && state.tick % 60 === 30 && (state.base.places?.length ?? 1) >= liberateNeed(world)) {
-    state.liberated = true;
-    if (state.endless === undefined) state.phase = 'over';
-    log(world, { type: 'liberated', level: 'major', data: { n: state.base.places!.length } });
+  // the base holds enough of the district, every building of its own is clear on the ground floor with no
+  // dead inside, and it stays that way for a full day: the district is free
+  if (state.base && !state.liberated && state.tick % 60 === 30) {
+    const left = liberateLeft(world);
+    if (left.buildings > 0 || left.unsafe > 0) state.liberateSince = undefined;
+    else if (state.liberateSince === undefined) {
+      state.liberateSince = state.tick;
+      log(world, { type: 'liberated', level: 'major', data: { what: 'hold', hours: LIBERATE_HOLD / 60 } });
+    } else if (state.tick - state.liberateSince >= LIBERATE_HOLD) {
+      state.liberated = true;
+      if (state.endless === undefined) state.phase = 'over';
+      log(world, { type: 'liberated', level: 'major', data: { n: state.base.places!.length } });
+    }
   }
 
   resolveDeaths(world);
@@ -1224,7 +1243,7 @@ function actCivilian(world: World, h: Human) {
     // builders: walk to the next blueprint or damaged wall and work on it (AoE villagers)
     if (state.base && h.job === 'build') {
       if (h.targetId < 0 || (state.tick + h.id) % 20 === 0) {
-        const job = nextJobFor(world, h.x, h.y, wallMax(world));
+        const job = nextJobFor(world, h.x, h.y, wallMax(world), 'civilian', h.targetId);
         if (job && job.tile !== h.targetId) {
           h.targetId = job.tile;
           pathTo(world, h, workSpot(world, job.tile));

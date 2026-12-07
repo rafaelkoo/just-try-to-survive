@@ -147,7 +147,7 @@ export function decideSoldier(world: World, h: Human) {
   // (civilians do most of it; engineers love it)
   let job: { tile: number; kind: 'build' | 'repair' } | null = null;
   if (state.base) {
-    job = nextJobFor(world, h.x, h.y, wallMax(world), h.cls ?? 'rifle');
+    job = nextJobFor(world, h.x, h.y, wallMax(world), h.cls ?? 'rifle', h.action === 'repair' ? h.targetId : -1);
     if (job) {
       const c = tileCenter(world.map, workSpot(world, job.tile));
       const far = Math.hypot(c.x - h.x, c.y - h.y) > 20 * TILE ? 0.3 : 1;

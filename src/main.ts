@@ -25,6 +25,8 @@ import {
   continueEndless,
   carryFrom,
   liberateNeed,
+  liberateLeft,
+  LIBERATE_HOLD,
   soldiers as liveSoldiers,
   Carry,
   endlessDays,
@@ -767,6 +769,16 @@ async function nextDistrict() {
   hud.sheet('➡️ 去邊一面？', `由${real.name}出發，下一區係隔籬嗰格地圖（要上網下載一次）。`, [go('北', 1, 0), go('東', 0, 1), go('南', -1, 0), go('西', 0, -1), { label: '返回', onClick: () => showResultAgain() }]);
 }
 
+/** Where the base stands on freeing the district. */
+function liberateText() {
+  const s = world.state;
+  const n = (s.base?.places ?? []).length;
+  const left = liberateLeft(world);
+  if (s.liberated) return `🏙 已解放（${n} 座）`;
+  if (s.liberateSince !== undefined) return `🏙 解放倒數 ${Math.max(0, Math.ceil((LIBERATE_HOLD - (s.tick - s.liberateSince)) / 60))}h`;
+  return `🏘 大廈 ${n}/${liberateNeed(world)}${left.unsafe ? `，${left.unsafe} 座未清` : ''}（夠數、清晒、守 24h = 解放）`;
+}
+
 function goEndless() {
   continueEndless(world);
   overShown = false;
@@ -815,7 +827,7 @@ function openBase(back: () => void) {
 
   // header chips
   const head = el('div', 'chips2');
-  head.append(...(s.district ? [chip(`🗺 第 ${s.district + 1} 區`)] : []), chip(`🏘 大廈 ${(b.places ?? [b.place]).length}/${liberateNeed(world)}（夠數 = 解放）`), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`), chip(`⛺ 帳篷 ${(b.tents ?? []).filter((t) => t.hp > 0).length}/${maxTents(world)}`), chip(`🎯 狙擊點 ${(b.towers ?? []).filter((t) => t.nest).length}`), chip(`🏗 工事 ${b.fort ?? 0}/10`), chip(`🔫 重武器 ${b.arms ?? 0}/10`), chip(`🧟 未清 ${(b.places ?? [b.place]).reduce((n, i) => n + Math.max(0, placeFloors(world.map.places[i]) - clearedFloors(world, i)), 0)} 層`));
+  head.append(...(s.district ? [chip(`🗺 第 ${s.district + 1} 區`)] : []), chip(liberateText()), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`), chip(`⛺ 帳篷 ${(b.tents ?? []).filter((t) => t.hp > 0).length}/${maxTents(world)}`), chip(`🎯 狙擊點 ${(b.towers ?? []).filter((t) => t.nest).length}`), chip(`🏗 工事 ${b.fort ?? 0}/10`), chip(`🔫 重武器 ${b.arms ?? 0}/10`), chip(`🧟 未清 ${(b.places ?? [b.place]).reduce((n, i) => n + Math.max(0, placeFloors(world.map.places[i]) - clearedFloors(world, i)), 0)} 層`));
   box.append(head);
 
   // stock

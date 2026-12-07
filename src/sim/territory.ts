@@ -57,7 +57,7 @@ function forEachLandTile(map: GameMap, placeIdx: number, fn: (tile: number) => v
   const pl = map.places[placeIdx];
   let p: { x: number; y: number; w: number; h: number } = pl.land ?? pl;
   // a big real building is solid all round: its land is the forecourt at its door (7 × 7), which is what gets walled
-  if (pl.full && (pl.area ?? 0) > BIG_FOOTPRINT) p = { x: (pl.door % map.w) - 3 + STREET, y: Math.floor(pl.door / map.w) - 3 + STREET, w: 7 - 2 * STREET, h: 7 - 2 * STREET };
+  if (bigPlace(map, placeIdx)) p = { x: (pl.door % map.w) - 3 + STREET, y: Math.floor(pl.door / map.w) - 3 + STREET, w: 7 - 2 * STREET, h: 7 - 2 * STREET };
   for (let y = p.y - STREET; y < p.y + p.h + STREET; y++) {
     for (let x = p.x - STREET; x < p.x + p.w + STREET; x++) {
       if (x < 0 || y < 0 || x >= map.w || y >= map.h) continue;
@@ -66,11 +66,27 @@ function forEachLandTile(map: GameMap, placeIdx: number, fn: (tile: number) => v
   }
 }
 
-/** Rebuild the territory mask (walkable land tiles = 1). */
+/** A big real building: solid all round, so its land is only the forecourt at its door. */
+const bigPlace = (map: GameMap, i: number) => !!map.places[i].full && (map.places[i].area ?? 0) > BIG_FOOTPRINT;
+
+/**
+ * Rebuild the territory mask: walkable land tiles = 1. The forecourt of a big building other than the
+ * main one = 2: it is the zone's ground (work, towers), but it gets no wall of its own — a ring of
+ * planks round a door far from the main base can't be held or mended; the door itself is the defence.
+ */
 export function rebuildTerritory(world: World) {
   const { map } = world;
   const mask = new Uint8Array(map.w * map.h);
-  for (const i of ownedPlaces(world)) {
+  const main = world.state.base?.place ?? -1;
+  const places = ownedPlaces(world);
+  for (const i of places) {
+    if (i === main || !bigPlace(map, i)) continue;
+    forEachLandTile(map, i, (t) => {
+      if (walkableTile(map, t)) mask[t] = 2;
+    });
+  }
+  for (const i of places) {
+    if (i !== main && bigPlace(map, i)) continue;
     forEachLandTile(map, i, (t) => {
       if (walkableTile(map, t)) mask[t] = 1;
     });
@@ -97,7 +113,7 @@ export function borderTiles(world: World): number[] {
   const mask = world.territory;
   const out: number[] = [];
   for (let t = 0; t < mask.length; t++) {
-    if (!mask[t]) continue;
+    if (mask[t] !== 1) continue; // (2 = an outlying forecourt: no wall)
     const x = t % map.w;
     const y = Math.floor(t / map.w);
     for (const [dx, dy] of N4) {
@@ -105,7 +121,7 @@ export function borderTiles(world: World): number[] {
       const ny = y + dy;
       if (nx < 0 || ny < 0 || nx >= map.w || ny >= map.h) continue;
       const n = ny * map.w + nx;
-      if (!mask[n] && walkableTile(map, n)) {
+      if (mask[n] !== 1 && walkableTile(map, n)) {
         out.push(t);
         break;
       }
@@ -215,7 +231,7 @@ export function towerSite(world: World): number {
     const y = Math.floor(t / map.w);
     let nearWall = false;
     for (const w of walls) if (Math.max(Math.abs((w % map.w) - x), Math.abs(Math.floor(w / map.w) - y)) <= 1) nearWall = true;
-    if (!nearWall) continue;
+    if (!nearWall && mask[t] !== 2) continue; // (an outlying door has no wall: its forecourt takes the tower)
     let spread = 99;
     for (const o of taken) spread = Math.min(spread, Math.max(Math.abs((o % map.w) - x), Math.abs(Math.floor(o / map.w) - y)));
     if (spread > bestScore) {
@@ -309,13 +325,24 @@ export function facilitySite(world: World): number {
   return best;
 }
 
-/** Closest piece of work for a builder: player-queued first, then blueprints, then damaged walls. */
-export function nextJobFor(world: World, x: number, y: number, maxHp: number, cls = 'civilian'): { tile: number; kind: 'build' | 'repair' } | null {
+/**
+ * The piece of work a builder should go to. Fallen walls come before anything new, then blueprints
+ * (queued ones first), then damaged walls. Work that already has hands on it counts as further away,
+ * so one awkward blueprint can't hold every builder while the walls lie flat.
+ */
+export function nextJobFor(world: World, x: number, y: number, maxHp: number, cls = 'civilian', mine = -1): { tile: number; kind: 'build' | 'repair' } | null {
   const engineer = cls === 'engineer';
   const { state } = world;
   const base = state.base;
   if (!base) return null;
   const mat = base.materials ?? 0;
+  // who is already heading where (not counting this builder's own current job)
+  const hands = new Map<number, number>();
+  for (const o of state.humans) {
+    if (o.targetId < 0 || !o.recruited && o.kind !== 'soldier') continue;
+    if (o.kind === 'civilian' ? o.job === 'build' : o.action === 'repair') hands.set(o.targetId, (hands.get(o.targetId) ?? 0) + 1);
+  }
+  const busy = (tile: number, room: number) => Math.max(0, (hands.get(tile) ?? 0) - (tile === mine ? 1 : 0) - room + 1) * 220;
   let best: { tile: number; kind: 'build' | 'repair' } | null = null;
   let bestScore = Infinity;
   for (const bp of base.blueprints ?? []) {
@@ -323,14 +350,24 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, cl
     if (only && only !== cls) continue; // class-only buildings: turret (engineer), tent (medic), sniper nest (sniper)
     if (!bp.paid && mat < BUILD_COST[bp.kind]) continue; // can't afford to start it
     const c = tileCenter(world.map, workSpot(world, bp.tile));
-    const score = Math.hypot(c.x - x, c.y - y) - (bp.queued ? 10000 : 0) - (bp.paid ? 200 : 0);
+    const score = Math.hypot(c.x - x, c.y - y) - (bp.queued ? 150 : 0) - (bp.paid ? 200 : 0) + busy(bp.tile, bp.kind === 'wall' ? 1 : 3);
     if (score < bestScore) {
       bestScore = score;
       best = { tile: bp.tile, kind: 'build' };
     }
   }
-  if (best) return best;
   if (mat < 1) return best;
+  // a wall that is down is the most urgent thing there is
+  for (const w of state.barricades) {
+    if (w.hp > 0) continue;
+    const c = tileCenter(world.map, w.tile);
+    const score = Math.hypot(c.x - x, c.y - y) - 500 + busy(w.tile, 2);
+    if (score < bestScore) {
+      bestScore = score;
+      best = { tile: w.tile, kind: 'repair' };
+    }
+  }
+  if (best) return best;
   // broken or damaged turrets and tents: engineers / medics first (they're much faster), but anyone can help
   const tentMax = tentStats(world).hp;
   for (const t of base.tents ?? []) {
@@ -354,7 +391,7 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, cl
   for (const w of state.barricades) {
     if (w.hp >= maxHp * 0.75) continue;
     const c = tileCenter(world.map, w.tile);
-    const score = Math.hypot(c.x - x, c.y - y) + w.hp * 4; // most damaged first
+    const score = Math.hypot(c.x - x, c.y - y) + w.hp * 4 + busy(w.tile, 2); // most damaged first
     if (score < bestScore) {
       bestScore = score;
       best = { tile: w.tile, kind: 'repair' };

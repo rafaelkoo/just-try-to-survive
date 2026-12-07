@@ -147,6 +147,7 @@ export function logText(e: LogEvent): string {
     case 'nosoldier':
       return `⚠️ 冇兵喇！${d.hours} 個鐘內空降新兵，否則全軍覆沒`;
     case 'liberated':
+      if (d.what === 'hold') return `🏙 夠晒大廈、全部清乾淨！守住 ${d.hours} 個鐘冇喪屍入屋，呢區就解放`;
       return `🏙 成區解放！據點已經控制 ${d.n} 座大廈`;
     case 'endless':
       return '♾️ 無盡模式開始：疫苗有咗，但喪屍一日比一日多，睇你守得幾耐';

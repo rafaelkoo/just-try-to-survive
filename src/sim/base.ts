@@ -74,7 +74,7 @@ export const crowdFactor = (world: World, civs: number) => {
 };
 /** Each extra block costs more: 15, 25, 35… materials (walls on the new line cost extra). */
 export const projectCost = (world: World, p: Project) =>
-  p === 'annex' ? Math.round((15 + 10 * (owned(world) - 1)) * (1 - 0.12 * perk(world.state.perks, 'expand'))) : RESEARCH.includes(p) ? Math.round(PROJECTS[p].cost * (1 - 0.12 * perk(world.state.perks, 'armory'))) : p === 'fort' || p === 'arms' ? Math.round(PROJECTS[p].cost * (1 + 0.5 * repeatLevel(world, p))) : PROJECTS[p].cost;
+  p === 'annex' ? Math.round((15 + 10 * Math.min(15, owned(world) - 1)) * (1 - 0.12 * perk(world.state.perks, 'expand'))) : RESEARCH.includes(p) ? Math.round(PROJECTS[p].cost * (1 - 0.12 * perk(world.state.perks, 'armory'))) : p === 'fort' || p === 'arms' ? Math.round(PROJECTS[p].cost * (1 + 0.5 * repeatLevel(world, p))) : PROJECTS[p].cost;
 const RESEARCH: Project[] = ['armor', 'mags', 'ap'];
 
 /** Metal and bricks a project needs on top of its wood (wood is PROJECTS[p].cost). */

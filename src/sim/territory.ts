@@ -153,16 +153,32 @@ export function annexCandidates(world: World): number[] {
   const { map } = world;
   const owned = new Set(ownedPlaces(world));
   const mask = world.territory;
-  const out: number[] = [];
-  map.places.forEach((_p, i) => {
-    if (owned.has(i)) return;
-    let touches = false;
-    forEachLandTile(map, i, (t) => {
-      if (mask[t]) touches = true;
+  // normally a block must touch the land; when nothing does (a wide road all round, as on real maps),
+  // look further across the street: 4, 8, then 14 tiles
+  for (const reach of [0, 4, 8, 14]) {
+    const out: number[] = [];
+    map.places.forEach((_p, i) => {
+      if (owned.has(i)) return;
+      let touches = false;
+      if (reach === 0) {
+        forEachLandTile(map, i, (t) => {
+          if (mask[t]) touches = true;
+        });
+      } else {
+        const p = map.places[i].land ?? map.places[i];
+        const r = STREET + reach;
+        for (let y = Math.max(0, p.y - r); y < Math.min(map.h, p.y + p.h + r) && !touches; y++)
+          for (let x = Math.max(0, p.x - r); x < Math.min(map.w, p.x + p.w + r); x++)
+            if (mask[y * map.w + x]) {
+              touches = true;
+              break;
+            }
+      }
+      if (touches) out.push(i);
     });
-    if (touches) out.push(i);
-  });
-  return out;
+    if (out.length) return out;
+  }
+  return [];
 }
 
 /** A random land tile, for civilians to stand on while they work. */

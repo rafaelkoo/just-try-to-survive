@@ -42,7 +42,7 @@ import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
 import { canSend } from './sim/expedition';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
-import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta, listRealMaps } from './save/save';
+import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta, listRealMaps, deleteRealMap } from './save/save';
 
 const AUTOSAVE_MS = 30_000;
 const TICK_MS = 1000 / TICKS_PER_SECOND;
@@ -1218,7 +1218,10 @@ function newRun() {
 async function openRealPicker() {
   menuOpen = true;
   // only maps in the current format (older downloads were plain rectangles: they'd have to be fetched again anyway)
-  const stored = (await listRealMaps()).filter((m) => m.key.startsWith('v2:'));
+  const all = await listRealMaps();
+  // old-format downloads are no use any more: clear them off the phone (unless the current run is on one)
+  for (const m of all) if (!m.key.startsWith('v2:') && m.key !== world?.state.realKey) await deleteRealMap(m.key);
+  const stored = all.filter((m) => m.key.startsWith('v2:'));
   const have = new Set(stored.map((m) => m.name));
   const box = el('div');
   const input = el('input') as HTMLInputElement;
@@ -1237,11 +1240,26 @@ async function openRealPicker() {
     [
       ...stored.map((m) => ({ label: `📦 ${m.name}　已下載 · 離線玩得`, onClick: () => void startStored(m.key) })),
       ...PRESETS.filter((p) => !have.has(p.label)).map((p) => ({ label: `📍 ${p.label}　要下載`, onClick: () => void downloadAndStart(p.q, p.label) })),
+      ...(stored.length ? [{ label: '🗑 刪除已下載嘅地圖…', onClick: () => void openRealDelete() }] : []),
       { label: '返回', onClick: () => newRun() },
     ],
     box,
     () => newRun(),
   );
+}
+
+/** Pick a downloaded map to delete from the phone. */
+async function openRealDelete() {
+  menuOpen = true;
+  const stored = (await listRealMaps()).filter((m) => m.key.startsWith('v2:'));
+  hud.sheet('🗑 刪除地圖', '刪咗之後要再上網下載先玩得返。而家呢局用緊嘅地圖唔可以刪。', [
+    ...stored.map((m) => ({
+      label: `🗑 ${m.name}${m.key === world?.state.realKey ? '（呢局用緊）' : ''}`,
+      disabled: m.key === world?.state.realKey,
+      onClick: () => void deleteRealMap(m.key).then(() => (hud.toast(`已刪除 ${m.name}`), stored.length > 1 ? openRealDelete() : openRealPicker())),
+    })),
+    { label: '返回', primary: true, onClick: () => void openRealPicker() },
+  ]);
 }
 
 async function downloadAndStart(q: string, label: string) {

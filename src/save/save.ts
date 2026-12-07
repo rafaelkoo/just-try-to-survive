@@ -131,3 +131,7 @@ export const saveRealMap = async (m: StoredRealMap) => {
 };
 export const loadRealMap = (key: string) => get<StoredRealMap>(`realmap:${key}`);
 export const listRealMaps = async () => (await get<RealMapEntry[]>('realmaps')) ?? [];
+export const deleteRealMap = async (key: string) => {
+  await del(`realmap:${key}`);
+  await put('realmaps', ((await get<RealMapEntry[]>('realmaps')) ?? []).filter((e) => e.key !== key));
+};

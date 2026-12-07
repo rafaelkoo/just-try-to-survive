@@ -351,7 +351,7 @@ function openDropMenu(x: number, y: number) {
     const free = floorsFree(place);
     hud.sheet(
       `🏢 ${world.map.places[place].name}`,
-      `${placeFloors(world.map.places[place])} 層（清咗 ${Math.min(clearedFloors(world, place), placeFloors(world.map.places[place]))} 層）、佔地 ${world.map.places[place].w}×${world.map.places[place].h} 格，可以做 ${placeRooms(world.map.places[place])} 個工作間（每間 ${SITE_SLOTS} 個工位）；清咗嘅層先用得，而家仲有 ${free} 間空。大廈越高、佔地越大，間數越多。建材 ${s.base?.materials ?? 0}，即刻扣；平民會行去門口起。`,
+      `${placeFloors(world.map.places[place])} 層（清咗 ${Math.min(clearedFloors(world, place), placeFloors(world.map.places[place]))} 層）、佔地 ${world.map.places[place].area ? `約 ${world.map.places[place].area! * 16} 平方米` : `${world.map.places[place].w}×${world.map.places[place].h} 格`}，可以做 ${placeRooms(world.map.places[place])} 個工作間（每間 ${SITE_SLOTS} 個工位）；清咗嘅層先用得，而家仲有 ${free} 間空。大廈越高、佔地越大，間數越多。建材 ${s.base?.materials ?? 0}，即刻扣；平民會行去門口起。`,
       [
         ...kinds.map(([k, label]) => {
           const cost = PROJECTS[k].cost;

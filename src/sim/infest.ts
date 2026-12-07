@@ -7,7 +7,7 @@
 //    inside until soldiers come and clear them out again.
 import type { World, Human } from './world';
 import { log, statsOf, gameClock, isNight } from './world';
-import { TILE } from './map';
+import { TILE, sizeFactor } from './map';
 import { perk } from './perks';
 import { tileCenter } from './nav';
 import { ownedPlaces, placeOfTile } from './territory';
@@ -20,7 +20,8 @@ export function initInfested(world: World) {
   const { rng } = world;
   world.state.infested = world.map.places.map((p) => {
     const [a, b] = p.kind === 'hospital' ? [5, 9] : p.kind === 'police' ? [4, 8] : p.kind === 'supermarket' ? [3, 6] : [1, 4];
-    return a + Math.floor(rng.next() * (b - a + 1));
+    // bigger buildings hid more people (half to six times a standard block's)
+    return Math.max(1, Math.round((a + Math.floor(rng.next() * (b - a + 1))) * Math.max(0.5, Math.min(6, sizeFactor(p)))));
   });
 }
 

@@ -5,7 +5,8 @@
 //   • a rule-based build order decides what to do next from what the base lacks
 //     (close the walls first, then economy, towers, stronger walls, more land)
 //   • the player can add orders; queued items are built first
-import { TILE, placeFloors, ROOM_AREA } from './map';
+import { TILE, placeFloors, ROOM_AREA, sizeFactor } from './map';
+import type { Place } from './map';
 import { walkableTile } from './nav';
 import { tileCenter, tileIndex } from './nav';
 import type { World, Human, Base } from './world';
@@ -53,6 +54,8 @@ export const PROJECTS: Record<Project, { label: string; cost: number; desc: stri
 const owned = (world: World) => world.state.base?.places?.length ?? 1;
 /** Beds per cleared storey of a 7×7 footprint (bigger footprints: more per storey). */
 export const BEDS_PER_FLOOR = 6;
+/** Beds scale with the ground a building covers (generated maps: by its rectangle, as before). */
+const sizeFactor0 = (p: Place) => (p.area ? sizeFactor(p) : Math.max(1, Math.floor((p.w * p.h) / ROOM_AREA)));
 /** Beds in the base: every cleared storey of every owned building. Taller buildings house more.
  * Not a cap: people beyond it still join (if there's food) but sleep in the corridors and work at half speed. */
 export const baseCapacity = (world: World) =>
@@ -60,7 +63,7 @@ export const baseCapacity = (world: World) =>
     const p = world.map.places[i];
     const floors = Math.min(clearedFloors(world, i), placeFloors(p));
     const per = BEDS_PER_FLOOR + perk(world.state.perks, 'beds') + (world.state.base?.facilities?.includes('bunks') ? 2 : 0);
-    return n + floors * per * Math.max(1, Math.floor((p.w * p.h) / ROOM_AREA));
+    return n + Math.max(1, Math.round(floors * per * sizeFactor0(p)));
   }, 0);
 /** Share of full work the civilians manage: those beyond the beds work at half speed. */
 export const crowdFactor = (world: World, civs: number) => {

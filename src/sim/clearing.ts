@@ -2,7 +2,7 @@
 // Soldiers go in through the door and clear it one storey at a time (bottom up); a cleared
 // storey opens its rooms for farms / workshops / clinics and gives up some loot.
 // The fight inside is abstract: soldiers at the door vanish indoors, shoot and get bitten.
-import { TILE, placeFloors, ROOM_AREA } from './map';
+import { TILE, placeFloors, roomsPerFloor, sizeFactor } from './map';
 import { tileCenter } from './nav';
 import type { World, Human } from './world';
 import { log, statsOf, gameClock, makeHuman } from './world';
@@ -23,8 +23,7 @@ export function clearedFloors(world: World, place: number): number {
 
 /** Which storey room k of a building is on. */
 export const floorOfRoom = (world: World, place: number, k: number) => {
-  const p = world.map.places[place];
-  return Math.floor(k / Math.max(1, Math.floor((p.w * p.h) / ROOM_AREA)));
+  return Math.floor(k / roomsPerFloor(world.map.places[place]));
 };
 
 /** Is room k open for use (its storey has been cleared)? */
@@ -56,7 +55,9 @@ function current(world: World, place: number) {
   const base = world.state.base!;
   if (!base.clearing || base.clearing.place !== place) {
     const day = gameClock(world.state.tick).day;
-    const n = Math.min(12, 2 + Math.floor(world.rng.next() * 3) + Math.floor(day / 2));
+    // a storey of a big building holds more of them (by the square root of its size, up to 30)
+    const big = Math.sqrt(sizeFactor(world.map.places[place]));
+    const n = Math.max(1, Math.min(30, Math.round((2 + Math.floor(world.rng.next() * 3) + Math.floor(day / 2)) * big)));
     base.clearing = { place, floor: clearedFloors(world, place), left: n, total: n };
   }
   return base.clearing;

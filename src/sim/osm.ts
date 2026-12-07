@@ -291,7 +291,7 @@ export function osmToGameMap(data: OsmData, lat0: number, lon0: number, widthM: 
       }
     }
     if (door < 0) return fail();
-    kept.push({ id: kept.length, kind: 'house', name: '', x: best.x, y: best.y, w: best.w, h: best.h, door, floors, full: true, land: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } });
+    kept.push({ id: kept.length, kind: 'house', name: '', x: best.x, y: best.y, w: best.w, h: best.h, door, floors, full: true, area: cells.length, land: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } });
     keptMeta.push({ tags: b.e.tags, id: b.e.id });
     polys.push(poly);
   });

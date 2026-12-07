@@ -46,6 +46,8 @@ export interface Place {
   land?: { x: number; y: number; w: number; h: number };
   /** real maps: every tile of the rectangle can key a room (and narrow buildings count) */
   full?: boolean;
+  /** real maps: ground the footprint covers, in tiles (16 m² each); rooms, beds and the dead inside go by it */
+  area?: number;
 }
 
 /** Floors of a building (2–6): key buildings fixed, homes from a hash of where they stand. One workplace per floor. */
@@ -64,13 +66,29 @@ export const ROOM_AREA = 25;
 /** Workplaces a building can hold: storeys × how many fit on each storey's footprint.
  * Capped by the tiles inside its footprint (each room is keyed by one of them). */
 export function placeRooms(p: Place): number {
-  const perFloor = Math.max(1, Math.floor((p.w * p.h) / ROOM_AREA));
-  return Math.min(p.full ? p.w * p.h : (p.w - 2) * (p.h - 2), placeFloors(p) * perFloor);
+  return Math.min(p.full ? p.w * p.h : (p.w - 2) * (p.h - 2), Math.max(1, Math.floor(placeFloors(p) * roomsPerFloor(p))));
 }
+/** A standard block's footprint (7×7 tiles): one workplace and six beds per storey. Real buildings scale from it. */
+export const BLOCK_AREA = 49;
+/** Workplaces per storey: 1 on the generated maps' blocks; by ground covered on real maps (a small tenement: one every few storeys). */
+export const roomsPerFloor = (p: Place) => (p.area ? p.area / BLOCK_AREA : Math.max(1, Math.floor((p.w * p.h) / ROOM_AREA)));
+/** How big a building is next to a standard block (1 on generated maps). */
+export const sizeFactor = (p: Place) => (p.area ? p.area / BLOCK_AREA : 1);
 
 /** Real-city maps, converted from OpenStreetMap and kept on the phone; generateMap looks them up by key. */
 const REAL = new Map<string, GameMap>();
 export function registerRealMap(key: string, m: GameMap) {
+  // maps downloaded before footprints' areas were kept: work them out from the outlines
+  m.places.forEach((p, i) => {
+    const poly = m.real?.polys?.[i];
+    if (p.area || !poly) return;
+    let a = 0;
+    for (let k = 0; k < poly.length; k += 2) {
+      const j = (k + 2) % poly.length;
+      a += poly[k] * poly[j + 1] - poly[j] * poly[k + 1];
+    }
+    p.area = Math.max(p.w * p.h, Math.round(Math.abs(a) / 2 / (TILE * TILE)));
+  });
   REAL.set(key, m);
 }
 export const realMap = (key: string) => REAL.get(key);

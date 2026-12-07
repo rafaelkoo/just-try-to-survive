@@ -22,6 +22,8 @@ import {
   baseCandidate,
   PRICES,
   TICKS_PER_SECOND,
+  continueEndless,
+  endlessDays,
 } from './sim/world';
 import { LogEvent } from './sim/log';
 import { Renderer } from './render/renderer';
@@ -128,7 +130,7 @@ function startWorld(w: World) {
 function updateTopbar() {
   const s = world.state;
   const c = gameClock(s.tick);
-  hud.setClock(`第 ${c.day} 日 ${c.hh}:${c.mm}`);
+  hud.setClock(`第 ${c.day} 日 ${c.hh}:${c.mm}${s.endless !== undefined ? ` ♾️${endlessDays(s)}` : ''}`);
   const sol = s.humans.filter((h) => h.kind === 'soldier').length;
   const fol = s.humans.filter((h) => h.recruited).length;
   hud.setMoney(s.money, `🪖${sol} 👥${fol} 🧟${s.zombies.length}`);
@@ -684,11 +686,15 @@ function showResult() {
   content.append(stats);
   // medals: awarded once per run
   const medals = medalsFor(s);
-  if (!s.medalsAwarded) {
+  // (a run carried on after the vaccine pays again at the end, for the extra only)
+  const paid = s.medalsAwarded ? (s.medalsPaid ?? medals.total) : 0;
+  const due = Math.max(0, medals.total - paid);
+  if (!s.medalsAwarded || due > 0) {
+    if (!s.medalsAwarded) meta.runs++;
     s.medalsAwarded = true;
-    meta.medals += medals.total;
-    meta.earned += medals.total;
-    meta.runs++;
+    s.medalsPaid = medals.total;
+    meta.medals += due;
+    meta.earned += due;
     meta.bestDays = Math.max(meta.bestDays, s.tick / 1440);
     void saveMeta(meta);
     void save('auto');
@@ -705,12 +711,25 @@ function showResult() {
   for (const e of recent) r.append(el('p', undefined, `${logTime(e)}　${logText(e)}`));
   content.append(r);
   menuOpen = true;
-  hud.sheet(s.won ? '🧬 研究出疫苗！你贏咗' : '☠️ 全軍覆沒', s.won ? '人類有希望喇。今局多 20 個勳章。' : '', [
+  const canGoOn = !!s.won && s.endless === undefined;
+  const held = s.endless === undefined ? 0 : (s.tick - s.endless) / 1440;
+  const title = canGoOn ? '🧬 研究出疫苗！你贏咗' : s.endless !== undefined ? '☠️ 全軍覆沒（無盡模式）' : '☠️ 全軍覆沒';
+  const sub = canGoOn ? '人類有希望喇。今局多 20 個勳章。可以繼續守落去：屍潮每日大 15%，多守一日多 2 個勳章。' : s.endless !== undefined ? `有咗疫苗之後再守多咗 ${held.toFixed(1)} 日。` : '';
+  hud.sheet(title, sub, [
+    ...(canGoOn ? [{ label: '♾️ 繼續守落去（無盡模式）', primary: true, onClick: () => goEndless() }] : []),
     { label: '📜 睇完整記錄', onClick: () => openLog(() => showResultAgain()) },
     { label: '⬇ 匯出記錄', onClick: () => (exportLog(), showResultAgain()) },
     { label: `🎖 勳章同解鎖（${meta.medals}）`, onClick: () => openShop(() => showResultAgain()) },
-    { label: '再嚟一局', primary: true, onClick: () => newRun() },
+    { label: '再嚟一局', primary: !canGoOn, onClick: () => newRun() },
   ], content);
+}
+
+function goEndless() {
+  continueEndless(world);
+  overShown = false;
+  menuOpen = false;
+  setSpeed(1);
+  void save('auto');
 }
 
 function showResultAgain() {

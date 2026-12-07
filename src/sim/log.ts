@@ -53,6 +53,7 @@ export type LogType =
   | 'turretdown' // zombies wrecked a turret
   | 'deliver' // an ammo runner handed over ammo
   | 'nosoldier' // last soldier died: airdrop one soon or lose
+  | 'endless' // carried on after the vaccine
   | 'over';
 
 export interface LogEvent {

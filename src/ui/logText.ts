@@ -75,6 +75,7 @@ export function logText(e: LogEvent): string {
         : `🧟 ${e.who}清咗${d.place}第 ${d.floor} 層（${d.zombies} 隻），搵到 2 份木、1 份磚${d.metal ? '、1 份金屬' : ''}同${loot}${ppl}`;
     }
     case 'wave':
+      if (d.dawn) return `🌘 天光前第二波！${d.n} 隻喪屍殺到`;
       return `🌙 屍潮來襲！${d.n} 隻喪屍湧入城市${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬）` : ''}`;
     case 'kills':
       return `🎯 ${e.who} 殺咗第 ${d.n} 隻喪屍`;
@@ -145,6 +146,8 @@ export function logText(e: LogEvent): string {
       return `⛑ ${e.who} 幫 ${d.to} 包紮`;
     case 'nosoldier':
       return `⚠️ 冇兵喇！${d.hours} 個鐘內空降新兵，否則全軍覆沒`;
+    case 'endless':
+      return '♾️ 無盡模式開始：疫苗有咗，但喪屍一日比一日多，睇你守得幾耐';
     case 'over':
       return `☠️ 全軍覆沒，撐到第 ${d.day} 日`;
     case 'wallbuilt':

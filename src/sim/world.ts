@@ -247,6 +247,8 @@ export interface WorldState {
   drops: PendingDrop[];
   expedition?: Expedition; // squad away from the map
   won?: boolean; // the vaccine was finished
+  endless?: number; // tick the player chose to hold on after the vaccine
+  medalsPaid?: number; // medals already handed out for this run
   alarms?: Alarm[]; // tower lookouts' sightings near the base
   stock: Stock[]; // per map.places index
   infested?: number[]; // infected inside each building (map.places index)
@@ -482,8 +484,27 @@ function makeZombie(world: World, kind: ZombieKind, x: number, y: number): Zombi
   const base = ZOMBIES[kind].hp;
   const day = gameClock(world.state.tick).day;
   const small = kind === 'walker' || kind === 'runner';
-  const hp = small ? (day >= 8 ? 3 : day >= 4 ? 2 : 1) : base + (kind === 'brute' ? Math.max(0, day - 5) : 0);
+  const e = endlessDays(world.state);
+  // endless: the small ones take one more hit every 4 days, brutes two more a day
+  const hp = (small ? (day >= 8 ? 3 : day >= 4 ? 2 : 1) + Math.floor(e / 4) : base + (kind === 'brute' ? Math.max(0, day - 5) + e * 2 : 0));
   return { id: world.state.nextId++, kind, x, y, px: x, py: y, hp, atkCd: 0, alertUntil: 0, wx: x, wy: y, lastHitBy: -1 };
+}
+
+/** Full days held since the player chose to carry on after the vaccine (0 when not in endless). */
+export function endlessDays(s: WorldState) {
+  return s.endless === undefined ? 0 : Math.floor((s.tick - s.endless) / TICKS_PER_DAY) + 1;
+}
+
+/** Endless: every horde is 15% bigger for each day held after the vaccine. */
+export const endlessFactor = (s: WorldState) => 1 + 0.15 * endlessDays(s);
+
+/** After the vaccine: keep the zone going for as long as it lasts. */
+export function continueEndless(world: World) {
+  const s = world.state;
+  if (!s.won || s.endless !== undefined) return;
+  s.endless = s.tick;
+  s.phase = 'play';
+  log(world, { type: 'endless', level: 'major', data: {} });
 }
 
 export function randomWalkablePoint(world: World) {
@@ -718,7 +739,7 @@ export function clearMarker(world: World) {
 // ── spawning ────────────────────────────────────────────────────────────
 function spawnZombie(world: World, kind: ZombieKind, minTilesFromHumans: number, cap0 = MAX_ZOMBIES) {
   // denser cities hold more of the dead at once (up to 1.5× the usual caps)
-  const cap = Math.round(cap0 * Math.min(1.5, mapThreat(world.map)));
+  const cap = Math.round(cap0 * Math.min(1.5, mapThreat(world.map)) * Math.min(1.4, endlessFactor(world.state)));
   const { state, rng } = world;
   if (state.zombies.length >= cap) return;
   const minD = minTilesFromHumans * TILE;
@@ -758,13 +779,20 @@ function spawning(world: World) {
   const minuteOfDay = (state.tick + 8 * 60) % TICKS_PER_DAY;
   if (minuteOfDay === 20 * 60) {
     // a crowded zone is a loud one: every 6 people sheltered draw one more
-    const n = Math.round((8 + day * 7) * mapThreat(world.map)) + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
+    const n = Math.round((8 + day * 7) * mapThreat(world.map) * endlessFactor(state)) + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
     // the nightly horde may go past the normal cap
     for (let i = 0; i < n; i++) spawnZombie(world, pickKind(world, day, true), 16, WAVE_CAP);
-    const brutes = Math.floor(day / 2);
+    const brutes = Math.floor(day / 2) + endlessDays(state);
     for (let i = 0; i < brutes; i++) spawnZombie(world, 'brute', 16, WAVE_CAP);
     alertZombies(world, 0, 0, 1e9, state.tick + 200);
     log(world, { type: 'wave', level: 'major', data: { n: n + brutes, day, brutes } });
+  }
+  // endless, from the 3rd day: a second pack before dawn
+  if (endlessDays(state) >= 3 && minuteOfDay === 3 * 60) {
+    const n = Math.round((4 + day * 3) * mapThreat(world.map) * endlessFactor(state));
+    for (let i = 0; i < n; i++) spawnZombie(world, pickKind(world, day, true), 16, WAVE_CAP);
+    alertZombies(world, 0, 0, 1e9, state.tick + 200);
+    log(world, { type: 'wave', level: 'major', data: { n, day, brutes: 0, dawn: 1 } });
   }
 }
 

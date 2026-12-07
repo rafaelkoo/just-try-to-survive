@@ -1,9 +1,11 @@
 // Real-city maps from OpenStreetMap (like Infection Free Zone): building footprints, roads,
 // parks and water inside a box around a point, turned into the game's tile grid.
 //
-//  • 1 tile = 4 m. Each OSM building becomes the largest axis-aligned rectangle that fits in its
-//    footprint; a 1-tile lane is kept round every building so each one has a door and the whole
-//    city stays connected (Hong Kong blocks are wall-to-wall, the lanes stand in for back alleys).
+//  • 1 tile = 4 m. Buildings keep their real footprints (every tile inside one is solid) and are
+//    drawn as their real outlines; streets and footpaths are carved open so the city stays connected.
+//    The largest rectangle inside a footprint carries its rooms and roof markings; its door is the
+//    nearest street tile. Buildings no street reaches stay as scenery.
+//  • Coastlines become sea.
 //  • Everything that isn't a building or water is walkable ground; roads are drawn on top
 //    (with their real names, which also name the buildings on them).
 //  • Kinds come from tags and points of interest: supermarkets / convenience stores, police,
@@ -39,6 +41,10 @@ export interface RealMapInfo {
   lat: number;
   lon: number;
   roads: RealRoad[];
+  /** real footprint of each place (world units, flat x,y list), same order as map.places */
+  polys: number[][];
+  /** buildings too small or cut off to be used: drawn, solid, but not places */
+  scenery: { poly: number[]; floors: number }[];
 }
 
 const ROAD_W: Record<string, number> = {
@@ -122,10 +128,50 @@ export function osmToGameMap(data: OsmData, lat0: number, lon0: number, widthM: 
     else if (park) fillPoly(wayPts(e), (i) => tiles[i] !== T.Water && (tiles[i] = T.Park));
   }
 
-  // 2. buildings: largest first, each takes the biggest rectangle in its footprint, with a lane round it
-  type B = { e: OsmElement; cells: number[]; area: number };
+  // 1b. the sea: OSM coastlines are lines with the land on their left. Rasterise them as a barrier,
+  // then flood from just off their right-hand side.
+  const line = (x0: number, y0: number, x1: number, y1: number, each: (i: number) => void) => {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 3));
+    for (let k = 0; k <= n; k++) {
+      const x = Math.floor(x0 + ((x1 - x0) * k) / n), y = Math.floor(y0 + ((y1 - y0) * k) / n);
+      if (inside(x, y)) each(y * W + x);
+    }
+  };
+  const coast = new Uint8Array(W * H);
+  const seeds: number[] = [];
+  for (const e of data.elements) {
+    if (e.type !== 'way' || e.tags?.natural !== 'coastline') continue;
+    const pts = wayPts(e);
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const [x0, y0] = pts[k], [x1, y1] = pts[k + 1];
+      line(x0, y0, x1, y1, (i) => (coast[i] = 1));
+      const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+      const sx = Math.floor((x0 + x1) / 2 + (-(y1 - y0) / len) * 1.6), sy = Math.floor((y0 + y1) / 2 + ((x1 - x0) / len) * 1.6);
+      if (inside(sx, sy)) seeds.push(sy * W + sx);
+    }
+  }
+  if (seeds.length) {
+    const sea = new Uint8Array(W * H);
+    const q = seeds.filter((i) => !coast[i]);
+    for (const i of q) sea[i] = 1;
+    let n = 0;
+    while (q.length) {
+      const i = q.pop()!;
+      n++;
+      const x = i % W, y = Math.floor(i / W);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (!inside(nx, ny)) continue;
+        const j = ny * W + nx;
+        if (!sea[j] && !coast[j]) (sea[j] = 1), q.push(j);
+      }
+    }
+    if (n < W * H * 0.85) for (let i = 0; i < W * H; i++) if (sea[i]) tiles[i] = T.Water; // (more than that: the line leaked, ignore it)
+  }
+
+  // 2. buildings keep their real footprints: every tile whose centre is inside one is solid (largest first)
+  type B = { e: OsmElement; cells: number[]; pts: [number, number][] };
   const bs: B[] = [];
-  // big buildings are often multipolygon relations: their outer rings count as buildings with the relation's tags
   const wayById = new Map<number, OsmElement>();
   for (const e of data.elements) if (e.type === 'way') wayById.set(e.id, e);
   const asBuildings: OsmElement[] = [...data.elements];
@@ -138,70 +184,42 @@ export function osmToGameMap(data: OsmData, lat0: number, lon0: number, widthM: 
   }
   for (const e of asBuildings) {
     if (e.type !== 'way' || !closed(e) || !e.tags?.building || e.tags.building === 'roof' || e.tags.layer?.startsWith('-')) continue;
+    const pts = wayPts(e);
     const cells: number[] = [];
-    fillPoly(wayPts(e), (i) => cells.push(i));
-    if (cells.length >= 9) bs.push({ e, cells, area: cells.length });
+    fillPoly(pts, (i) => cells.push(i));
+    if (cells.length >= 2) bs.push({ e, cells, pts });
   }
-  bs.sort((a, b) => b.area - a.area);
-  const blocked = new Uint8Array(W * H); // building or its lane
-  for (let i = 0; i < W * H; i++) if (tiles[i] === T.Water) blocked[i] = 1;
-  const places: Place[] = [];
-  const meta: { tags?: Record<string, string>; id: number }[] = [];
-  for (const b of bs) {
-    // biggest rectangle among this footprint's free cells (histogram method over its bounding box)
-    let minX = W, minY = H, maxX = 0, maxY = 0;
-    const own = new Set<number>();
-    for (const i of b.cells) {
-      if (blocked[i]) continue;
-      own.add(i);
-      const x = i % W, y = Math.floor(i / W);
-      (minX = Math.min(minX, x)), (maxX = Math.max(maxX, x)), (minY = Math.min(minY, y)), (maxY = Math.max(maxY, y));
-    }
-    if (own.size < 9) continue;
-    const bw = maxX - minX + 1;
-    const hist = new Array<number>(bw).fill(0);
-    let best = { area: 0, x: 0, y: 0, w: 0, h: 0 };
-    for (let y = minY; y <= maxY; y++) {
-      for (let x = minX; x <= maxX; x++) hist[x - minX] = own.has(y * W + x) ? hist[x - minX] + 1 : 0;
-      // largest rectangle in histogram
-      const st: number[] = [];
-      for (let k = 0; k <= bw; k++) {
-        const hk = k < bw ? hist[k] : 0;
-        while (st.length && hist[st[st.length - 1]] >= hk) {
-          const top = st.pop()!;
-          const height = hist[top];
-          const left = st.length ? st[st.length - 1] + 1 : 0;
-          const width = k - left;
-          if (height >= 3 && width >= 3 && width * height > best.area) best = { area: width * height, x: minX + left, y: y - height + 1, w: width, h: height };
-        }
-        st.push(k);
-      }
-    }
-    if (!best.area) continue;
-    for (let y = best.y - 1; y <= best.y + best.h; y++)
-      for (let x = best.x - 1; x <= best.x + best.w; x++) if (inside(x, y)) blocked[y * W + x] = 1;
-    for (let y = best.y; y < best.y + best.h; y++) for (let x = best.x; x < best.x + best.w; x++) tiles[y * W + x] = T.Building;
-    places.push({ id: places.length, kind: 'house', name: '', x: best.x, y: best.y, w: best.w, h: best.h, door: -1, floors: floorsFromTags(b.e.tags, b.e.id) });
-    meta.push({ tags: b.e.tags, id: b.e.id });
+  bs.sort((a, b) => b.cells.length - a.cells.length);
+  const owner = new Int32Array(W * H).fill(-1);
+  bs.forEach((b, k) => {
+    for (const i of b.cells) if (owner[i] < 0) (owner[i] = k), (tiles[i] = T.Building);
+  });
+
+  // 3. streets and footpaths stay open: their centre lines are carved through anything rasterised over them
+  const isRoad = (e: OsmElement) => {
+    const t = e.tags;
+    if (e.type !== 'way' || !t?.highway || !(t.highway in ROAD_W)) return false;
+    return !(t.bridge === 'yes' || t.tunnel || t.indoor || t.covered === 'yes' || t.level || (t.layer && t.layer !== '0'));
+  };
+  for (const e of data.elements) {
+    if (!isRoad(e)) continue;
+    const pts = wayPts(e);
+    for (let k = 0; k + 1 < pts.length; k++)
+      line(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], (i) => {
+        owner[i] = -1;
+        if (tiles[i] === T.Building) tiles[i] = T.Road;
+      });
   }
 
-  // 3. doors: a walkable tile next to the building, the south side first (toward the camera), then the others
+  // 4. one connected walkable area: keep the biggest, the rest is blocked ground
   const walk = (i: number) => tiles[i] === T.Road || tiles[i] === T.Park;
-  for (const p of places) {
-    const cands: number[] = [];
-    const mid = (a: number, len: number) => a + Math.floor(len / 2);
-    cands.push((p.y + p.h) * W + mid(p.x, p.w), (p.y - 1) * W + mid(p.x, p.w), mid(p.y, p.h) * W + p.x + p.w, mid(p.y, p.h) * W + p.x - 1);
-    p.door = cands.find((i) => i >= 0 && i < W * H && walk(i)) ?? -1;
-  }
-
-  // 4. one connected walkable area: keep the biggest, wall off the rest (and drop buildings whose door is there)
   const comp = new Int32Array(W * H).fill(-1);
   let bestC = -1, bestN = 0, c = 0;
-  for (let s = 0; s < W * H; s++) {
-    if (!walk(s) || comp[s] >= 0) continue;
+  for (let s0 = 0; s0 < W * H; s0++) {
+    if (!walk(s0) || comp[s0] >= 0) continue;
     let n = 0;
-    const q = [s];
-    comp[s] = c;
+    const q = [s0];
+    comp[s0] = c;
     while (q.length) {
       const i = q.pop()!;
       n++;
@@ -216,23 +234,73 @@ export function osmToGameMap(data: OsmData, lat0: number, lon0: number, widthM: 
     if (n > bestN) (bestN = n), (bestC = c);
     c++;
   }
-  for (let i = 0; i < W * H; i++) if (walk(i) && comp[i] !== bestC) tiles[i] = T.Building; // unreachable pockets: blocked ground
-  const keep = places.map((p) => p.door >= 0 && comp[p.door] === bestC);
+  for (let i = 0; i < W * H; i++) if (walk(i) && comp[i] !== bestC) tiles[i] = T.Building;
+
+  // 4b. each building: its inner rectangle (for rooms and the roof), its bounding box (the land), a door on the street
   const kept: Place[] = [];
-  const keptMeta: typeof meta = [];
-  places.forEach((p, i) => {
-    if (keep[i]) {
-      kept.push({ ...p, id: kept.length });
-      keptMeta.push(meta[i]);
-    } else for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) tiles[y * W + x] = T.Building;
+  const keptMeta: { tags?: Record<string, string>; id: number }[] = [];
+  const polys: number[][] = [];
+  const scenery: { poly: number[]; floors: number }[] = [];
+  const cellsOf: number[][] = bs.map(() => []);
+  for (let i = 0; i < W * H; i++) if (owner[i] >= 0) cellsOf[owner[i]].push(i);
+  bs.forEach((b, k) => {
+    const poly = b.pts.slice(0, -1).flatMap(([x, y]) => [x * 16, y * 16]);
+    const floors = floorsFromTags(b.e.tags, b.e.id);
+    const cells = cellsOf[k];
+    const fail = () => {
+      if (cells.length) scenery.push({ poly, floors });
+    };
+    if (cells.length < 4) return fail();
+    let minX = W, minY = H, maxX = 0, maxY = 0;
+    const own = new Set(cells);
+    for (const i of cells) {
+      const x = i % W, y = Math.floor(i / W);
+      (minX = Math.min(minX, x)), (maxX = Math.max(maxX, x)), (minY = Math.min(minY, y)), (maxY = Math.max(maxY, y));
+    }
+    const bw = maxX - minX + 1;
+    const hist = new Array<number>(bw).fill(0);
+    let best = { area: 0, x: 0, y: 0, w: 0, h: 0 };
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) hist[x - minX] = own.has(y * W + x) ? hist[x - minX] + 1 : 0;
+      const st: number[] = [];
+      for (let j = 0; j <= bw; j++) {
+        const hj = j < bw ? hist[j] : 0;
+        while (st.length && hist[st[st.length - 1]] >= hj) {
+          const top = st.pop()!;
+          const height = hist[top];
+          const left = st.length ? st[st.length - 1] + 1 : 0;
+          const width = j - left;
+          if (height >= 2 && width >= 2 && width * height > best.area) best = { area: width * height, x: minX + left, y: y - height + 1, w: width, h: height };
+        }
+        st.push(j);
+      }
+    }
+    if (!best.area) return fail();
+    // door: a reachable street tile touching the footprint, nearest the rectangle (south side a little preferred)
+    const cx = best.x + best.w / 2, cy = best.y + best.h / 2;
+    let door = -1, dd = Infinity;
+    for (const i of cells) {
+      const x = i % W, y = Math.floor(i / W);
+      for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (!inside(nx, ny)) continue;
+        const j = ny * W + nx;
+        if (!walk(j) || comp[j] !== bestC) continue;
+        const d = Math.hypot(nx + 0.5 - cx, ny + 0.5 - cy) - (dy === 1 ? 0.75 : 0);
+        if (d < dd) (dd = d), (door = j);
+      }
+    }
+    if (door < 0) return fail();
+    kept.push({ id: kept.length, kind: 'house', name: '', x: best.x, y: best.y, w: best.w, h: best.h, door, floors, full: true, land: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } });
+    keptMeta.push({ tags: b.e.tags, id: b.e.id });
+    polys.push(poly);
   });
 
   // 5. roads (drawn on the ground; their names name the buildings along them)
   const roads: RealRoad[] = [];
   for (const e of data.elements) {
-    const hw = e.tags?.highway;
-    if (e.type !== 'way' || !hw || !(hw in ROAD_W)) continue;
-    if (e.tags!.bridge === 'yes' || e.tags!.tunnel === 'yes' || (e.tags!.layer && e.tags!.layer !== '0')) continue;
+    if (!isRoad(e)) continue;
+    const hw = e.tags!.highway;
     const pts = wayPts(e);
     if (pts.length < 2) continue;
     roads.push({ pts: pts.flatMap(([x, y]) => [x * 16, y * 16]), w: ROAD_W[hw], name: zhName(e.tags), major: MAJOR.has(hw) });
@@ -299,7 +367,7 @@ export function osmToGameMap(data: OsmData, lat0: number, lon0: number, widthM: 
     p.name = n > 1 ? `${base}${n}` : base;
   });
 
-  return { map: { kind: 'real', w: W, h: H, tiles, places: kept }, info: { name: areaName, lat: lat0, lon: lon0, roads } };
+  return { map: { kind: 'real', w: W, h: H, tiles, places: kept }, info: { name: areaName, lat: lat0, lon: lon0, roads, polys, scenery } };
 }
 
 /** The Overpass query for a box around a point. */
@@ -307,5 +375,5 @@ export function overpassQuery(lat: number, lon: number, widthM: number, heightM:
   const dLat = heightM / 2 / 110540;
   const dLon = widthM / 2 / (Math.cos((lat * Math.PI) / 180) * 111320);
   const bb = `${(lat - dLat).toFixed(6)},${(lon - dLon).toFixed(6)},${(lat + dLat).toFixed(6)},${(lon + dLon).toFixed(6)}`;
-  return `[out:json][timeout:40];(way["building"](${bb});relation["building"](${bb});way["highway"](${bb});way["natural"="water"](${bb});way["landuse"~"^(reservoir|basin|grass|recreation_ground|village_green)$"](${bb});way["leisure"~"^(park|garden|playground|pitch|recreation_ground)$"](${bb});node["amenity"~"^(police|hospital|clinic|doctors)$"](${bb});node["shop"~"^(supermarket|convenience|grocery|greengrocer|department_store|general)$"](${bb});node["healthcare"](${bb}););out body;>;out skel qt;`;
+  return `[out:json][timeout:40];(way["building"](${bb});relation["building"](${bb});way["highway"](${bb});way["natural"="water"](${bb});way["natural"="coastline"](${bb});way["landuse"~"^(reservoir|basin|grass|recreation_ground|village_green)$"](${bb});way["leisure"~"^(park|garden|playground|pitch|recreation_ground)$"](${bb});node["amenity"~"^(police|hospital|clinic|doctors)$"](${bb});node["shop"~"^(supermarket|convenience|grocery|greengrocer|department_store|general)$"](${bb});node["healthcare"](${bb}););out body;>;out skel qt;`;
 }

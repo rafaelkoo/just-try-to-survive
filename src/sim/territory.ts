@@ -53,7 +53,7 @@ export const ownedPlaces = (world: World): number[] => {
 
 /** A block's land: the block itself and the street ring around it. */
 function forEachLandTile(map: GameMap, placeIdx: number, fn: (tile: number) => void) {
-  const p = map.places[placeIdx];
+  const p = map.places[placeIdx].land ?? map.places[placeIdx];
   for (let y = p.y - STREET; y < p.y + p.h + STREET; y++) {
     for (let x = p.x - STREET; x < p.x + p.w + STREET; x++) {
       if (x < 0 || y < 0 || x >= map.w || y >= map.h) continue;
@@ -206,6 +206,7 @@ export function towerSite(world: World): number {
 /** Room k of a building: a tile inside its footprint (its key, never walked on). */
 export const roomTile = (map: GameMap, place: number, k: number) => {
   const p = map.places[place];
+  if (p.full) return (p.y + Math.floor(k / p.w)) * map.w + p.x + (k % p.w);
   return (p.y + 1 + Math.floor(k / (p.w - 2))) * map.w + p.x + 1 + (k % (p.w - 2));
 };
 /** The building whose footprint holds this tile, or -1. */

@@ -59,7 +59,7 @@ export async function getRealMap(q: string, label: string, status: (s: string) =
   status('搵緊地點…');
   const place = await findPlace(q);
   if (!place) throw new Error(`搵唔到「${q}」`);
-  const key = `${place.lat.toFixed(4)},${place.lon.toFixed(4)}`;
+  const key = `v2:${place.lat.toFixed(4)},${place.lon.toFixed(4)}`; // v2: real footprints + sea
   const cached = await loadRealMap(key);
   if (cached) {
     registerRealMap(key, cached.map);

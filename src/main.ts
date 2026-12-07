@@ -136,7 +136,8 @@ function updateTopbar() {
   if (!b) return hud.setBaseLine('');
   const cur = currentTech(world);
   const hasLab = (b.sites ?? []).some((x) => x.kind === 'lab');
-  const res = !hasLab ? '🔬 —' : cur ? `🔬 ${Math.min(b.research?.points ?? 0, cur.cost)}/${cur.cost}${(b.research?.points ?? 0) >= cur.cost && cur.samples > (b.samples ?? 0) ? '（欠🧪）' : ''}` : '🔬 ✅';
+  const hold = b.research?.hold;
+  const res = hold ? `🧬 守 ${Math.ceil(hold.left / 60)}h${hold.paused ? '（停咗！）' : ''}` : !hasLab ? '🔬 —' : cur ? `🔬 ${Math.min(b.research?.points ?? 0, cur.cost)}/${cur.cost}${(b.research?.points ?? 0) >= cur.cost && cur.samples > (b.samples ?? 0) ? '（欠🧪）' : ''}` : '🔬 ✅';
   const ex = s.expedition ? ` 🚙 ${Math.max(0, Math.ceil((s.expedition.back - s.tick) / 60))}h` : '';
   hud.setBaseLine(`🪵 ${b.materials ?? 0} 🔩 ${b.metal ?? 0} 🧱 ${b.brick ?? 0} 🧪 ${b.samples ?? 0} ${res}${ex}`);
 }
@@ -837,7 +838,11 @@ function openBase(back: () => void) {
   const hasLab = (b.sites ?? []).some((x) => x.kind === 'lab');
   const cur = currentTech(world);
   if (!hasLab) rs.append(el('div', 'muted', '未有實驗室：撳據點大廈喺入面起「🔬 實驗室」（封好街口之後 AI 都會自己起）。'));
-  else if (cur) rs.append(el('div', 'line', `而家研究：${cur.label}　${b.research?.points ?? 0}/${cur.cost} 點${cur.samples > (b.samples ?? 0) ? `　· 仲欠 ${cur.samples - (b.samples ?? 0)} 個樣本` : ''}`), meter((b.research?.points ?? 0) / cur.cost));
+  if (b.research?.hold) {
+    const h = b.research.hold;
+    rs.append(el('div', h.paused ? 'warn' : 'line', `🧬 ${TECHS.find((t) => t.id === h.id)!.label}：培養緊，仲要守 ${Math.ceil(h.left / 60)} 個鐘${h.paused ? '　· 喪屍喺實驗室大廈入面，停咗！' : ''}`), meter(1 - h.left / h.total));
+  }
+  if (hasLab && cur) rs.append(el('div', 'line', `而家研究：${cur.label}　${b.research?.points ?? 0}/${cur.cost} 點${cur.samples > (b.samples ?? 0) ? `　· 仲欠 ${cur.samples - (b.samples ?? 0)} 個樣本` : ''}`), meter((b.research?.points ?? 0) / cur.cost));
   for (const t of TECHS) {
     const done = b.research?.done.includes(t.id);
     const row = el('div', 'siterow');

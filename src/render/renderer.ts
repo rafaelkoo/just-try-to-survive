@@ -77,7 +77,7 @@ const SPR = {
 };
 
 type Room = { kind: SiteKind | 'armory' | 'locked'; mode: 'auto' | 'on' | 'off'; busy: boolean; done?: number; plan?: number; queued?: boolean; fighting?: boolean } | null;
-interface Bld { i: number; x: number; y: number; w: number; h: number; height: number; seed: number; kind: string }
+interface Bld { i: number; x: number; y: number; w: number; h: number; height: number; seed: number; kind: string; poly?: number[] }
 interface Rect { x: number; y: number; w: number; h: number }
 interface Park extends Rect { trees: [number, number, number][] }
 interface Fire { x: number; y: number; r: number; born: number; life: number; seed: number }
@@ -157,7 +157,9 @@ export class Renderer {
       height: map.kind === 'real' ? Math.min(260, 10 + 6 * placeFloors(p)) : 12 + 12 * placeFloors(p),
       seed: i * 13 + 7,
       kind: p.kind,
+      poly: map.real?.polys?.[i],
     }));
+    this.extras = (map.real?.scenery ?? []).map((e, k) => ({ poly: e.poly, height: Math.min(260, 10 + 6 * e.floors), seed: k * 17 + 3 }));
     // parks: whole blocks of park tiles (real maps: any run of park tiles, merged into rectangles below)
     this.parks = [];
     for (let y0 = ROAD; map.kind !== 'real' && y0 < map.h; y0 += BLOCK) {
@@ -352,7 +354,7 @@ export class Renderer {
 
     // 2. curbs under every block
     // concrete pavements round every block, a kerb line at the edge
-    for (const b of this.blds) this.rect(b.x - 6, b.y - 6, b.w + 12, b.h + 12, 0, '#9a968d', 'rgba(60,58,54,0.5)', 1);
+    if (map.kind !== 'real') for (const b of this.blds) this.rect(b.x - 6, b.y - 6, b.w + 12, b.h + 12, 0, '#9a968d', 'rgba(60,58,54,0.5)', 1);
 
     // 3. parks
     for (const p of this.parks) {
@@ -407,7 +409,17 @@ export class Renderer {
     // 7. building shadows (light from the north-west)
     const shF = isNight ? 0.55 : isDusk ? 0.78 : 0.48;
     const shCol = isNight ? 'rgba(0,0,0,0.5)' : isDusk ? 'rgba(20,10,0,0.42)' : 'rgba(0,0,0,0.26)';
-    for (const b of this.blds) {
+    for (const b of [...this.blds, ...this.extras]) {
+      const d = b.height * shF;
+      if (b.poly) {
+        // real footprint: its outline cast along the ground
+        const pts: Pt[] = [];
+        for (let k = 0; k < b.poly.length; k += 2) pts.push(P.project(b.poly[k] + d * 0.6, b.poly[k + 1] + d * 0.6));
+        if (pts.length > 2) this.poly(pts, shCol);
+        continue;
+      }
+    }
+    for (const b of map.kind === 'real' ? [] : this.blds) {
       const d = b.height * shF;
       this.poly(
         [P.project(b.x + b.w, b.y), P.project(b.x + b.w + d, b.y + d), P.project(b.x + b.w + d, b.y + b.h + d), P.project(b.x + d, b.y + b.h + d), P.project(b.x, b.y + b.h), P.project(b.x + b.w, b.y + b.h)],
@@ -471,6 +483,7 @@ export class Renderer {
       lights.push({ x: d.x, y: d.y, z: 8, r: 30 + 25 * Math.abs(Math.sin(now / 70 + i)) }); // muzzle flashes in the doorway
     }
     for (const b of this.blds) push(b.x + b.w / 2, b.y + b.h / 2, () => this.drawBuilding(world, b, phase, isOwned.has(b.i), b.i === mainBase));
+    for (const e of this.extras) push(e.poly[0], e.poly[1], () => this.polyBlock(e.poly, e.height, FACADES[e.seed % FACADES.length], ROOFS[e.seed % ROOFS.length], 'rgba(40,36,32,0.55)', 1, isNight, false, e.seed));
     for (const p of this.parks) for (const t of p.trees) push(t[0], t[1], () => this.drawTree(t, isNight, cam.pitch));
     const wallI = Math.min(3, lvl);
     for (const w of state.barricades) {
@@ -1157,6 +1170,7 @@ export class Renderer {
   }
 
   private indoor = new Map<number, { people: number; soldiers: number }>();
+  private extras: { poly: number[]; height: number; seed: number }[] = [];
 
   private drawBuilding(world: World, b: Bld, phase: Phase, owned: boolean, isMain: boolean) {
     const P = this.P;
@@ -1164,9 +1178,10 @@ export class Renderer {
     const H = b.height;
     const g0 = P.project(b.x, b.y), g1 = P.project(b.x + b.w, b.y), g2 = P.project(b.x + b.w, b.y + b.h), g3 = P.project(b.x, b.y + b.h);
     const r0 = P.project(b.x, b.y, H), r1 = P.project(b.x + b.w, b.y, H), r2 = P.project(b.x + b.w, b.y + b.h, H), r3 = P.project(b.x, b.y + b.h, H);
-    if (Math.max(g0.x, g1.x, g2.x, g3.x, r0.x, r1.x, r2.x, r3.x) < -20 || Math.min(g0.x, g1.x, g2.x, g3.x, r0.x, r1.x, r2.x, r3.x) > this.W + 20) return;
-    if (Math.max(g0.y, g1.y, g2.y, g3.y) < -20 || Math.min(r0.y, r1.y, r2.y, r3.y) > this.H + 20) return;
-    if (P.sinP > 0.02) {
+    const m = b.poly ? 160 : 20;
+    if (Math.max(g0.x, g1.x, g2.x, g3.x, r0.x, r1.x, r2.x, r3.x) < -m || Math.min(g0.x, g1.x, g2.x, g3.x, r0.x, r1.x, r2.x, r3.x) > this.W + m) return;
+    if (Math.max(g0.y, g1.y, g2.y, g3.y) < -m || Math.min(r0.y, r1.y, r2.y, r3.y) > this.H + m) return;
+    if (P.sinP > 0.02 && !b.poly) {
       // one facade colour per building; faces shaded by the light from the north-west
       const kc = b.kind === 'hospital' ? '#e4e1da' : b.kind === 'police' ? '#7d8b99' : b.kind === 'supermarket' ? '#cbb48a' : FACADES[Math.floor(b.seed * 997) % FACADES.length];
       const n = shade(kc, 1.0);
@@ -1186,9 +1201,14 @@ export class Renderer {
     else if (b.kind === 'supermarket') roof = '#8f8a80';
     else if (b.kind === 'police') roof = '#5f6d7c';
     if (owned) rim = '#7fd36a'; // the zone's buildings: a green outline, like a claimed lot
-    this.poly([r0, r1, r2, r3], roof, rim, owned ? 2.4 : 1);
-    // parapet: a slightly darker inner edge on the roof
-    this.poly([quad(r0, r1, r2, r3, 0.04, 0.04), quad(r0, r1, r2, r3, 0.96, 0.04), quad(r0, r1, r2, r3, 0.96, 0.96), quad(r0, r1, r2, r3, 0.04, 0.96)], undefined, 'rgba(0,0,0,0.18)', 1);
+    if (b.poly) {
+      const kc = b.kind === 'hospital' ? '#e4e1da' : b.kind === 'police' ? '#7d8b99' : b.kind === 'supermarket' ? '#cbb48a' : FACADES[Math.floor(b.seed * 997) % FACADES.length];
+      this.polyBlock(b.poly, H, kc, roof, rim, owned ? 2.4 : 1, isNight, owned, b.seed);
+    } else {
+      this.poly([r0, r1, r2, r3], roof, rim, owned ? 2.4 : 1);
+      // parapet: a slightly darker inner edge on the roof
+      this.poly([quad(r0, r1, r2, r3, 0.04, 0.04), quad(r0, r1, r2, r3, 0.96, 0.04), quad(r0, r1, r2, r3, 0.96, 0.96), quad(r0, r1, r2, r3, 0.04, 0.96)], undefined, 'rgba(0,0,0,0.18)', 1);
+    }
 
     const qp = (u: number, v: number) => quad(r0, r1, r2, r3, u, v);
     const place = world.map.places[b.i];
@@ -1231,6 +1251,57 @@ export class Renderer {
       const n = b.kind === 'supermarket' ? st.food : b.kind === 'police' ? st.ammo : st.med;
       this.tag(b.x + b.w / 2, b.y + b.h * 0.86, H + 6, place.name, KIND_TAG[b.kind], n);
     }
+  }
+
+  /** A building with its real outline: the walls facing the camera (far ones first), then the roof. */
+  private polyBlock(poly: number[], H: number, wall: string, roof: string, rim: string, lw: number, isNight: boolean, lit: boolean, seed: number) {
+    const P = this.P;
+    const n = poly.length / 2;
+    if (n < 3) return;
+    const top: Pt[] = [];
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let k = 0; k < n; k++) {
+      const t = P.project(poly[2 * k], poly[2 * k + 1], H);
+      top.push(t);
+      (minX = Math.min(minX, t.x)), (maxX = Math.max(maxX, t.x)), (minY = Math.min(minY, t.y)), (maxY = Math.max(maxY, t.y));
+    }
+    if (maxX < -40 || minX > this.W + 40 || minY > this.H + 40) return;
+    if (P.sinP > 0.02) {
+      let area = 0;
+      for (let k = 0; k < n; k++) {
+        const j = (k + 1) % n;
+        area += poly[2 * k] * poly[2 * j + 1] - poly[2 * j] * poly[2 * k + 1];
+      }
+      const sign = area > 0 ? 1 : -1; // which side of an edge is outside
+      const faces: { k: number; d: number; nx: number; ny: number }[] = [];
+      for (let k = 0; k < n; k++) {
+        const j = (k + 1) % n;
+        const ex = poly[2 * j] - poly[2 * k], ey = poly[2 * j + 1] - poly[2 * k + 1];
+        const len = Math.hypot(ex, ey) || 1;
+        const nx = (sign * ey) / len, ny = (-sign * ex) / len;
+        if (nx * P.sinY + ny * P.cosY <= 0) continue; // faces away
+        faces.push({ k, d: P.depth((poly[2 * k] + poly[2 * j]) / 2, (poly[2 * k + 1] + poly[2 * j + 1]) / 2), nx, ny });
+      }
+      faces.sort((a, b) => a.d - b.d);
+      const rows = Math.max(2, Math.min(9, Math.floor(H / 14)));
+      for (const f of faces) {
+        const j = (f.k + 1) % n;
+        const tl = top[f.k], tr = top[j];
+        const bl = P.project(poly[2 * f.k], poly[2 * f.k + 1], 0), br = P.project(poly[2 * j], poly[2 * j + 1], 0);
+        this.poly([tl, tr, br, bl], shade(wall, 0.83 - 0.13 * f.ny - 0.14 * f.nx), 'rgba(0,0,0,0.2)', 0.8);
+        if (tl.s < 0.45 || Math.hypot(tr.x - tl.x, tr.y - tl.y) < 10) continue;
+        // window bands, one per storey shown
+        for (let r = 0; r < rows; r++) {
+          const v0 = 0.1 + (r / rows) * 0.82;
+          const v1 = v0 + 0.42 / rows;
+          const hsh = Math.sin(seed * 19.3 + f.k * 7.1 + r * 31.7) * 43758.5453;
+          const fr = hsh - Math.floor(hsh);
+          const col = isNight ? (lit && fr > 0.4 ? 'rgba(255,214,140,0.7)' : 'rgba(10,12,14,0.7)') : 'rgba(52,66,78,0.62)';
+          this.poly([quad(tl, tr, br, bl, 0.06, v0), quad(tl, tr, br, bl, 0.94, v0), quad(tl, tr, br, bl, 0.94, v1), quad(tl, tr, br, bl, 0.06, v1)], col);
+        }
+      }
+    }
+    this.poly(top, roof, rim, lw);
   }
 
   private facade(tl: Pt, tr: Pt, br: Pt, bl: Pt, b: Bld, H: number, fill: string, face: number, isNight: boolean, lit: boolean) {

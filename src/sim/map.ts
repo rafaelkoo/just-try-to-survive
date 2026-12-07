@@ -42,6 +42,10 @@ export interface Place {
   door: number;
   /** storeys, when the map knows them (a real-city map); otherwise worked out from the position */
   floors?: number;
+  /** real maps: the footprint's bounding box (the base's land goes round this, not the inner rectangle) */
+  land?: { x: number; y: number; w: number; h: number };
+  /** real maps: every tile of the rectangle can key a room (and narrow buildings count) */
+  full?: boolean;
 }
 
 /** Floors of a building (2–6): key buildings fixed, homes from a hash of where they stand. One workplace per floor. */
@@ -61,7 +65,7 @@ export const ROOM_AREA = 25;
  * Capped by the tiles inside its footprint (each room is keyed by one of them). */
 export function placeRooms(p: Place): number {
   const perFloor = Math.max(1, Math.floor((p.w * p.h) / ROOM_AREA));
-  return Math.min((p.w - 2) * (p.h - 2), placeFloors(p) * perFloor);
+  return Math.min(p.full ? p.w * p.h : (p.w - 2) * (p.h - 2), placeFloors(p) * perFloor);
 }
 
 /** Real-city maps, converted from OpenStreetMap and kept on the phone; generateMap looks them up by key. */

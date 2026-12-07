@@ -11,7 +11,7 @@ import { Job, Project, baseTick, assignJobs, normaliseBase, wallMax, towerAt } f
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
 import { Perks, perk } from './perks';
 import type { TechId } from './research';
-import { hasTech } from './research';
+import { hasTech, holdTick } from './research';
 import { expeditionTick, awaySoldiers } from './expedition';
 import type { Expedition } from './expedition';
 import { initInfested, infestTick, shelterFor } from './infest';
@@ -177,7 +177,7 @@ export interface Base {
   // base automation (missing in older saves; normaliseBase fills them in)
   level?: number; // walls level 1–3
   materials?: number; // 🪵 wood / planks: walls, repairs, most building
-  research?: { done: TechId[]; points: number; pick?: TechId };
+  research?: { done: TechId[]; points: number; pick?: TechId; hold?: { id: TechId; left: number; total: number; paused?: boolean } };
   samples?: number; // 🧪 virus samples (expeditions) for the vaccine
   expOrder?: boolean; // player: send an expedition
   lastExpedition?: number;
@@ -809,6 +809,14 @@ export function step(world: World): void {
   if (state.base) {
     baseTick(world);
     expeditionTick(world);
+    if (holdTick(world) === 'pack') {
+      // the cultures draw a pack at the zone, bigger each day
+      const dayNow = gameClock(state.tick).day;
+      const n = 4 + dayNow;
+      for (let i = 0; i < n; i++) spawnZombie(world, pickKind(world, dayNow, true), 16, WAVE_CAP);
+      alertZombies(world, 0, 0, 1e9, state.tick + 200);
+      log(world, { type: 'vaccine', level: 'minor', data: { what: 'pack', n } });
+    }
     infestTick(world);
     turretsTick(world);
     tentsTick(world);

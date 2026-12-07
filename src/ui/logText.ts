@@ -52,6 +52,10 @@ export function logText(e: LogEvent): string {
     case 'research':
       return `🔬 實驗室研究完成：${d.label}（${d.desc}）`;
     case 'vaccine':
+      if (d.what === 'hold') return `🧬 ${d.label}：開始培養，要守住實驗室 ${d.hours} 個鐘；氣味會不斷引喪屍嚟`;
+      if (d.what === 'paused') return '🚨 喪屍衝入咗實驗室嗰座大廈！疫苗培養停咗，快啲清走佢哋';
+      if (d.what === 'resumed') return '🧬 實驗室安全，疫苗培養繼續';
+      if (d.what === 'pack') return `🧟 疫苗培養嘅氣味引咗 ${d.n} 隻喪屍嚟`;
       return '🧬 疫苗完成！人類有救喇';
     case 'expedition': {
       if (d.what === 'leave') return `🚙 遠征隊（${d.names}）出發，去地圖外面搜刮，一日後返嚟`;

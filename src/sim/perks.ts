@@ -5,9 +5,9 @@
 export type PerkId = 'materials' | 'walls' | 'produce' | 'civilians' | 'recruit' | 'lookout' | 'airdrop' | 'defence' | 'autofeed' | 'turret' | 'tent' | 'nest' | 'armory' | 'expand' | 'lab' | 'expedition' | 'indoor' | 'doors' | 'beds' | 'ration';
 export type Perks = Partial<Record<PerkId, number>>;
 
-export const MAX_PERK = 3;
+export const MAX_PERK = 5;
 /** Medals for the next level (same ladder as class upgrades). */
-export const PERK_COST = [2, 4, 6];
+export const PERK_COST = [2, 4, 6, 9, 12];
 
 export type PerkCat = 'defence' | 'base' | 'science';
 export const PERK_CAT: Record<PerkId, PerkCat> = {
@@ -21,7 +21,7 @@ export const PERKS: { id: PerkId; label: string; desc: string }[] = [
   { id: 'walls', label: '🧱 堅固路障', desc: '路障每級血 +20%' },
   { id: 'produce', label: '🌾 勤力平民', desc: '平民種菜、整子彈、整藥、做建材每級快 15%' },
   { id: 'civilians', label: '📻 多啲倖存者', desc: '開局每級多 3 個平民' },
-  { id: 'recruit', label: '🙋 快啲收人', desc: '主據點收留平民每級快 1 個鐘' },
+  { id: 'recruit', label: '🙋 快啲收人', desc: '主據點收留平民每級快 40 分鐘' },
   { id: 'lookout', label: '🗼 哨塔射程', desc: '塔上面嘅兵每級射程再 +1 格、受傷再少 10%' },
   {
     id: 'defence',
@@ -31,19 +31,19 @@ export const PERKS: { id: PerkId; label: string; desc: string }[] = [
   { id: 'turret', label: '🔫 炮台改良', desc: '炮台每級：血 +20%、命中 +5%、射得快啲（冷卻 −1）' },
   { id: 'tent', label: '⛺ 帳篷改良', desc: '醫療帳篷每級：回血快 25%、血 +20%' },
   { id: 'nest', label: '🎯 狙擊點改良', desc: '天台狙擊點每級：射程 +1 格、命中 +5%' },
-  { id: 'armory', label: '🛡 軍械訓練', desc: '軍械庫研究每級平 20%；步兵每級命中 +3%' },
+  { id: 'armory', label: '🛡 軍械訓練', desc: '軍械庫研究每級平 12%；步兵每級命中 +3%' },
   { id: 'autofeed', label: '🔗 炮台自動供彈', desc: '炮台冇彈自己由據點存貨上彈，唔使等平民送；每級上彈更快' },
-  { id: 'expand', label: '🏘 擴張規劃', desc: '每級：擴建平 20%、起路障快 30%、平民做建材快 20%' },
+  { id: 'expand', label: '🏘 擴張規劃', desc: '每級：擴建平 12%、起路障快 30%、平民做建材快 20%' },
   { id: 'beds', label: '🛏 雙層床', desc: '每級：每層多 1 張床（少啲人瞓走廊）' },
-  { id: 'ration', label: '🥫 慳糧', desc: '每級：平民食少 10% 糧' },
-  { id: 'doors', label: '🚪 加固大門', desc: '每級：喪屍衝入大廈嘅機會少 20%' },
-  { id: 'indoor', label: '🏢 室內戰術', desc: '每級：兵入大廈清怪，畀咬嘅機會少 20%、命中 +5%' },
+  { id: 'ration', label: '🥫 慳糧', desc: '每級：平民食少 8% 糧' },
+  { id: 'doors', label: '🚪 加固大門', desc: '每級：喪屍衝入大廈嘅機會少 15%' },
+  { id: 'indoor', label: '🏢 室內戰術', desc: '每級：兵入大廈清怪，畀咬嘅機會少 15%、命中 +4%' },
   { id: 'lab', label: '🔬 研究經費', desc: '每級：研究快 20%' },
-  { id: 'expedition', label: '🚙 遠征老手', desc: '每級：遠征遇伏機會少 4%、搵到嘅料多 20%' },
-  { id: 'airdrop', label: '✈️ 平啲空投', desc: '每級：空投兵平 $40、物資箱平 $15' },
+  { id: 'expedition', label: '🚙 遠征老手', desc: '每級：遠征遇伏機會少 3%、搵到嘅料多 20%' },
+  { id: 'airdrop', label: '✈️ 平啲空投', desc: '每級：空投兵平 $30、物資箱平 $10' },
 ];
 
 export const perk = (p: Perks | undefined, id: PerkId) => Math.min(MAX_PERK, p?.[id] ?? 0);
 
 /** Turret self-reload time from the base stock, by autofeed level (0 = can't). */
-export const AUTOFEED_TICKS = [0, 90, 45, 10];
+export const AUTOFEED_TICKS = [0, 90, 60, 40, 20, 10];

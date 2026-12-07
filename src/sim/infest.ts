@@ -39,7 +39,7 @@ export function fightInside(world: World, h: Human, place: number): boolean {
   const tac = perk(state.perks, 'indoor');
   if ((state.tick + h.id) % Math.max(4, st.cooldown) === 0 && h.ammo >= st.ammoPerShot) {
     h.ammo -= st.ammoPerShot;
-    if (world.rng.next() < Math.min(0.95, st.hit + 0.15 + 0.05 * tac)) {
+    if (world.rng.next() < Math.min(0.95, st.hit + 0.15 + 0.04 * tac)) {
       const k = Math.min(inf[place], Math.max(1, Math.round(st.damage)));
       inf[place] -= k;
       h.kills += k;
@@ -49,7 +49,7 @@ export function fightInside(world: World, h: Human, place: number): boolean {
       if (r) r.kills = h.kills;
     }
   }
-  if (inf[place] > 0 && world.rng.next() < 0.0025 * (1 - 0.2 * tac) * Math.min(inf[place], 4)) h.hp -= 0.1 * (1 - st.armor);
+  if (inf[place] > 0 && world.rng.next() < 0.0025 * (1 - 0.15 * tac) * Math.min(inf[place], 4)) h.hp -= 0.1 * (1 - st.armor);
   if (inf[place] > 0) return true;
   const p = world.map.places[place];
   const d = tileCenter(world.map, p.door);
@@ -104,7 +104,7 @@ export function infestTick(world: World) {
       if (!inside.length) continue;
       const door = tileCenter(map, map.places[i].door);
       // break-ins (reinforced doors: perk and the in-game project)
-      const chance = 0.15 * (1 - 0.2 * perk(state.perks, 'doors')) * (base.facilities?.includes('gates') ? 0.5 : 1);
+      const chance = 0.15 * (1 - 0.15 * perk(state.perks, 'doors')) * (base.facilities?.includes('gates') ? 0.5 : 1);
       let broke = 0;
       state.zombies = state.zombies.filter((z) => {
         if (z.hp <= 0 || Math.hypot(z.x - door.x, z.y - door.y) > TILE * 1.1 || rng.next() > chance) return true;

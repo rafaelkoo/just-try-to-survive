@@ -37,7 +37,7 @@ export const PRICES = { soldier: 300, ammo: 80, med: 80, food: 60, base: 200 } a
 export const REWARD = { rescue: 40, hourly: 15 };
 /** Each extra soldier costs more, so money can't snowball into an army. */
 export const soldierPrice = (s: WorldState, cls: SoldierClass = 'rifle') =>
-  PRICES.soldier + 200 * s.soldiersBought + CLASSES[cls].extraPrice - 40 * perk(s.perks, 'airdrop');
+  Math.max(20, PRICES.soldier + 200 * s.soldiersBought + CLASSES[cls].extraPrice - 30 * perk(s.perks, 'airdrop'));
 export const START_MONEY = 150;
 export const AIRDROP_DELAY = 20;
 export const SEARCH_TICKS = 20;
@@ -678,7 +678,7 @@ export function deploy(world: World, x: number, y: number, cls: SoldierClass = '
 }
 
 export function dropPrice(state: WorldState, what: PendingDrop['what'], cls: SoldierClass = 'rifle') {
-  return what === 'soldier' ? soldierPrice(state, cls) : what === 'base' ? PRICES.base : PRICES[what] - 15 * perk(state.perks, 'airdrop');
+  return what === 'soldier' ? soldierPrice(state, cls) : what === 'base' ? PRICES.base : Math.max(10, PRICES[what] - 10 * perk(state.perks, 'airdrop'));
 }
 
 export function orderAirdrop(world: World, what: PendingDrop['what'], x: number, y: number, cls: SoldierClass = 'rifle'): boolean {

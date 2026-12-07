@@ -72,7 +72,7 @@ export const crowdFactor = (world: World, civs: number) => {
 };
 /** Each extra block costs more: 15, 25, 35… materials (walls on the new line cost extra). */
 export const projectCost = (world: World, p: Project) =>
-  p === 'annex' ? Math.round((15 + 10 * (owned(world) - 1)) * (1 - 0.2 * perk(world.state.perks, 'expand'))) : RESEARCH.includes(p) ? Math.round(PROJECTS[p].cost * (1 - 0.2 * perk(world.state.perks, 'armory'))) : PROJECTS[p].cost;
+  p === 'annex' ? Math.round((15 + 10 * (owned(world) - 1)) * (1 - 0.12 * perk(world.state.perks, 'expand'))) : RESEARCH.includes(p) ? Math.round(PROJECTS[p].cost * (1 - 0.12 * perk(world.state.perks, 'armory'))) : PROJECTS[p].cost;
 const RESEARCH: Project[] = ['armor', 'mags', 'ap'];
 
 /** Metal and bricks a project needs on top of its wood (wood is PROJECTS[p].cost). */
@@ -439,7 +439,7 @@ export function baseTick(world: World) {
 
   // civilians eat from the base: one meal each every 2 days; hungry workers do half the work
   const civs = state.humans.filter((h) => h.kind === 'civilian' && h.recruited);
-  const appetite = (1 - 0.1 * perk(state.perks, 'ration')) * (base.facilities!.includes('kitchen') ? 0.75 : 1);
+  const appetite = (1 - 0.08 * perk(state.perks, 'ration')) * (base.facilities!.includes('kitchen') ? 0.75 : 1);
   base.hunger = (base.hunger ?? 0) + (civs.length * appetite) / (TICKS_PER_DAY * 2);
   while (base.hunger >= 1) {
     base.hunger -= 1;
@@ -610,7 +610,7 @@ function recruitRule(world: World) {
   if (ordered ? stock.food < RECRUIT_FOOD : !spare) return;
   stock.food -= RECRUIT_FOOD;
   if (ordered) base.recruitOrders! -= 1;
-  base.recruitDone = state.tick + RECRUIT_TICKS - 60 * perk(state.perks, 'recruit');
+  base.recruitDone = state.tick + RECRUIT_TICKS - 40 * perk(state.perks, 'recruit');
   const c = tileCenter(world.map, base.door);
   log(world, { type: 'recruit', level: 'minor', x: c.x, y: c.y, data: { food: RECRUIT_FOOD, player: ordered ? 1 : 0 } });
 }

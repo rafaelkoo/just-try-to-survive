@@ -95,8 +95,8 @@ export const ZOMBIES: Record<ZombieKind, ZombieStats> = {
 export const BLAST = { radius: 1.6 * TILE, soldier: 0.35, civilian: 0.6, zombie: 3, wall: 20 };
 
 // ── out-of-game upgrades (bought with medals, kept between runs) ─────────
-export const MAX_UPGRADE = 3;
-export const UPGRADE_COST = [2, 4, 6]; // medals for level 1, 2, 3
+export const MAX_UPGRADE = 5;
+export const UPGRADE_COST = [2, 4, 6, 9, 12]; // medals for level 1–5
 
 export const UPGRADE_DESC: Record<SoldierClass, string> = {
   rifle: '每級：命中 +3%、受傷 −4%',

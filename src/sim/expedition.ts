@@ -83,7 +83,7 @@ export function expeditionTick(world: World) {
     let what = '';
     const vet = perk(state.perks, 'expedition');
     const more = (1 + 0.2 * vet) * (hasTech(world, 'logistics') ? 1.5 : 1);
-    if (roll < 0.2 - 0.04 * vet) {
+    if (roll < 0.2 - 0.03 * vet) {
       // ambush: someone gets hurt
       const m = ex.members[Math.floor(rng.next() * ex.members.length)];
       m.hp -= 0.3;

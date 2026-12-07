@@ -1217,7 +1217,9 @@ function newRun() {
 /** Real-city map: presets, a place name to search, or a map downloaded before. */
 async function openRealPicker() {
   menuOpen = true;
-  const stored = await listRealMaps();
+  // only maps in the current format (older downloads were plain rectangles: they'd have to be fetched again anyway)
+  const stored = (await listRealMaps()).filter((m) => m.key.startsWith('v2:'));
+  const have = new Set(stored.map((m) => m.name));
   const box = el('div');
   const input = el('input') as HTMLInputElement;
   input.type = 'text';
@@ -1233,8 +1235,8 @@ async function openRealPicker() {
     '🗺 真實地圖',
     `會喺 OpenStreetMap 下載一塊 ${REAL_W}×${REAL_H} 米嘅真實街區（要上網，大約 10–60 秒）。下載過嘅地圖會留喺手機，之後冇網都玩得。`,
     [
-      ...stored.map((m) => ({ label: `📦 ${m.name}（已下載）`, onClick: () => void startStored(m.key) })),
-      ...PRESETS.map((p) => ({ label: `📍 ${p.label}`, onClick: () => void downloadAndStart(p.q, p.label) })),
+      ...stored.map((m) => ({ label: `📦 ${m.name}　已下載 · 離線玩得`, onClick: () => void startStored(m.key) })),
+      ...PRESETS.filter((p) => !have.has(p.label)).map((p) => ({ label: `📍 ${p.label}　要下載`, onClick: () => void downloadAndStart(p.q, p.label) })),
       { label: '返回', onClick: () => newRun() },
     ],
     box,

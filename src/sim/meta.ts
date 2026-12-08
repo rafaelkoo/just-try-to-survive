@@ -1,3 +1,4 @@
+import type { Campaign } from './campaign';
 // Layer 3: medals earned per run, kept between runs, spent on unlocks.
 // Unlocks add variety (classes, maps) — not raw power. The only "power" one is small.
 import { CLASSES, SoldierClass, Upgrades } from './classes';
@@ -13,6 +14,8 @@ export interface Meta {
   runs: number;
   freed?: number; // districts freed, all time
   bestDistrict?: number; // furthest the campaign got
+  campaign?: Campaign; // the war for Hong Kong
+  hkWon?: number; // times all of Hong Kong was retaken
   upgrades: Upgrades; // class levels 0–3
   perks: Perks; // base perk levels 0–3
 }

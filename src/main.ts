@@ -49,6 +49,7 @@ import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/t
 import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
 import { canSend } from './sim/expedition';
+import { Campaign, DISTRICTS, LINKS, newCampaign, canAttack, afterBattle, startingCarry, districtLevel, held, factionOf } from './sim/campaign';
 import { eventText, eventChoices, chooseEvent, commanderPick, mood, FACTION_ICON } from './sim/events';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta, listRealMaps, deleteRealMap } from './save/save';
@@ -729,21 +730,32 @@ function showResult() {
   for (const e of recent) r.append(el('p', undefined, `${logTime(e)}　${logText(e)}`));
   content.append(r);
   menuOpen = true;
+  // war for Hong Kong: put the outcome on the war map (once)
+  const camp = s.campaign !== undefined ? meta.campaign : undefined;
+  if (camp && !s.campaignDone) {
+    s.campaignDone = true;
+    const win = !!(s.won || s.liberated);
+    afterBattle(camp, s.campaign!, win, s.factions, win && liveSoldiers(s).length ? carryFrom(world) : undefined);
+    if (camp.won) meta.hkWon = (meta.hkWon ?? 0) + 1;
+    void saveMeta(meta);
+    void save('auto');
+  }
   const canGoOn = !!(s.won || s.liberated) && s.endless === undefined;
-  const canMoveOn = !!s.liberated && liveSoldiers(s).length > 0;
+  const canMoveOn = !camp && !!s.liberated && liveSoldiers(s).length > 0;
   const held = s.endless === undefined ? 0 : (s.tick - s.endless) / 1440;
   const zone = (s.district ?? 0) + 1;
   const title = canGoOn ? (s.liberated ? `🏙 第 ${zone} 區解放咗！` : '🧬 研究出疫苗！你贏咗') : s.endless !== undefined ? '☠️ 全軍覆沒（無盡模式）' : '☠️ 全軍覆沒';
   const sub = canGoOn
     ? (s.liberated ? `成區都係你嘅。今局多 ${30 + 10 * (s.district ?? 0)} 個勳章。可以帶 4 個最叻嘅兵同五分一物資去下一區（喪屍多 25%），或者留低繼續守。` : '人類有希望喇。今局多 20 個勳章。可以繼續守落去：屍潮每日大 15%，多守一日多 2 個勳章。')
     : s.endless !== undefined ? `之後再守多咗 ${held.toFixed(1)} 日。` : '';
-  hud.sheet(title, sub, [
+  hud.sheet(camp ? `${title.replace(/第 \d+ 區/, DISTRICTS[s.campaign!].name)}` : title, camp ? (s.won || s.liberated ? `${DISTRICTS[s.campaign!].name}而家係你嘅。帶住最叻嘅兵同五分一物資去打下一區。` : `${DISTRICTS[s.campaign!].name}攻唔落。其他勢力趁機行咗一步。`) : sub, [
+    ...(camp ? [{ label: '🗺 返回香港戰略圖', primary: true, onClick: () => openCampaign() }] : []),
     ...(canMoveOn ? [{ label: `➡️ 去下一區（第 ${zone + 1} 區）`, primary: true, onClick: () => void nextDistrict() }] : []),
     ...(canGoOn ? [{ label: '♾️ 繼續守落去（無盡模式）', primary: !canMoveOn, onClick: () => goEndless() }] : []),
     { label: '📜 睇完整記錄', onClick: () => openLog(() => showResultAgain()) },
     { label: '⬇ 匯出記錄', onClick: () => (exportLog(), showResultAgain()) },
     { label: `🎖 勳章同解鎖（${meta.medals}）`, onClick: () => openShop(() => showResultAgain()) },
-    { label: '再嚟一局', primary: !canGoOn, onClick: () => newRun() },
+    { label: '再嚟一局', primary: !canGoOn && !camp, onClick: () => newRun() },
   ], content);
 }
 
@@ -1411,16 +1423,115 @@ async function startStored(key: string) {
   else hud.toast('搵唔到呢個地圖，要重新下載');
 }
 
-async function startRun(mapKind: MapKind, realKey?: string, campaign?: { district: number; carry: Carry }) {
+async function startRun(mapKind: MapKind, realKey?: string, campaign?: { district: number; carry: Carry }, war?: { factions: Campaign['factions']; raidHome: boolean; at: number }) {
   await clearRun();
   startWorld(
-    newWorld(randomSeed(), { mapKind, realKey, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
+    newWorld(randomSeed(), { mapKind, realKey, factions: war?.factions, raidHome: war?.raidHome, campaign: war?.at, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
   );
   menuOpen = false;
   speed = 0;
   hud.setSpeed(0);
-  hud.showTicker(campaign ? `🪂 第 ${campaign.district + 1} 區：撳地圖揀落點，${campaign.carry.classes.length} 個老兵會一齊落` : '🪂 撳地圖揀第一個兵嘅落點');
+  hud.showTicker(war ? `🪂 ${DISTRICTS[war.at].name}：撳地圖揀落點${campaign?.carry.classes.length ? `，${campaign.carry.classes.length} 個老兵會一齊落` : ''}` : campaign ? `🪂 第 ${campaign.district + 1} 區：撳地圖揀落點，${campaign.carry.classes.length} 個老兵會一齊落` : '🪂 撳地圖揀第一個兵嘅落點');
   void save('auto');
+}
+
+// ── the war for Hong Kong: the district map between fights ──
+const OWNER_LABEL: Record<string, string> = { dead: '🧟 喪屍', player: '🟢 你', traders: '🛒', survivors: '🏕', raiders: '☠️', army: '🪖' };
+let campPick = -1;
+function openCampaign() {
+  menuOpen = true;
+  const c = (meta.campaign ??= newCampaign());
+  const box = el('div');
+  // a fight still going on?
+  const live = world && world.state.campaign !== undefined && world.state.campaign === c.fighting && world.state.phase !== 'over';
+  const map = el('div', 'cmap');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 100 104');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  for (const [a, b] of LINKS) {
+    const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    l.setAttribute('x1', String(DISTRICTS[a].x)); l.setAttribute('y1', String(DISTRICTS[a].y + 2));
+    l.setAttribute('x2', String(DISTRICTS[b].x)); l.setAttribute('y2', String(DISTRICTS[b].y + 2));
+    l.setAttribute('class', c.owner[a] === 'player' && c.owner[b] === 'player' ? 'mine' : '');
+    svg.append(l);
+  }
+  map.append(svg);
+  DISTRICTS.forEach((d, i) => {
+    const o = c.owner[i];
+    const n = el('button', `cnode o-${o}${i === campPick ? ' sel' : ''}${!canAttack(c, i) ? ' can' : ''}${c.fighting === i ? ' fight' : ''}`, d.name);
+    n.style.left = `${d.x}%`;
+    n.style.top = `${((d.y + 2) / 104) * 100}%`;
+    n.onclick = () => {
+      campPick = i;
+      openCampaign();
+    };
+    map.append(n);
+  });
+  box.append(map);
+  box.append(el('div', 'muted', '綠 你 · 灰 喪屍 · 黃 商隊 · 藍 倖存者營 · 紫 匪幫 · 啡 守軍 · 白框 = 打得'));
+  // the picked district
+  const buttons: { label: string; primary?: boolean; disabled?: boolean; onClick: () => void }[] = [];
+  if (campPick >= 0) {
+    const d = DISTRICTS[campPick];
+    const o = c.owner[campPick];
+    const f = factionOf(c, o);
+    const why = canAttack(c, campPick);
+    box.append(el('div', 'line', `📍 ${d.name}　${f ? `${OWNER_LABEL[o]} ${f.name}（${mood(f.rel)} ${f.rel > 0 ? '+' : ''}${f.rel}）` : OWNER_LABEL[o]}`));
+    if (f && !why) box.append(el('div', 'muted', o === 'raiders' ? '呢度係匪幫老巢：佢哋會早啲嚟、密啲嚟夜襲。打落咗佢哋就少一區。' : `打${f.name}嘅地盤 = 開戰：關係 −40。`));
+    if (live) buttons.push({ label: `▶ 繼續打${DISTRICTS[c.fighting!].name}`, primary: true, onClick: () => { menuOpen = false; if (world.state.phase === 'play') setSpeed(1); } });
+    else if (o !== 'player') buttons.push({ label: why ? `✖ ${why}` : `⚔️ 進攻${d.name}（喪屍 +${Math.round(Math.min(150, 15 * districtLevel(c)))}%）`, primary: !why, disabled: !!why, onClick: () => void campaignBattle(campPick) });
+  } else if (live) buttons.push({ label: `▶ 繼續打${DISTRICTS[c.fighting!].name}`, primary: true, onClick: () => { menuOpen = false; if (world.state.phase === 'play') setSpeed(1); } });
+  // news
+  const news = el('div', 'cnews');
+  for (const n of c.news.slice(0, 5)) news.append(el('div', 'muted', n));
+  box.append(news);
+  for (const f of c.factions) {
+    const n = c.owner.filter((o) => o === f.kind).length;
+    box.append(el('div', 'line', `${FACTION_ICON[f.kind]} ${f.name}　${n ? `${n} 區` : '已經冇地盤'}　${mood(f.rel)}（${f.rel > 0 ? '+' : ''}${f.rel}）`));
+  }
+  buttons.push({
+    label: '🗑 重新開始戰役',
+    onClick: () =>
+      hud.sheet('重新開始戰役？', '而家嘅香港地圖進度會冇咗（勳章同升級唔受影響）。', [
+        { label: '重新開始', primary: true, onClick: () => { meta.campaign = newCampaign(); campPick = -1; void saveMeta(meta); openCampaign(); } },
+        { label: '返回', onClick: () => openCampaign() },
+      ]),
+  });
+  buttons.push({ label: '返回', onClick: () => startScreen(!!world, world ? `第 ${gameClock(world.state.tick).day} 日` : '') });
+  hud.sheet(c.won ? '🎉 香港光復！' : `🗺 香港戰役　${held(c)}/${DISTRICTS.length} 區`, c.won ? '成個香港都係你嘅。可以重新開始一場新戰役。' : held(c) ? '揀一個貼住你地盤嘅區進攻。每打一仗，其他勢力都會行一步。' : '揀一個喪屍佔嘅區做第一個落腳點。', buttons, box);
+}
+
+/** Fight for a district: its real streets if they can be fetched, a generated city if not. */
+async function campaignBattle(i: number) {
+  const c = meta.campaign!;
+  const d = DISTRICTS[i];
+  const o = c.owner[i];
+  const go = async (kind: MapKind, key?: string) => {
+    c.fighting = i;
+    const carry = startingCarry(c);
+    c.carry = undefined;
+    c.gift = 0;
+    void saveMeta(meta);
+    await startRun(kind, key, { district: districtLevel(c), carry }, { factions: c.factions, raidHome: o === 'raiders', at: i });
+  };
+  menuOpen = true;
+  hud.showTicker(`🗺 準備${d.name}嘅地圖…`);
+  try {
+    let key: string;
+    try {
+      key = await getRealMap(d.q, d.name, (t) => hud.showTicker(`🗺 ${t}`));
+    } catch {
+      key = await getRealMapAt(d.lat, d.lon, d.name, (t) => hud.showTicker(`🗺 ${t}`));
+    }
+    await go('real', key);
+  } catch (e) {
+    const kinds = availableMaps(meta);
+    hud.sheet(`攞唔到${d.name}嘅真實地圖`, `${(e as Error).message}\n可以用一張生成嘅城市代替，或者有網先再試。`, [
+      { label: '🏙 用生成地圖打', primary: true, onClick: () => void go(kinds[Math.floor(Math.random() * kinds.length)]) },
+      { label: '🔄 再試下載', onClick: () => void campaignBattle(i) },
+      { label: '返回', onClick: () => openCampaign() },
+    ]);
+  }
 }
 
 function startScreen(hasSave: boolean, savedText: string) {
@@ -1437,12 +1548,14 @@ function startScreen(hasSave: boolean, savedText: string) {
             else hud.showTicker('🪂 撳地圖揀第一個兵嘅落點');
           },
         },
-        { label: '新一局', onClick: () => void newRun() },
+        { label: '🗺 香港戰役', onClick: () => openCampaign() },
+        { label: '新一局（單一地圖）', onClick: () => void newRun() },
         { label: `🎖 勳章同解鎖（${meta.medals}）`, onClick: () => openShop(() => startScreen(hasSave, savedText)) },
         { label: '❔ 點樣玩', onClick: () => showHelp(() => startScreen(hasSave, savedText)) },
       ]
     : [
-        { label: '開始', primary: true, onClick: () => void newRun() },
+        { label: '開始（單一地圖）', primary: true, onClick: () => void newRun() },
+        { label: '🗺 香港戰役', onClick: () => openCampaign() },
         { label: `🎖 勳章同解鎖（${meta.medals}）`, onClick: () => openShop(() => startScreen(hasSave, savedText)) },
         { label: '❔ 點樣玩', onClick: () => showHelp(() => startScreen(hasSave, savedText)) },
       ];

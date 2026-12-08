@@ -311,7 +311,8 @@ function nextEvent(world: World): RadioEvent | null {
   if (sv.rel > -40) pool.push(['refugees', at('survivors'), 3], ['distress', at('survivors'), 2]);
   if (sv.rel >= 50) pool.push(['gift', at('survivors'), 1.5]);
   pool.push(['scientist', at('survivors'), (base.sites ?? []).some((s) => s.kind === 'lab') ? 1.5 : 0.3]);
-  if (rd.rel < 40 && day >= 6) pool.push(['tribute', at('raiders'), Math.min(2.5, 1.5 - rd.rel / 60)]);
+  // (on the raiders' own ground they come sooner and more often)
+  if (rd.rel < 40 && day >= (state.raidHome ? 3 : 6)) pool.push(['tribute', at('raiders'), Math.min(2.5, 1.5 - rd.rel / 60) * (state.raidHome ? 2 : 1)]);
   if (rd.rel >= 40) pool.push(['merc', at('raiders'), 1.5]);
   if (ar.rel > -20) pool.push(['airdrop', at('army'), 1.5 + ar.rel / 40]);
   if (ar.rel >= 30) pool.push(['distress', at('army'), 1]);

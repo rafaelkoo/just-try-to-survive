@@ -291,3 +291,19 @@ html, body {
 .shophead .pips { color: var(--accent); font-size: 12px; letter-spacing: 1px; white-space: nowrap; }
 .shoptxt .muted { font-size: 12px; line-height: 1.35; }
 .shoprow .btn { flex: 0 0 62px; width: 62px; min-height: 40px; padding: 0; font-size: 13px; }
+
+/* war for Hong Kong: the district map */
+.cmap { position: relative; width: 100%; height: 390px; margin: 6px 0 4px; background: #0e1218; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.cmap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cmap line { stroke: #3a4352; stroke-width: 0.5; vector-effect: non-scaling-stroke; }
+.cmap line.mine { stroke: #5fbf6a; stroke-width: 1; }
+.cnode { position: absolute; transform: translate(-50%, -50%); min-width: 40px; height: 26px; padding: 0 5px; border-radius: 13px; border: 2px solid transparent; font-size: 11px; font-weight: 700; color: #e8ecf2; background: #3a3f48; white-space: nowrap; }
+.cnode.o-player { background: #2f8f45; }
+.cnode.o-traders { background: #a9861c; }
+.cnode.o-survivors { background: #2c6fb0; }
+.cnode.o-raiders { background: #7a3a9a; }
+.cnode.o-army { background: #7a5a35; }
+.cnode.can { border-color: #ffffffcc; }
+.cnode.sel { box-shadow: 0 0 0 3px #f0b33c; }
+.cnode.fight { box-shadow: 0 0 0 3px #e0503c; }
+.cnews { margin: 6px 0; }

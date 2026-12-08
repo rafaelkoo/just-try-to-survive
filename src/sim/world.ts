@@ -249,6 +249,9 @@ export interface WorldState {
   expedition?: Expedition; // squad away from the map
   won?: boolean; // the vaccine was finished
   freedCounted?: boolean; // this district is already in the all-time count
+  campaign?: number; // war for Hong Kong: the district this run is fought for
+  campaignDone?: boolean; // …and its outcome is already on the war map
+  raidHome?: boolean; // an enemy group's own ground: they raid harder
   factions?: Faction[]; // the other groups out there, and how they feel about the zone
   event?: RadioEvent; // a radio call waiting for an answer
   nextEvent?: number; // tick of the next call
@@ -310,6 +313,9 @@ export interface Carry {
 }
 
 export interface NewRunOptions {
+  factions?: Faction[]; // war for Hong Kong: the groups as the campaign has them
+  raidHome?: boolean; // …and this district is an enemy group's own ground
+  campaign?: number; // …and which district this fight is for
   district?: number;
   carry?: Carry;
   mapKind?: MapKind;
@@ -336,6 +342,9 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     mapKind,
     realKey: opts.realKey,
     district: opts.district || undefined,
+    factions: opts.factions?.map((f) => ({ ...f })),
+    raidHome: opts.raidHome || undefined,
+    campaign: opts.campaign,
     carry: opts.carry,
     tick: 0,
     rng: 0,
@@ -518,7 +527,7 @@ function makeZombie(world: World, kind: ZombieKind, x: number, y: number): Zombi
 export const threat = (world: World) => {
   // a dense city's extra dead take a while to find the zone: the map's share builds up over the first 12 days
   const ramp = Math.min(1, world.state.tick / (12 * TICKS_PER_DAY));
-  return (1 + (mapThreat(world.map) - 1) * ramp) * (1 + 0.25 * (world.state.district ?? 0));
+  return (1 + (mapThreat(world.map) - 1) * ramp) * Math.min(2.5, 1 + 0.15 * (world.state.district ?? 0)); // +15% per district already held, 2.5× at most
 };
 
 /** Buildings the base must hold to free the district: 9 in 10 (a few may be out of reach), 40 at most. */

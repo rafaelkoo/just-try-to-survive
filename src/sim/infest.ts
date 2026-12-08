@@ -7,7 +7,7 @@
 //    inside until soldiers come and clear them out again.
 import type { World, Human } from './world';
 import { log, statsOf, gameClock, isNight } from './world';
-import { TILE, sizeFactor } from './map';
+import { TILE, sizeFactor, placeFloors } from './map';
 import { perk } from './perks';
 import { tileCenter } from './nav';
 import { ownedPlaces, placeOfTile } from './territory';
@@ -83,16 +83,40 @@ export function shelterFor(world: World, h: Human): number {
   // by day, people with a job but no workplace work out on the zone's land (tested: keeping them all
   // indoors invited more break-ins and cost ~2 days); at night everyone goes in
   if (h.job && !isNight(world.state.tick)) return -1;
-  // night (or nothing to do): the nearest building of the zone that's safe to be in
+  // night (or nothing to do): a building of the zone that's safe to be in — near, and not already packed
+  // (people used to pile into the nearest one while the rest of the zone's buildings stood empty)
+  // already settled somewhere safe: stay put
+  if (h.inside !== undefined && h.inside >= 0 && infestedAt(world, h.inside) <= 0 && ownedPlaces(world).includes(h.inside)) return h.inside;
+  const crowd = crowding(world);
   let best = -1;
   let bd = Infinity;
   for (const i of ownedPlaces(world)) {
     if (infestedAt(world, i) > 0) continue;
     const d = tileCenter(world.map, world.map.places[i].door);
-    const dist = Math.hypot(d.x - h.x, d.y - h.y);
+    // each person already inside per bed counts like 25 tiles further away
+    const beds = Math.max(1, (base.cleared ? base.cleared[i] ?? 0 : placeFloors(world.map.places[i])) * 6 * sizeFactor(world.map.places[i]));
+    const inside = crowd.get(i) ?? 0;
+    const dist = Math.hypot(d.x - h.x, d.y - h.y) + (inside / beds) * 25 * 16;
     if (dist < bd) (bd = dist), (best = i);
   }
   return best;
+}
+
+let crowdTick = -1;
+let crowdMap = new Map<number, number>();
+let crowdWorld: World | null = null;
+/** How many people are in each building (counted once a tick). */
+function crowding(world: World) {
+  if (crowdTick !== world.state.tick || crowdWorld !== world) {
+    crowdTick = world.state.tick;
+    crowdWorld = world;
+    crowdMap = new Map();
+    for (const o of world.state.humans) {
+      const i = o.inside ?? -1;
+      if (i >= 0) crowdMap.set(i, (crowdMap.get(i) ?? 0) + 1);
+    }
+  }
+  return crowdMap;
 }
 
 /** People sheltering inside building i. */

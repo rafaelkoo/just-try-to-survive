@@ -406,17 +406,24 @@ export function assignJobs(world: World) {
       count[job]++;
     }
   }
-  // 3. everyone else: what the base needs most, leaning to their own trade and to a free work building
+  // 3. everyone else: what the base needs most, leaning to their own trade and to a free work building.
+  // No job takes more hands than it has use for: builders by the work waiting, runners by who needs ammo,
+  // the trades by their work rooms (plus a few working outside, which is what makes the commander fit out
+  // another room). Whoever is left over rests indoors instead of milling about in the street.
+  const down = state.barricades.filter((b) => b.hp <= 0).length;
+  const room = (j: Job) => sites.filter((x) => SITE_JOB[x.kind] === j && x.mode !== 'off').length * SITE_SLOTS + 4;
+  const most: Record<Job, number> = { train: 0, build: 3 + blueprints + down + Math.ceil(wallsHurt / 2), supply: supplyNeed + 1, farm: room('farm'), ammo: room('ammo'), med: room('med'), mats: room('mats'), research: room('research') };
   for (const w of rest) {
     const own = SKILL_JOB[skillOf(w)];
     const siteFree = (j: Job) => sites.some((x) => SITE_JOB[x.kind] === j && x.mode === 'auto' && (free.get(x.tile) ?? 0) > 0);
     const score = (j: Job) => want[j] - count[j] * 0.35 + (j === own ? 0.25 : 0) + (want[j] > 0.05 && siteFree(j) ? 0.15 : 0);
-    let job: Job = 'build';
+    let job: Job | undefined;
     for (const j of Object.keys(want) as Job[]) {
-      if (want[j] < 0) continue; // job not available (e.g. medicine needs a clinic)
-      if (score(j) > score(job)) job = j;
+      if (want[j] < 0 || count[j] >= most[j]) continue; // not available (medicine needs a clinic), or it has all the hands it can use
+      if (job === undefined || score(j) > score(job)) job = j;
     }
     w.job = job;
+    if (job === undefined) continue;
     if (job !== 'build') w.site = takeSite(job);
     count[job]++;
   }
@@ -944,7 +951,48 @@ export function placeBuilding(world: World, kind: 'tower' | 'turret' | 'tent', t
 }
 
 /** Player: fit out the next free floor of this owned building as a farm / workshop / clinic (paid now). */
-export function placeIndoor(world: World, kind: SiteKind, place: number): string | null {
+/**
+ * The civilians fit out work rooms themselves, several at a time, wherever the zone's buildings have
+ * rooms standing empty: one for every trade with 3 or more people working outside for want of a room,
+ * and — when people are resting with nothing to do — one more of whatever the stores are shortest of.
+ * (The commander's build order only ever ran one job at a time, so a big zone filled its rooms slowly.)
+ */
+export function fitOutRooms(world: World) {
+  const { state } = world;
+  const base = state.base;
+  if (!base) return;
+  const pending = (base.blueprints ?? []).filter((b) => isSiteKind(b.kind as Project)).length;
+  if (pending >= 4) return;
+  const KIND: Partial<Record<Job, SiteKind>> = { farm: 'farm', ammo: 'workshop', med: 'clinic', mats: 'yard', research: 'lab' };
+  const noSite = new Map<SiteKind, number>();
+  let resting = 0;
+  for (const h of state.humans) {
+    if (h.kind !== 'civilian' || !h.recruited) continue;
+    if (!h.job) resting++;
+    else if (!(h.site !== undefined && h.site >= 0)) {
+      const k = KIND[h.job];
+      if (k) noSite.set(k, (noSite.get(k) ?? 0) + 1);
+    }
+  }
+  const wants: SiteKind[] = [...noSite].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  if (resting >= 6) {
+    // idle hands: more of what the stores are shortest of (food feeds the next people in)
+    const st = state.stock[base.place];
+    const cap = stockCap(world);
+    const short: [SiteKind, number][] = [['farm', st.food / cap.food], ['workshop', st.ammo / cap.ammo], ['yard', 0.9]];
+    for (const [k] of short.sort((a, b) => a[1] - b[1])) if (!wants.includes(k)) wants.push(k);
+  }
+  let room = 4 - pending;
+  for (const k of wants) {
+    if (room <= 0) break;
+    if (sitesPlanned(world, k) >= siteLimit(world, k)) continue;
+    const t = freeRoom(world);
+    if (t < 0) break;
+    if (!placeIndoor(world, k, placeOfTile(world.map, t), true)) room--;
+  }
+}
+
+export function placeIndoor(world: World, kind: SiteKind, place: number, byCivilians = false): string | null {
   const base = world.state.base;
   if (!base) return '未有據點';
   if (!ownedPlaces(world).includes(place)) return '要係據點嘅建築';
@@ -957,7 +1005,7 @@ export function placeIndoor(world: World, kind: SiteKind, place: number): string
   payExtra(world, kind);
   base.blueprints!.push({ tile: t, kind, work: 0, paid: true, queued: true });
   const c = tileCenter(world.map, workSpot(world, t));
-  log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'siteBlueprint', kind, work: BUILD_WORK[kind], player: 1 } });
+  log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'siteBlueprint', kind, work: BUILD_WORK[kind], player: byCivilians ? 0 : 1 } });
   return null;
 }
 

@@ -1438,6 +1438,8 @@ async function startRun(mapKind: MapKind, realKey?: string, campaign?: { distric
 // ── the war for Hong Kong: the district map between fights ──
 const OWNER_LABEL: Record<string, string> = { dead: '🧟 喪屍', player: '🟢 你', traders: '🛒', survivors: '🏕', raiders: '☠️', army: '🪖' };
 let campPick = -1;
+let campZoom = 1.4; // 1 = the whole network on screen; bigger = roomier, drag to move around
+let campScroll: { left: number; top: number } | null = null;
 function openCampaign() {
   menuOpen = true;
   if (meta.campaign && meta.campaign.owner.length !== DISTRICTS.length) meta.campaign = undefined; // an older war map: start afresh
@@ -1455,7 +1457,10 @@ function openCampaign() {
   };
   const GX = 14, GY = 20.5, PX = 24, PY = 24;
   const X = (gx: number) => PX + gx * GX, Y = (gy: number) => PY + gy * GY;
-  const svg = mk('svg', { viewBox: `0 0 ${PX * 2 + 20 * GX} ${PY * 2 + 26 * GY}` });
+  const VW = PX * 2 + 20 * GX, VH = PY * 2 + 26 * GY;
+  const svg = mk('svg', { viewBox: `0 0 ${VW} ${VH}` });
+  svg.style.width = `${VW * campZoom}px`;
+  svg.style.height = `${VH * campZoom}px`;
   const seen = new Map<string, number>();
   for (const [a, b, li, straightFirst] of LINKS) {
     const key = `${Math.min(a, b)}-${Math.max(a, b)}`;
@@ -1488,11 +1493,33 @@ function openCampaign() {
     g.append(mk('circle', { cx, cy, r: 15, fill: 'transparent' })); // a finger-sized target
     g.addEventListener('click', () => {
       campPick = i;
+      campScroll = { left: map.scrollLeft, top: map.scrollTop };
       openCampaign();
     });
     svg.append(g);
   });
   map.append(svg);
+  // zoom: the whole network at once, or roomy and dragged about
+  const zrow = el('div', 'siterow');
+  const zb = el('button', 'btn', campZoom > 1 ? '🗺 睇全圖' : '🔍 放大');
+  zb.onclick = () => {
+    campZoom = campZoom > 1 ? 1 : 1.4;
+    campScroll = null;
+    openCampaign();
+  };
+  zrow.append(el('span', 'muted', campZoom > 1 ? '拖動地圖睇其他站' : '全圖'), zb);
+  box.append(zrow);
+  // keep the view where it was; the first time, centre on the picked station (or one of the player's)
+  requestAnimationFrame(() => {
+    if (campScroll) {
+      map.scrollLeft = campScroll.left;
+      map.scrollTop = campScroll.top;
+    } else {
+      const f = campPick >= 0 ? campPick : Math.max(0, c.owner.indexOf('player') >= 0 ? c.owner.indexOf('player') : DISTRICTS.findIndex((d) => d.name === '旺角'));
+      map.scrollLeft = X(DISTRICTS[f].x) * campZoom - map.clientWidth / 2;
+      map.scrollTop = Y(DISTRICTS[f].y) * campZoom - map.clientHeight / 2;
+    }
+  });
   box.append(map);
   box.append(el('div', 'muted', '圓點顏色：綠 你 · 灰 喪屍 · 黃 商隊 · 藍 倖存者營 · 紫 匪幫 · 啡 守軍 · 白邊 = 而家打得'));
   // the picked district

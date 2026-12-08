@@ -293,8 +293,8 @@ html, body {
 .shoprow .btn { flex: 0 0 62px; width: 62px; min-height: 40px; padding: 0; font-size: 13px; }
 
 /* war for Hong Kong: the railway diagram */
-.cmap { width: 100%; margin: 6px 0 4px; background: #0e1218; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.cmap svg { display: block; width: 100%; height: auto; }
+.cmap { width: 0; min-width: 100%; max-height: 430px; margin: 6px 0 4px; background: #0e1218; border: 1px solid var(--line); border-radius: 12px; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.cmap svg { display: block; max-width: none; }
 .cmap text { font-size: 10.5px; font-weight: 700; fill: #dfe5ee; paint-order: stroke; stroke: #0e1218; stroke-width: 3px; stroke-linejoin: round; }
 .cmap text.mine { fill: #7ff09a; }
 .cmap g { cursor: pointer; }

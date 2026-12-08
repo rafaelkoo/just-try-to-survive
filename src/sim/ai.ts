@@ -252,7 +252,8 @@ export function decideSoldier(world: World, h: Human) {
       else if (!night && busy < (ordered ? 3 : 2) + Math.floor(state.humans.filter((o) => o.kind === 'soldier').length / 6) && h.hp > 0.5 && h.ammo > 0.35 && h.role !== 'tower') {
         const noSite = state.humans.filter((o) => o.kind === 'civilian' && o.recruited && o.job && o.job !== 'build' && o.job !== 'supply' && !(o.site !== undefined && o.site >= 0)).length;
         const needRoom = freeRooms(world) === 0 ? 0.25 + Math.min(0.3, noSite * 0.03) : 0;
-        s.clear = (0.35 + needRoom + (ordered ? 0.35 : 0)) * (0.4 + 0.6 * t.safety) * (t.near > 3 ? 0.4 : 1);
+        const fresh = clearedFloors(world, clearPlace) < 1 ? 0.3 : 0; // a building of ours still shut: get it open
+        s.clear = (0.35 + needRoom + fresh + (ordered ? 0.35 : 0)) * (0.4 + 0.6 * t.safety) * (t.near > 3 ? 0.4 : 1);
       }
     }
   }

@@ -559,11 +559,31 @@ function edgeTiles(map: GameMap) {
   return e;
 }
 
+/**
+ * Where on the rim the dead can come in right now: never on the zone's own land, nor within 6 tiles
+ * of it (they used to appear inside a base that reached the map's edge). If the zone has taken the
+ * whole rim, anywhere on it will have to do.
+ */
+function openEdge(world: World): number[] {
+  const map = world.map;
+  const e = edgeTiles(map);
+  const mask = world.state.base ? world.territory : undefined;
+  if (!mask) return e;
+  const R = 6;
+  const out = e.filter((t) => {
+    const x = t % map.w, y = Math.floor(t / map.w);
+    for (let ny = Math.max(0, y - R); ny <= Math.min(map.h - 1, y + R); ny++)
+      for (let nx = Math.max(0, x - R); nx <= Math.min(map.w - 1, x + R); nx++) if (mask[ny * map.w + nx]) return false;
+    return true;
+  });
+  return out.length ? out : e;
+}
+
 const SIDE = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
 /** A stretch of the map's rim for a horde to come in by, and which way that is from the middle. */
 function hordeGate(world: World): { tiles: number[]; side: string } | undefined {
   const { map, rng } = world;
-  const e = edgeTiles(map);
+  const e = openEdge(world);
   if (!e.length) return;
   const a = e[rng.int(0, e.length)];
   const ax = a % map.w, ay = Math.floor(a / map.w);
@@ -574,7 +594,7 @@ function hordeGate(world: World): { tiles: number[]; side: string } | undefined 
 
 /** The whole rim of the map as one wide gate. */
 function rimGate(world: World): { tiles: number[]; side: string } | undefined {
-  const e = edgeTiles(world.map);
+  const e = openEdge(world);
   return e.length ? { tiles: e, side: '' } : undefined;
 }
 
@@ -881,7 +901,7 @@ function spawnZombie(world: World, kind: ZombieKind, minTilesFromHumans: number,
     }
   }
   // people everywhere (a zone that covers the map): they come in from outside instead
-  const e = edgeTiles(world.map);
+  const e = openEdge(world);
   if (!e.length) return;
   const c = tileCenter(world.map, e[rng.int(0, e.length)]);
   state.zombies.push(makeZombie(world, kind, c.x, c.y));

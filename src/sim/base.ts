@@ -5,6 +5,7 @@
 //   • a rule-based build order decides what to do next from what the base lacks
 //     (close the walls first, then economy, towers, stronger walls, more land)
 //   • the player can add orders; queued items are built first
+import { liberateLeft } from './world';
 import { TILE, placeFloors, ROOM_AREA, sizeFactor } from './map';
 import type { Place } from './map';
 import { walkableTile } from './nav';
@@ -731,7 +732,13 @@ function buildOrder(world: World) {
     // (with a big pile of materials it dares to with fewer: one soldier per block + 2)
     const blocks = base.places!.length;
     const rich = base.materials! >= 2 * projectCost(world, 'annex');
-    const canHoldMore = soldiersNow >= (rich ? blocks + 2 : 2 * blocks) && (base.towers?.length ?? 0) >= blocks + 1;
+    // the commander grows the zone when it can hold more: soldiers for the land and a tower per building
+    // (planned is enough, and waived where there is nowhere left to stand one). Once it has enough
+    // buildings to free the district it stops taking more and puts its soldiers into clearing them.
+    // (Tried: no growth until every building held is opened up — the zone stalled at 8–9 buildings.)
+    const towersOk = (base.towers?.length ?? 0) >= blocks + 1 || towersPlanned(world) >= blocks + 1 || towerSite(world) < 0; // (planned counts: one at a far door can wait for a quiet hour)
+    const left = liberateLeft(world);
+    const canHoldMore = soldiersNow >= (rich ? blocks + 2 : 2 * blocks) && towersOk && (left.buildings > 0 || !!state.liberated);
     const waiting = state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length - baseCapacity(world);
     const breaches = state.barricades.filter((b) => b.hp <= 0).length;
     const built = base.facilities!;

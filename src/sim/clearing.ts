@@ -43,6 +43,10 @@ export function clearTarget(world: World): number {
   if (!left.length) return -1;
   if (base.clearOrder !== undefined && left.includes(base.clearOrder)) return base.clearOrder;
   const home = tileCenter(world.map, base.door);
+  // a building of the zone nobody has been into yet (its ground floor still full of them) comes before
+  // the upper storeys of the ones already in use: people can't shelter there, and the district isn't free
+  const fresh = left.filter((i) => clearedFloors(world, i) < 1);
+  if (fresh.length) left.splice(0, left.length, ...fresh);
   return left.sort((a, b) => {
     const ca = tileCenter(world.map, world.map.places[a].door);
     const cb = tileCenter(world.map, world.map.places[b].door);

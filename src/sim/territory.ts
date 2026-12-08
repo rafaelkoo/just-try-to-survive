@@ -116,6 +116,12 @@ export function borderTiles(world: World): number[] {
     if (mask[t] !== 1) continue; // (2 = an outlying forecourt: no wall)
     const x = t % map.w;
     const y = Math.floor(t / map.w);
+    // land that runs to the very edge of the map is walled along that edge too: the world goes on
+    // beyond it, and the dead walk in from there
+    if (x === 0 || y === 0 || x === map.w - 1 || y === map.h - 1) {
+      out.push(t);
+      continue;
+    }
     for (const [dx, dy] of N4) {
       const nx = x + dx;
       const ny = y + dy;

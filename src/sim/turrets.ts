@@ -44,6 +44,9 @@ export function turretStats(world: World) {
 }
 
 /** Every tick: each working turret picks the nearest zombie in range and fires. */
+/** With the autofeed perk, the belt starts refilling a turret once its magazine is below this. */
+export const AUTOFEED_BELOW = 0.6;
+
 export function turretsTick(world: World) {
   const { state, map, rng } = world;
   const base = state.base;
@@ -51,23 +54,25 @@ export function turretsTick(world: World) {
   const st = turretStats(world);
   for (const t of base.turrets) {
     if (t.hp <= 0) continue;
+    // fires from its own magazine. Without the autofeed perk, ammo runners (civilians) keep it topped up.
+    // With it, a belt from the base's stock tops it up as soon as it runs low — while it goes on firing —
+    // so no civilian has to walk out to it.
+    t.mag ??= 1;
+    const feed = AUTOFEED_TICKS[perk(state.perks, 'autofeed')];
+    const stock = state.stock[base.place];
+    if (feed && t.mag < AUTOFEED_BELOW && stock.ammo > 0) {
+      t.reload = (t.reload ?? feed) - 1;
+      if (t.reload <= 0) {
+        t.reload = undefined;
+        stock.ammo--;
+        t.mag = 1;
+      }
+    }
     if (t.cd > 0) {
       t.cd--;
       continue;
     }
-    // fires from its own magazine: ammo runners (civilians) keep it topped up
-    t.mag ??= 1;
-    if (t.mag < TURRET_AMMO - 1e-9) {
-      // autofeed perk: a belt from the base's stock reloads it after a while
-      const feed = AUTOFEED_TICKS[perk(state.perks, 'autofeed')];
-      const stock = state.stock[base.place];
-      if (!feed || stock.ammo <= 0) continue;
-      t.reload = (t.reload ?? feed) - 1;
-      if (t.reload > 0) continue;
-      t.reload = undefined;
-      stock.ammo--;
-      t.mag = 1;
-    }
+    if (t.mag < TURRET_AMMO - 1e-9) continue; // empty
     const c = tileCenter(map, t.tile);
     let target = null;
     let best = st.range;

@@ -12,7 +12,7 @@ import { tileCenter, tileIndex } from './nav';
 import type { World, Human, Base } from './world';
 import { log, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
 import { perk } from './perks';
-import { supplyTargets } from './supply';
+import { supplyTargets, selfFed } from './supply';
 import { turretStats, tentStats } from './turrets';
 import { clearedFloors } from './clearing';
 import { hasTech, currentTech, addResearch, RESEARCH_TICKS } from './research';
@@ -339,7 +339,7 @@ export function assignJobs(world: World) {
   const count: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0, supply: 0, mats: 0, research: 0 };
   const prev = new Map(workers.map((w) => [w.id, w.job]));
   const hasClinic = (base.sites ?? []).some((x) => x.kind === 'clinic' && x.mode !== 'off');
-  const supplyNeed = supplyTargets(world).length + ((base.turrets ?? []).some((t) => t.hp > 0) ? 1 : 0);
+  const supplyNeed = supplyTargets(world).length + ((base.turrets ?? []).some((t) => t.hp > 0) && !selfFed(world) ? 1 : 0);
   const want: Record<Job, number> = {
     train: -1, // training is started by trainMilitia, never handed out here
     farm: (1 - stock.food / CAP.food) * (0.6 + sols * 0.2),

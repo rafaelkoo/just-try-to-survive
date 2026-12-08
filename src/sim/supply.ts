@@ -1,6 +1,7 @@
 // Ammo runners: civilians with the 'supply' job take ammo from the base's stock (at the
 // main building's door) and carry it to soldiers in and around the base and to turrets.
 // Turrets only fire from their own magazine, so without runners they run dry.
+import { perk } from './perks';
 import { TILE } from './map';
 import { tileCenter } from './nav';
 import type { World, Human } from './world';
@@ -22,13 +23,18 @@ export interface SupplyTarget {
 }
 
 /** Soldiers near the base (inside its land or within 6 tiles of the main door) and turrets that need ammo. */
+/** Do the turrets reload themselves from the stock right now? */
+export const selfFed = (world: World) => perk(world.state.perks, 'autofeed') > 0 && (world.state.stock[world.state.base?.place ?? -1]?.ammo ?? 0) > 0;
+
 export function supplyTargets(world: World): SupplyTarget[] {
   const { state, map } = world;
   const base = state.base;
   if (!base) return [];
   const door = tileCenter(map, base.door);
   const out: SupplyTarget[] = [];
-  for (const t of base.turrets ?? []) {
+  // turrets on a belt (autofeed perk, ammo in stock) feed themselves: no runner needed
+  const belt = selfFed(world);
+  for (const t of belt ? [] : base.turrets ?? []) {
     if (t.hp <= 0) continue;
     const mag = t.mag ?? 1;
     if (mag >= TURRET_LOW) continue;

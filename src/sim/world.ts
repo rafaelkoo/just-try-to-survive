@@ -7,7 +7,7 @@ import { decideSoldier, actSoldier } from './ai';
 import { autoCommand } from './commander';
 import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads';
 import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedStats } from './classes';
-import { Job, Project, baseTick, assignJobs, fitOutRooms, normaliseBase, wallMax, towerAt } from './base';
+import { Job, Project, baseTick, assignJobs, fitOutRooms, advanceTurrets, normaliseBase, wallMax, towerAt } from './base';
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
 import { Perks, perk } from './perks';
 import type { TechId } from './research';
@@ -996,6 +996,7 @@ export function step(world: World): void {
     tentsTick(world);
     if (state.tick % 30 === 15) assignJobs(world);
     if (state.tick % 60 === 45) fitOutRooms(world);
+    if (state.tick % 240 === 100) advanceTurrets(world);
   }
 
   landDrops(world);

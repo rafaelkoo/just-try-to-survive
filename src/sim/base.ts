@@ -572,7 +572,9 @@ function trainMilitia(world: World) {
   // the AI's own rule: short of soldiers for the land it holds, one or two at a time
   // (not while the walls are broken: a trainee in a breached base just dies)
   const breached = state.barricades.some((w) => w.hp <= 0);
-  const aiWants = soldiersNow + incoming + training < soldiersWanted(world) && training === 0 && !breached;
+  // (a big zone runs more than one class at a time: one more for every 25 people)
+  const classes = 1 + Math.floor(civs.length / 25);
+  const aiWants = soldiersNow + incoming + training < soldiersWanted(world) && training < classes && !breached;
   if (!ordered && !aiWants) return;
   const militia = state.humans.filter((h) => h.kind === 'soldier' && h.militia).length;
   if (militia + training >= militiaCap(world)) return;
@@ -596,6 +598,7 @@ function trainMilitia(world: World) {
   function rank(h: Human) {
     const sk = skillOf(h);
     if (sk === 'guard') return 0;
+    if (!h.job) return 0.01; // resting with nothing to do: next after the former guards
     const cap = stockCap(world);
     const need: Record<string, number> = {
       farmer: 1 - stock.food / cap.food,
@@ -950,7 +953,56 @@ export function placeBuilding(world: World, kind: 'tower' | 'turret' | 'tent', t
   return null;
 }
 
-/** Player: fit out the next free floor of this owned building as a farm / workshop / clinic (paid now). */
+/** Why a turret can't be moved from `from` to `to` (null = it can). */
+export function moveProblem(world: World, from: number, to: number): string | null {
+  const { state, map } = world;
+  const base = state.base;
+  if (!base) return '未有據點';
+  if (!(base.turrets ?? []).some((t) => t.tile === from && t.hp > 0)) return '呢度冇用得嘅炮台';
+  if (!hasEngineer(world)) return '要有工程兵先搬得';
+  if (!buildableAt(world, to)) return `要搬去據點範圍或者外圍 ${OUTPOST} 格內嘅空地`;
+  if (state.barricades.some((b) => b.tile === to)) return '唔可以擺喺路障上面';
+  const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile), ...(base.turrets ?? []).filter((t) => t.tile !== from).map((t) => t.tile), ...(base.tents ?? []).map((t) => t.tile), ...(base.armory !== undefined ? [base.armory] : [])];
+  const x = to % map.w, y = Math.floor(to / map.w);
+  if (taken.some((o) => Math.max(Math.abs((o % map.w) - x), Math.abs(Math.floor(o / map.w) - y)) < 2)) return '太貼其他建築';
+  return null;
+}
+
+/**
+ * Move a turret: it is taken down and an engineer sets it up again at the new spot — half the work
+ * of a new one, no materials. (The player's order, or the commander bringing a turret the zone has
+ * outgrown back up to the wall line.)
+ */
+export function moveTurret(world: World, from: number, to: number, byPlayer = true): string | null {
+  const why = moveProblem(world, from, to);
+  if (why) return why;
+  const base = world.state.base!;
+  base.turrets = base.turrets!.filter((t) => t.tile !== from);
+  base.blueprints!.push({ tile: to, kind: 'turret', work: BUILD_WORK.turret / 2, paid: true, queued: true });
+  const c = tileCenter(world.map, to);
+  log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'moveTurret', player: byPlayer ? 1 : 0 } });
+  return null;
+}
+
+/** The commander: a turret left well behind the walls (the zone grew past it) goes forward to the line. */
+export function advanceTurrets(world: World) {
+  const { state, map } = world;
+  const base = state.base;
+  if (!base || !hasEngineer(world) || (base.blueprints ?? []).some((b) => b.kind === 'turret')) return;
+  const line = [...state.barricades.map((b) => b.tile), ...(base.blueprints ?? []).filter((b) => b.kind === 'wall').map((b) => b.tile)];
+  if (!line.length) return;
+  const far = (t: number) => {
+    const x = t % map.w, y = Math.floor(t / map.w);
+    let d = Infinity;
+    for (const w of line) d = Math.min(d, Math.max(Math.abs((w % map.w) - x), Math.abs(Math.floor(w / map.w) - y)));
+    return d;
+  };
+  const behind = (base.turrets ?? []).filter((t) => t.hp > 0 && world.territory[t.tile] === 1 && far(t.tile) > 5).sort((a, b) => far(b.tile) - far(a.tile))[0];
+  if (!behind) return;
+  const to = towerSite(world);
+  if (to >= 0 && far(to) <= 2) moveTurret(world, behind.tile, to, false);
+}
+
 /**
  * The civilians fit out work rooms themselves, several at a time, wherever the zone's buildings have
  * rooms standing empty: one for every trade with 3 or more people working outside for want of a room,
@@ -992,6 +1044,7 @@ export function fitOutRooms(world: World) {
   }
 }
 
+/** Fit out the next free floor of this owned building as a farm / workshop / clinic… (paid now). */
 export function placeIndoor(world: World, kind: SiteKind, place: number, byCivilians = false): string | null {
   const base = world.state.base;
   if (!base) return '未有據點';

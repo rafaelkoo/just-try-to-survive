@@ -44,7 +44,7 @@ import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map
 import { getRealMap, getRealMapAt, placeName, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
 import { PERKS, PERK_COST, MAX_PERK, PERK_CAT } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
+import { buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, moveTurret, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
 import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/territory';
 import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
@@ -291,8 +291,24 @@ function pauseFor(fn: (resume: () => void) => void) {
   });
 }
 
+let movingTurret = -1; // a turret picked up to be moved: the next tap on the map is where it goes
 function openDropMenu(x: number, y: number) {
   const s = world.state;
+  if (movingTurret >= 0) {
+    const to = tileIndex(world.map, x, y);
+    const w = world.map.w;
+    if (Math.max(Math.abs((to % w) - (movingTurret % w)), Math.abs(Math.floor(to / w) - Math.floor(movingTurret / w))) <= 1) {
+      movingTurret = -1;
+      hud.toast('唔搬喇');
+      return;
+    }
+    const err = moveTurret(world, movingTurret, to);
+    if (err) hud.toast(`✖ ${err}（再撳第二度，或者撳返炮台取消）`);
+    else hud.toast('🚚 炮台搬緊：工程兵會過去裝返');
+    if (!err || err === '呢度冇用得嘅炮台') movingTurret = -1;
+    dirty = true;
+    return;
+  }
   const drop = (what: PendingDrop['what'], label: string, cls: SoldierClass = 'rifle') => {
     if (orderAirdrop(world, what, x, y, cls)) {
       hud.toast(`✈️ ${label}空投途中`);
@@ -391,8 +407,24 @@ function openDropMenu(x: number, y: number) {
       resume,
     );
   };
+  // a turret under (or right beside) the finger?
+  const tx = tile % world.map.w, ty = Math.floor(tile / world.map.w);
+  const turretHere = (s.base?.turrets ?? []).find((t) => t.hp > 0 && Math.max(Math.abs((t.tile % world.map.w) - tx), Math.abs(Math.floor(t.tile / world.map.w) - ty)) <= 1);
   pauseFor((resume) => {
     const buttons = [
+      ...(turretHere
+        ? [
+            {
+              label: '🚚 搬呢座炮台去第二度',
+              primary: true,
+              onClick: () => {
+                movingTurret = turretHere.tile;
+                hud.showTicker('🚚 撳地圖揀炮台嘅新位置（據點範圍或者外圍空地）');
+                resume();
+              },
+            },
+          ]
+        : []),
       ...(s.base ? [{ label: '🏠 據點詳情', onClick: () => openBase(resume) }] : []),
       ...(onLand ? [{ label: world.territory[tile] ? '🔨 喺度起建築' : '🔨 喺呢塊空地起（據點外圍）', onClick: () => buildHere(resume) }] : []),
       ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace) && clearedFloors(world, basePlace) < placeFloors(world.map.places[basePlace])

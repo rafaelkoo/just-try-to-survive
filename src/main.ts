@@ -49,7 +49,7 @@ import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/t
 import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
 import { canSend } from './sim/expedition';
-import { Campaign, DISTRICTS, LINKS, newCampaign, canAttack, afterBattle, startingCarry, districtLevel, held, factionOf } from './sim/campaign';
+import { Campaign, DISTRICTS, LINKS, LINES, lineHeld, newCampaign, canAttack, afterBattle, startingCarry, districtLevel, held, factionOf } from './sim/campaign';
 import { eventText, eventChoices, chooseEvent, commanderPick, mood, FACTION_ICON } from './sim/events';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta, listRealMaps, deleteRealMap } from './save/save';
@@ -1440,18 +1440,28 @@ const OWNER_LABEL: Record<string, string> = { dead: '🧟 喪屍', player: '🟢
 let campPick = -1;
 function openCampaign() {
   menuOpen = true;
+  if (meta.campaign && meta.campaign.owner.length !== DISTRICTS.length) meta.campaign = undefined; // an older war map: start afresh
   const c = (meta.campaign ??= newCampaign());
   const box = el('div');
   // a fight still going on?
   const live = world && world.state.campaign !== undefined && world.state.campaign === c.fighting && world.state.phase !== 'over';
   const map = el('div', 'cmap');
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 100 104');
+  svg.setAttribute('viewBox', '0 0 100 114');
   svg.setAttribute('preserveAspectRatio', 'none');
-  for (const [a, b] of LINKS) {
+  // tracks in their line's colour; two lines between the same pair of stations run side by side
+  const seen = new Map<string, number>();
+  for (const [a, b, li] of LINKS) {
+    const key = `${Math.min(a, b)}-${Math.max(a, b)}`;
+    const k = seen.get(key) ?? 0;
+    seen.set(key, k + 1);
+    const A = DISTRICTS[a], B = DISTRICTS[b];
+    const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+    const ox = (-(B.y - A.y) / len) * k * 1.3, oy = ((B.x - A.x) / len) * k * 1.3;
     const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    l.setAttribute('x1', String(DISTRICTS[a].x)); l.setAttribute('y1', String(DISTRICTS[a].y + 2));
-    l.setAttribute('x2', String(DISTRICTS[b].x)); l.setAttribute('y2', String(DISTRICTS[b].y + 2));
+    l.setAttribute('x1', String(A.x + ox)); l.setAttribute('y1', String(A.y + 3 + oy));
+    l.setAttribute('x2', String(B.x + ox)); l.setAttribute('y2', String(B.y + 3 + oy));
+    l.setAttribute('stroke', LINES[li].color);
     l.setAttribute('class', c.owner[a] === 'player' && c.owner[b] === 'player' ? 'mine' : '');
     svg.append(l);
   }
@@ -1460,7 +1470,7 @@ function openCampaign() {
     const o = c.owner[i];
     const n = el('button', `cnode o-${o}${i === campPick ? ' sel' : ''}${!canAttack(c, i) ? ' can' : ''}${c.fighting === i ? ' fight' : ''}`, d.name);
     n.style.left = `${d.x}%`;
-    n.style.top = `${((d.y + 2) / 104) * 100}%`;
+    n.style.top = `${((d.y + 3) / 114) * 100}%`;
     n.onclick = () => {
       campPick = i;
       openCampaign();
@@ -1468,7 +1478,7 @@ function openCampaign() {
     map.append(n);
   });
   box.append(map);
-  box.append(el('div', 'muted', '綠 你 · 灰 喪屍 · 黃 商隊 · 藍 倖存者營 · 紫 匪幫 · 啡 守軍 · 白框 = 打得'));
+  box.append(el('div', 'muted', '站嘅顏色：綠 你 · 灰 喪屍 · 黃 商隊 · 藍 倖存者營 · 紫 匪幫 · 啡 守軍 · 白框 = 打得'));
   // the picked district
   const buttons: { label: string; primary?: boolean; disabled?: boolean; onClick: () => void }[] = [];
   if (campPick >= 0) {
@@ -1485,9 +1495,18 @@ function openCampaign() {
   const news = el('div', 'cnews');
   for (const n of c.news.slice(0, 5)) news.append(el('div', 'muted', n));
   box.append(news);
+  // the lines: hold one end to end and its trains run
+  const lbox = el('div', 'clines');
+  for (const l of LINES) {
+    const n = lineHeld(c, l);
+    const chip = el('span', n === l.stops.length ? 'cline on' : 'cline', `${l.name} ${n}/${l.stops.length}${n === l.stops.length ? ' 🚆' : ''}`);
+    chip.style.borderColor = l.color;
+    lbox.append(chip);
+  }
+  box.append(el('div', 'muted', '成條綫都係你嘅 = 通車 🚆：每條通車嘅綫，下一仗多 15 木同 1 個步兵（最多 3 個）。'), lbox);
   for (const f of c.factions) {
     const n = c.owner.filter((o) => o === f.kind).length;
-    box.append(el('div', 'line', `${FACTION_ICON[f.kind]} ${f.name}　${n ? `${n} 區` : '已經冇地盤'}　${mood(f.rel)}（${f.rel > 0 ? '+' : ''}${f.rel}）`));
+    box.append(el('div', 'line', `${FACTION_ICON[f.kind]} ${f.name}　${n ? `${n} 站` : '已經冇地盤'}　${mood(f.rel)}（${f.rel > 0 ? '+' : ''}${f.rel}）`));
   }
   buttons.push({
     label: '🗑 重新開始戰役',
@@ -1498,7 +1517,7 @@ function openCampaign() {
       ]),
   });
   buttons.push({ label: '返回', onClick: () => startScreen(!!world, world ? `第 ${gameClock(world.state.tick).day} 日` : '') });
-  hud.sheet(c.won ? '🎉 香港光復！' : `🗺 香港戰役　${held(c)}/${DISTRICTS.length} 區`, c.won ? '成個香港都係你嘅。可以重新開始一場新戰役。' : held(c) ? '揀一個貼住你地盤嘅區進攻。每打一仗，其他勢力都會行一步。' : '揀一個喪屍佔嘅區做第一個落腳點。', buttons, box);
+  hud.sheet(c.won ? '🎉 香港光復！' : `🗺 香港戰役　${held(c)}/${DISTRICTS.length} 站`, c.won ? '成個香港都係你嘅。可以重新開始一場新戰役。' : held(c) ? '沿住鐵路打：揀一個同你嘅站相連嘅站進攻。每打一仗，其他勢力都會行一步。' : '揀一個喪屍佔嘅站做第一個落腳點。', buttons, box);
 }
 
 /** Fight for a district: its real streets if they can be fetched, a generated city if not. */
@@ -1517,12 +1536,7 @@ async function campaignBattle(i: number) {
   menuOpen = true;
   hud.showTicker(`🗺 準備${d.name}嘅地圖…`);
   try {
-    let key: string;
-    try {
-      key = await getRealMap(d.q, d.name, (t) => hud.showTicker(`🗺 ${t}`));
-    } catch {
-      key = await getRealMapAt(d.lat, d.lon, d.name, (t) => hud.showTicker(`🗺 ${t}`));
-    }
+    const key = await getRealMapAt(d.lat, d.lon, d.name, (t) => hud.showTicker(`🗺 ${t}`));
     await go('real', key);
   } catch (e) {
     const kinds = availableMaps(meta);

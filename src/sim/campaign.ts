@@ -1,4 +1,4 @@
-// The war for Hong Kong (the Total War layer): a map of districts, each held by the dead, by one of
+// The war for Hong Kong (the Total War layer): a map of railway stations, each held by the dead, by one of
 // the four other groups, or by the player. The player picks a district next to one he holds and
 // fights for it — that fight is the game as it always was. Between fights the other groups move:
 // they spread into empty districts, raiders strike at the player's, allies send supplies.
@@ -10,52 +10,50 @@ export type Owner = 'dead' | 'player' | FactionKind;
 
 export interface District {
   name: string;
-  q: string; // what to ask the map search for
   lat: number;
   lon: number;
-  x: number; // place on the schematic map, 0–100
-  y: number;
+  x: number; // place on the war map, 0–100
+  y: number; // 0–112
 }
 
-/** Hong Kong, as 23 districts on a schematic map (north at the top). */
-export const DISTRICTS: District[] = [
-  { name: '上水', q: 'Sheung Shui, Hong Kong', lat: 22.502, lon: 114.128, x: 55, y: 3 },
-  { name: '元朗', q: 'Yuen Long, Hong Kong', lat: 22.445, lon: 114.022, x: 22, y: 12 },
-  { name: '大埔', q: 'Tai Po, Hong Kong', lat: 22.45, lon: 114.168, x: 66, y: 14 },
-  { name: '屯門', q: 'Tuen Mun, Hong Kong', lat: 22.391, lon: 113.977, x: 9, y: 25 },
-  { name: '荃灣', q: 'Tsuen Wan, Hong Kong', lat: 22.371, lon: 114.114, x: 27, y: 31 },
-  { name: '沙田', q: 'Sha Tin, Hong Kong', lat: 22.3817, lon: 114.1877, x: 64, y: 29 },
-  { name: '葵涌', q: 'Kwai Chung, Hong Kong', lat: 22.357, lon: 114.128, x: 34, y: 42 },
-  { name: '東涌', q: 'Tung Chung, Hong Kong', lat: 22.289, lon: 113.941, x: 9, y: 58 },
-  { name: '深水埗', q: 'Sham Shui Po, Hong Kong', lat: 22.3303, lon: 114.1622, x: 44, y: 51 },
-  { name: '黃大仙', q: 'Wong Tai Sin, Hong Kong', lat: 22.342, lon: 114.1935, x: 70, y: 43 },
-  { name: '九龍城', q: 'Kowloon City, Hong Kong', lat: 22.3283, lon: 114.19, x: 62, y: 54 },
-  { name: '旺角', q: 'Mong Kok, Hong Kong', lat: 22.3193, lon: 114.1694, x: 47, y: 61 },
-  { name: '觀塘', q: 'Kwun Tong, Hong Kong', lat: 22.312, lon: 114.225, x: 81, y: 56 },
-  { name: '將軍澳', q: 'Tseung Kwan O, Hong Kong', lat: 22.308, lon: 114.26, x: 90, y: 64 },
-  { name: '油麻地', q: 'Yau Ma Tei, Hong Kong', lat: 22.308, lon: 114.17, x: 45, y: 71 },
-  { name: '紅磡', q: 'Hung Hom, Hong Kong', lat: 22.305, lon: 114.185, x: 62, y: 68 },
-  { name: '尖沙咀', q: 'Tsim Sha Tsui, Hong Kong', lat: 22.2976, lon: 114.1722, x: 50, y: 80 },
-  { name: '西環', q: 'Kennedy Town, Hong Kong', lat: 22.283, lon: 114.128, x: 20, y: 89 },
-  { name: '中環', q: 'Central, Hong Kong', lat: 22.2819, lon: 114.1581, x: 36, y: 91 },
-  { name: '灣仔', q: 'Wan Chai, Hong Kong', lat: 22.277, lon: 114.173, x: 51, y: 92 },
-  { name: '銅鑼灣', q: 'Causeway Bay, Hong Kong', lat: 22.28, lon: 114.184, x: 66, y: 90 },
-  { name: '北角', q: 'North Point, Hong Kong', lat: 22.291, lon: 114.2, x: 81, y: 84 },
-  { name: '香港仔', q: 'Aberdeen, Hong Kong', lat: 22.248, lon: 114.153, x: 38, y: 100 },
+// The war map is Hong Kong's railway: 35 of its stations, joined the way the trains run. (Our own
+// drawing of the network — the stations and which line serves them are facts; the layout is ours.)
+const ST: [string, number, number, number, number][] = [
+  ['上水', 22.5012, 114.128, 62, 4], ['大埔墟', 22.4445, 114.1705, 64, 14], ['沙田', 22.3826, 114.1869, 63, 26], ['大圍', 22.3728, 114.1786, 58, 35],
+  ['馬鞍山', 22.4249, 114.2318, 83, 22], ['元朗', 22.446, 114.0347, 20, 10], ['屯門', 22.3949, 113.9731, 9, 22], ['荃灣', 22.3737, 114.1177, 24, 34],
+  ['青衣', 22.3585, 114.1077, 20, 46], ['東涌', 22.2892, 113.9414, 8, 58], ['荔景', 22.3484, 114.1262, 32, 42], ['美孚', 22.3377, 114.138, 37, 50],
+  ['深水埗', 22.3307, 114.1623, 45, 57], ['南昌', 22.3268, 114.1537, 35, 63], ['九龍塘', 22.337, 114.176, 55, 47], ['黃大仙', 22.3417, 114.1939, 73, 40],
+  ['鑽石山', 22.34, 114.2015, 80, 49], ['啟德', 22.3305, 114.1994, 72, 59], ['觀塘', 22.3122, 114.2263, 86, 59], ['油塘', 22.2978, 114.237, 86, 71],
+  ['調景嶺', 22.3044, 114.2528, 92, 80], ['將軍澳', 22.3074, 114.26, 90, 65], ['旺角', 22.3193, 114.1694, 49, 65], ['油麻地', 22.313, 114.1706, 49, 73],
+  ['柯士甸', 22.3046, 114.1667, 36, 79], ['紅磡', 22.3029, 114.1816, 63, 74], ['尖沙咀', 22.2976, 114.1722, 50, 82], ['堅尼地城', 22.2812, 114.1288, 16, 95],
+  ['中環', 22.282, 114.1578, 33, 94], ['金鐘', 22.2793, 114.1645, 46, 96], ['灣仔', 22.2775, 114.1731, 58, 96], ['銅鑼灣', 22.2803, 114.185, 71, 91],
+  ['北角', 22.2913, 114.2005, 79, 87], ['柴灣', 22.2646, 114.2371, 93, 95], ['黃竹坑', 22.248, 114.1681, 46, 108],
 ];
+export const DISTRICTS: District[] = ST.map(([name, lat, lon, x, y]) => ({ name, lat, lon, x, y }));
 
-const ROADS: [string, string][] = [
-  ['上水', '元朗'], ['上水', '大埔'], ['大埔', '沙田'], ['元朗', '屯門'], ['屯門', '荃灣'], ['元朗', '荃灣'],
-  ['荃灣', '葵涌'], ['荃灣', '沙田'], ['荃灣', '東涌'], ['葵涌', '深水埗'], ['沙田', '黃大仙'], ['沙田', '九龍城'],
-  ['深水埗', '旺角'], ['深水埗', '九龍城'], ['黃大仙', '九龍城'], ['黃大仙', '觀塘'], ['九龍城', '觀塘'], ['九龍城', '紅磡'],
-  ['旺角', '九龍城'], ['旺角', '油麻地'], ['油麻地', '紅磡'], ['油麻地', '尖沙咀'], ['紅磡', '尖沙咀'], ['觀塘', '將軍澳'],
-  ['尖沙咀', '中環'], ['尖沙咀', '灣仔'], ['紅磡', '銅鑼灣'], ['觀塘', '北角'], ['西環', '中環'], ['中環', '灣仔'],
-  ['灣仔', '銅鑼灣'], ['銅鑼灣', '北角'], ['西環', '香港仔'], ['灣仔', '香港仔'],
+export interface Line {
+  name: string;
+  color: string;
+  stops: string[];
+}
+/** The lines, with the stations of ours they call at, in order. */
+export const LINES: Line[] = [
+  { name: '荃灣綫', color: '#e2231a', stops: ['荃灣', '荔景', '美孚', '深水埗', '旺角', '油麻地', '尖沙咀', '金鐘', '中環'] },
+  { name: '觀塘綫', color: '#00a040', stops: ['油麻地', '旺角', '九龍塘', '黃大仙', '鑽石山', '觀塘', '油塘', '調景嶺'] },
+  { name: '港島綫', color: '#0075c2', stops: ['堅尼地城', '中環', '金鐘', '灣仔', '銅鑼灣', '北角', '柴灣'] },
+  { name: '將軍澳綫', color: '#7d499d', stops: ['北角', '油塘', '調景嶺', '將軍澳'] },
+  { name: '東鐵綫', color: '#5eb7e8', stops: ['金鐘', '紅磡', '九龍塘', '大圍', '沙田', '大埔墟', '上水'] },
+  { name: '屯馬綫', color: '#9c2e00', stops: ['屯門', '元朗', '美孚', '南昌', '柯士甸', '紅磡', '啟德', '鑽石山', '大圍', '馬鞍山'] },
+  { name: '東涌綫', color: '#f3982d', stops: ['中環', '柯士甸', '南昌', '荔景', '青衣', '東涌'] },
+  { name: '南港島綫', color: '#b5bd00', stops: ['金鐘', '黃竹坑'] },
 ];
 const idx = (n: string) => DISTRICTS.findIndex((d) => d.name === n);
-/** Roads, tunnels and ferries between districts, as index pairs. */
-export const LINKS: [number, number][] = ROADS.map(([a, b]) => [idx(a), idx(b)]);
-export const neighbours = (i: number) => LINKS.filter(([a, b]) => a === i || b === i).map(([a, b]) => (a === i ? b : a));
+/** Track between neighbouring stations: [a, b, line]. */
+export const LINKS: [number, number, number][] = LINES.flatMap((l, li) => l.stops.slice(1).map((s, k) => [idx(l.stops[k]), idx(s), li] as [number, number, number]));
+export const neighbours = (i: number) => [...new Set(LINKS.filter(([a, b]) => a === i || b === i).map(([a, b]) => (a === i ? b : a)))];
+/** How many of a line's stations the player holds, and whether that is all of them (the trains run). */
+export const lineHeld = (c: Campaign, l: Line) => l.stops.filter((s) => c.owner[idx(s)] === 'player').length;
+export const linesRunning = (c: Campaign) => LINES.filter((l) => lineHeld(c, l) === l.stops.length);
 
 export interface Campaign {
   owner: Owner[]; // per district
@@ -89,10 +87,10 @@ export function newCampaign(): Campaign {
       if (next.length) owner[pickOne(next)] = k;
     }
   };
-  seed('raiders', 3);
-  seed('survivors', 2);
-  seed('traders', 2);
-  seed('army', 1);
+  seed('raiders', 4);
+  seed('survivors', 3);
+  seed('traders', 3);
+  seed('army', 2);
   return {
     owner,
     factions: [
@@ -102,7 +100,7 @@ export function newCampaign(): Campaign {
       { kind: 'army', name: pickOne(NAMES.army), rel: rnd(31) - 5, met: true },
     ],
     turn: 0,
-    news: ['香港淪陷。揀一個喪屍佔咗嘅區落腳，由嗰度開始收復。'],
+    news: ['香港淪陷。揀一個喪屍佔咗嘅站落腳，沿住鐵路一站一站收復。'],
   };
 }
 
@@ -115,14 +113,14 @@ export const factionOf = (c: Campaign, k: Owner) => c.factions.find((f) => f.kin
  */
 export function canAttack(c: Campaign, i: number): string | null {
   const o = c.owner[i];
-  if (o === 'player') return '呢區已經係你嘅';
-  if (!held(c)) return o === 'dead' ? null : '第一仗要揀喪屍佔嘅區';
+  if (o === 'player') return '呢個站已經係你嘅';
+  if (!held(c)) return o === 'dead' ? null : '第一仗要揀喪屍佔嘅站';
   const near = neighbours(i).some((j) => c.owner[j] === 'player' || (c.owner[j] !== 'dead' && (factionOf(c, c.owner[j])?.rel ?? -99) >= 15));
-  return near ? null : '要貼住你嘅區（或者友善勢力嘅區，佢哋肯借路）';
+  return near ? null : '要同你嘅站相連（或者同友善勢力嘅站相連，佢哋肯借路）';
 }
 
 /** How much worse the dead are here: every district held draws more of them. */
-export const districtLevel = (c: Campaign) => held(c);
+export const districtLevel = (c: Campaign) => Math.round(held(c) * 0.4); // +15% for every 2–3 stations held
 
 function say(c: Campaign, line: string) {
   c.news.unshift(line);
@@ -193,8 +191,12 @@ function worldTurn(c: Campaign) {
   }
 }
 
-/** What the player starts the next fight with, on top of the usual: veterans, stores, allies' gifts, and 4 wood per district held. */
+/**
+ * What the player starts the next fight with, on top of the usual: veterans, stores, allies' gifts,
+ * 4 wood per station held — and for every line he holds end to end, the trains bring 15 wood and a rifleman.
+ */
 export function startingCarry(c: Campaign): Carry {
   const base = c.carry ?? { classes: [], wood: 0, metal: 0, brick: 0 };
-  return { ...base, wood: base.wood + (c.gift ?? 0) + 4 * held(c) };
+  const lines = linesRunning(c).length;
+  return { ...base, classes: [...base.classes, ...Array(Math.min(3, lines)).fill('rifle')], wood: base.wood + (c.gift ?? 0) + 4 * held(c) + 15 * lines };
 }

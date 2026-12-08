@@ -429,6 +429,8 @@ function gain(h: Human, need: Need) {
   else h.meds++;
 }
 
+const KITE = 2.2 * TILE; // closer than this, a soldier in the open backs away while shooting
+
 export function actSoldier(world: World, h: Human) {
   const { state, map } = world;
   if (h.shootCd > 0) h.shootCd--;
@@ -440,15 +442,39 @@ export function actSoldier(world: World, h: Human) {
   switch (h.action) {
     case 'fight': {
       const cls = statsOf(world, h);
-      // snipers pick the toughest zombie in range; everyone else the closest
+      // snipers pick the toughest zombie in range; everyone else the closest —
+      // unless a bloater is coming: that one is shot while it is still far enough off to burst harmlessly
       const range = cls.range + towerBonus(world, h);
       let target = z && d <= range ? z : null;
       if (h.cls === 'sniper') {
         for (const o of state.zombies) {
           if (o.hp > (target?.hp ?? 0) && Math.hypot(o.x - h.x, o.y - h.y) <= range) target = o;
         }
+      } else {
+        let bd = Infinity;
+        for (const o of state.zombies) {
+          if (o.kind !== 'bomber' || o.hp <= 0) continue;
+          const od = Math.hypot(o.x - h.x, o.y - h.y);
+          if (od <= range && od > 2 * TILE && od < bd) (bd = od), (target = o);
+        }
       }
       if (target) shoot(world, h, target);
+      // give ground: with the dead nearly on him and no wall between, a soldier backs off as he fires
+      // (never off a tower or a nest, and not from behind standing walls with the dead still outside)
+      if (z && d < KITE && !towerAt(world, h) && !(insideBase(world, h.x, h.y) && !insideBase(world, z.x, z.y) && wallCoverage(world) >= 0.8)) {
+        const ux = (h.x - z.x) / (d || 1), uy = (h.y - z.y) / (d || 1);
+        const step = SPEED.soldier * 0.7;
+        // straight back if the ground allows, else slide to one side
+        for (const [dx, dy] of [[ux, uy], [ux * 0.5 - uy * 0.87, uy * 0.5 + ux * 0.87], [ux * 0.5 + uy * 0.87, uy * 0.5 - ux * 0.87]]) {
+          const nx = h.x + dx * step, ny = h.y + dy * step;
+          const t = tileIndex(map, nx, ny);
+          if (nx < 2 || ny < 2 || nx > map.w * TILE - 2 || ny > map.h * TILE - 2 || !walkableTile(map, t)) continue;
+          h.x = nx;
+          h.y = ny;
+          h.path = [];
+          break;
+        }
+      }
       break;
     }
 

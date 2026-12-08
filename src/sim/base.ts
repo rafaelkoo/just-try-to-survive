@@ -413,7 +413,8 @@ export function assignJobs(world: World) {
   // another room). Whoever is left over rests indoors instead of milling about in the street.
   const down = state.barricades.filter((b) => b.hp <= 0).length;
   const room = (j: Job) => sites.filter((x) => SITE_JOB[x.kind] === j && x.mode !== 'off').length * SITE_SLOTS + 4;
-  const most: Record<Job, number> = { train: 0, build: 3 + blueprints + down + Math.ceil(wallsHurt / 2), supply: supplyNeed + 1, farm: room('farm'), ammo: room('ammo'), med: room('med'), mats: room('mats'), research: room('research') };
+  // (runners: one serves about three soldiers, and never a crowd of them)
+  const most: Record<Job, number> = { train: 0, build: 3 + blueprints + down + Math.ceil(wallsHurt / 2), supply: Math.min(Math.ceil(supplyNeed / 3) + (supplyNeed ? 1 : 0), 2 + Math.floor(sols / 10)), farm: room('farm'), ammo: room('ammo'), med: room('med'), mats: room('mats'), research: room('research') };
   for (const w of rest) {
     const own = SKILL_JOB[skillOf(w)];
     const siteFree = (j: Job) => sites.some((x) => SITE_JOB[x.kind] === j && x.mode === 'auto' && (free.get(x.tile) ?? 0) > 0);
@@ -736,7 +737,10 @@ function buildOrder(world: World) {
     // (planned is enough, and waived where there is nowhere left to stand one). Once it has enough
     // buildings to free the district it stops taking more and puts its soldiers into clearing them.
     // (Tried: no growth until every building held is opened up — the zone stalled at 8–9 buildings.)
-    const towersOk = (base.towers?.length ?? 0) >= blocks + 1 || towersPlanned(world) >= blocks + 1 || towerSite(world) < 0; // (planned counts: one at a far door can wait for a quiet hour)
+    // (real cities: half as many — a tower at a far door, out in the open, takes days to get built —
+    //  and sniper nests and towers still on paper count)
+    const haveTowers = (base.towers?.length ?? 0) + (base.blueprints ?? []).filter((b) => b.kind === 'tower').length;
+    const towersOk = haveTowers >= (world.map.real ? Math.ceil((blocks + 1) / 2) : blocks + 1) || (base.towers?.length ?? 0) >= blocks + 1 || towerSite(world) < 0; // (planned counts: one at a far door can wait for a quiet hour)
     const left = liberateLeft(world);
     const canHoldMore = soldiersNow >= (rich ? blocks + 2 : 2 * blocks) && towersOk && (left.buildings > 0 || !!state.liberated);
     const waiting = state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length - baseCapacity(world);

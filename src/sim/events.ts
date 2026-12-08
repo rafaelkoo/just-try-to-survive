@@ -7,6 +7,7 @@ import type { World } from './world';
 import { log, makeHuman, addSoldier, gameClock, isNight, spawnPack, TICKS_PER_DAY } from './world';
 import { tileCenter } from './nav';
 import { addResearch } from './research';
+import { soldiersWanted, stockCap } from './base';
 
 export type FactionKind = 'traders' | 'survivors' | 'raiders' | 'army';
 export interface Faction {
@@ -140,31 +141,61 @@ export function eventChoices(world: World, ev: RadioEvent): Choice[] {
   }
 }
 
-/** What the commander would answer. */
+/**
+ * What the commander would answer. He weighs how strong the zone is (soldiers against what the land
+ * needs, walls standing, the dead nearby), what the stores are shortest of, and what the group will
+ * think of it afterwards.
+ */
 export function commanderPick(world: World, ev: RadioEvent): number {
-  const base = world.state.base!;
+  const { state } = world;
+  const base = state.base!;
   const st = stockOf(world);
+  const cap = stockCap(world);
   const ch = eventChoices(world, ev);
   const wood = base.materials ?? 0;
+  const f = ensureFactions(world)[ev.faction];
+  const sols = state.humans.filter((h) => h.kind === 'soldier');
+  const fit = sols.filter((s) => s.hp > 0.6 && s.ammo > 0.4).length;
+  const short = soldiersWanted(world) - sols.length; // > 0: fewer soldiers than the land needs
+  const breached = state.barricades.some((b) => b.hp <= 0);
+  const door = tileCenter(world.map, base.door);
+  const deadNear = state.zombies.filter((z) => Math.hypot(z.x - door.x, z.y - door.y) < 14 * 16).length;
+  const strong = short <= 0 && !breached;
   switch (ev.kind) {
     case 'trade': {
-      if (wood < ev.cost * 2) return 3; // keep the wood for building
-      const low = st.ammo <= st.med ? 0 : 1;
-      return (base.metal ?? 0) < 6 ? 2 : low;
+      // with wood to spare, buy whatever the stores are shortest of; metal when a plan is waiting on it
+      if (wood < ev.cost * 2) return 3;
+      const ammo = st.ammo / cap.ammo, med = st.med / cap.med;
+      if ((base.metal ?? 0) < 8) return 2;
+      if (Math.min(ammo, med) > 0.8) return wood >= ev.cost * 6 ? 2 : 3; // full up: metal if rolling in wood, else keep it
+      return ammo <= med ? 0 : 1;
     }
-    case 'refugees':
-      return st.food >= 2 + civs(world) / 6 ? 0 : st.food >= 1 ? 1 : 2;
+    case 'refugees': {
+      // people are worth having while there is food; the risk of one of them turning indoors is only
+      // worth running with soldiers at hand to deal with it
+      const fed = st.food >= 2 + civs(world) / 6;
+      if (!fed) return st.food >= 1 ? 1 : 2;
+      return fit >= 3 || gameClock(state.tick).day < 4 ? 0 : 1;
+    }
     case 'distress':
-      return ch[0].ok && !isNight(world.state.tick) ? 0 : 1;
+      // only from a position of strength: daylight, walls whole, the dead not at the door, soldiers to spare
+      return ch[0].ok && !isNight(state.tick) && !breached && deadNear < 12 && fit >= 5 ? 0 : 1;
     case 'tribute':
-      return ch[0].ok && wood >= ev.cost * 2 ? 0 : 1;
-    case 'airdrop':
-      return st.ammo <= st.med && st.ammo <= st.food ? 0 : st.med <= st.food ? 1 : 2;
+      // pay when it is cheap for us, or when we could not take the raid; a strong zone short of wood tells them where to go
+      if (!ch[0].ok) return 1;
+      if (wood >= ev.cost * 2) return 0;
+      return strong ? 1 : 0;
+    case 'airdrop': {
+      const r = [st.ammo / cap.ammo, st.med / cap.med, st.food / cap.food];
+      return r.indexOf(Math.min(...r));
+    }
     case 'scientist':
       return ch[0].ok && st.food >= ev.cost + 2 ? 0 : 1;
     case 'merc':
-      return ch[0].ok && (base.metal ?? 0) >= ev.cost + 6 ? 0 : 1;
+      // a rifle for hire is worth the metal when the zone is short of soldiers, or has metal lying about
+      return ch[0].ok && (short > 0 ? (base.metal ?? 0) >= ev.cost : (base.metal ?? 0) >= ev.cost * 3) ? 0 : 1;
     default:
+      void f;
       return 0;
   }
 }

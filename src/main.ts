@@ -49,6 +49,7 @@ import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/t
 import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
 import { canSend } from './sim/expedition';
+import { eventText, eventChoices, chooseEvent, commanderPick, mood, FACTION_ICON } from './sim/events';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta, listRealMaps, deleteRealMap } from './save/save';
 
@@ -202,6 +203,12 @@ function frame(now: number) {
     if (now - lastSave > AUTOSAVE_MS) void save('auto');
   }
   if (world.state.phase === 'over' && !overShown && !menuOpen) showResult();
+  // a radio call: stop the clock and ask (unless the commander takes the calls)
+  if (world.state.phase === 'play' && !menuOpen) {
+    world.state.radioAuto = !!settings.radioAuto;
+    const ev = world.state.event;
+    if (ev && !settings.radioAuto && ev.tick !== eventShown) showEvent();
+  }
 
   if (selectedId >= 0 && now - lastPanel > 250) {
     lastPanel = now;
@@ -779,6 +786,44 @@ function liberateText() {
   return `🏘 大廈 ${n}/${liberateNeed(world)}${left.unsafe ? `，${left.unsafe} 座未清` : ''}（夠數、清晒、守 24h = 解放）`;
 }
 
+let eventShown = -1;
+/** A radio call from one of the other groups: the game waits while the player answers. */
+function showEvent() {
+  const ev = world.state.event!;
+  eventShown = ev.tick;
+  const { title, text } = eventText(world, ev);
+  const ch = eventChoices(world, ev);
+  menuOpen = true;
+  const done = (i: number) => {
+    chooseEvent(world, i);
+    menuOpen = false;
+    dirty = true;
+    updateTopbar();
+    checkNewLog();
+  };
+  hud.sheet(
+    title,
+    text,
+    [
+      ...ch.map((c, i) => ({ label: c.ok ? c.label : `${c.label}　✖ ${c.note}`, disabled: !c.ok, primary: i === 0 && c.ok, onClick: () => done(i) })),
+      {
+        label: '🤖 以後都交畀指揮官答',
+        onClick: () => {
+          settings.radioAuto = true;
+          void saveSettings(settings);
+          world.state.radioAuto = true;
+          hud.toast('指揮官會自己答電台（據點詳情可以改返）');
+          done(commanderPick(world, ev));
+        },
+      },
+    ],
+    undefined,
+    () => {
+      menuOpen = false; // closed without answering: the commander settles it in a few hours
+    },
+  );
+}
+
 function goEndless() {
   continueEndless(world);
   overShown = false;
@@ -932,6 +977,21 @@ function openBase(back: () => void) {
       row.append(btn);
     }
     rs.append(row);
+  }
+  // the other groups
+  const fs = (s.factions ?? []).filter((f) => f.met);
+  const fsec = section('📻 其他勢力');
+  if (!fs.length) fsec.append(el('div', 'muted', '未有人搵過你。每一兩日會有人經電台搵你：商隊、想加入嘅人、求救、勒索…你點答會影響佢哋之後點對你。'));
+  for (const f of fs) fsec.append(el('div', 'line', `${FACTION_ICON[f.kind]} ${f.name}　${mood(f.rel)}（${f.rel > 0 ? '+' : ''}${f.rel}）`));
+  if (s.raidAt !== undefined) fsec.append(el('div', 'line', '⚠️ 你拒絕咗勒索：今晚 10 點會有人嚟搞事'));
+  {
+    const btn = el('button', 'btn', settings.radioAuto ? '🤖 電台：指揮官答（撳一下改做自己答）' : '🙋 電台：自己答（撳一下交畀指揮官）');
+    btn.onclick = () => {
+      settings.radioAuto = !settings.radioAuto;
+      void saveSettings(settings);
+      openBase(back);
+    };
+    fsec.append(btn);
   }
   const ex = s.expedition;
   const es = section('🚙 遠征');

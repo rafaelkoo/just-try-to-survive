@@ -87,6 +87,7 @@ export interface Settings {
   view: 'top2d' | 'iso25d' | 'drone3d'; // camera tilt preset
   dark: number; // night darkness 0–1
   weather: boolean; // rain, storms and lightning
+  radioAuto?: boolean; // the commander answers the radio calls
 }
 
 export const DEFAULT_SETTINGS: Settings = { fps: 30, debug: false, auto: true, view: 'drone3d', dark: 0.88, weather: true };

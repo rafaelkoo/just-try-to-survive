@@ -13,6 +13,7 @@ import { Perks, perk } from './perks';
 import type { TechId } from './research';
 import { hasTech, holdTick } from './research';
 import { expeditionTick, awaySoldiers } from './expedition';
+import { eventsTick, Faction, RadioEvent } from './events';
 import type { Expedition } from './expedition';
 import { initInfested, infestTick, shelterFor } from './infest';
 import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
@@ -248,6 +249,12 @@ export interface WorldState {
   expedition?: Expedition; // squad away from the map
   won?: boolean; // the vaccine was finished
   freedCounted?: boolean; // this district is already in the all-time count
+  factions?: Faction[]; // the other groups out there, and how they feel about the zone
+  event?: RadioEvent; // a radio call waiting for an answer
+  nextEvent?: number; // tick of the next call
+  lastEvent?: string; // kind of the last call (no repeats)
+  raidAt?: number; // tick a refused tribute comes due
+  radioAuto?: boolean; // the commander answers the radio
   liberateSince?: number; // tick the district has been fully held and clear since
   liberated?: boolean; // the base took (nearly) every building on the map
   district?: number; // campaign: districts freed before this one (each makes the dead 25% worse)
@@ -487,7 +494,7 @@ export function promoteToSoldier(world: World, h: Human, cls: SoldierClass) {
   log(world, { type: 'trained', level: 'major', who: h.name, x: h.x, y: h.y, data: { cls } });
 }
 
-function addSoldier(world: World, x: number, y: number, cls: SoldierClass): Human {
+export function addSoldier(world: World, x: number, y: number, cls: SoldierClass): Human {
   const { state } = world;
   const h = makeHuman(world, 'soldier', x, y, cls);
   state.humans.push(h);
@@ -560,6 +567,16 @@ function hordeGate(world: World): { tiles: number[]; side: string } | undefined 
 function rimGate(world: World): { tiles: number[]; side: string } | undefined {
   const e = edgeTiles(world.map);
   return e.length ? { tiles: e, side: '' } : undefined;
+}
+
+/** A pack called in from outside (raids): walks in by one road, heading for the zone. Returns its size. */
+export function spawnPack(world: World, n0: number): number {
+  const n = Math.round(n0 * threat(world));
+  const gate = hordeGate(world);
+  const day = gameClock(world.state.tick).day;
+  for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, day, true), gate);
+  alertZombies(world, 0, 0, 1e9, world.state.tick + 200);
+  return n;
 }
 
 /** One of a horde walks in at the gate (hordes may pass the normal cap). */
@@ -955,6 +972,7 @@ export function step(world: World): void {
   if (state.base) {
     baseTick(world);
     expeditionTick(world);
+    eventsTick(world);
     if (holdTick(world) === 'pack') {
       // the cultures draw a pack at the zone, bigger each day
       const dayNow = gameClock(state.tick).day;

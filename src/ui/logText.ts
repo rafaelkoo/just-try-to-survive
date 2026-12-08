@@ -146,6 +146,22 @@ export function logText(e: LogEvent): string {
       return `⛑ ${e.who} 幫 ${d.to} 包紮`;
     case 'nosoldier':
       return `⚠️ 冇兵喇！${d.hours} 個鐘內空降新兵，否則全軍覆沒`;
+    case 'radio': {
+      const w = d.who;
+      if (d.pick === -1) return `📻 ${w}搵你：${{ trade: '商隊想同你換嘢', refugees: '有人想加入據點', distress: '求救訊號', tribute: '勒索你交物資', airdrop: '軍方可以掟補給', scientist: '有個研究員想搬嚟', merc: '有個老兵搵工' }[d.kind as string] ?? ''}`;
+      switch (d.kind) {
+        case 'trade': return d.pick === 3 ? `📻 冇同${w}做生意` : `📻 同${w}換咗貨：${['彈藥', '藥', '金屬'][d.pick as number]}`;
+        case 'refugees': return d.n ? `📻 收留咗${w}嘅 ${d.n} 個人${d.bitten ? `…🚨 入面有人畀咬過，${d.bitten} 個喺主樓入面變咗喪屍！` : ''}` : `📻 冇收留${w}嘅人，佢哋好唔高興`;
+        case 'distress': return d.pick === 0 ? `📻 救咗${w}：帶返 ${d.n} 個人${d.sample ? '同一個病毒樣本 🧪' : ''}${d.hurt ? `，${d.hurt} 受咗傷` : ''}` : `📻 冇理${w}嘅求救`;
+        case 'tribute': return d.pick === 0 ? `📻 交咗保護費畀${w}` : `📻 拒絕咗${w}嘅勒索：今晚小心`;
+        case 'raid': return `💥 ${w}夜襲！炸開咗 ${d.walls} 段路障，引咗 ${d.n} 隻喪屍過嚟`;
+        case 'airdrop': return `📻 ${w}掟咗一箱${['彈藥', '藥', '糧'][d.pick as number]}落嚟`;
+        case 'scientist': return d.pick === 0 ? `📻 研究員搬咗嚟：研究 +6${d.sample ? '，仲帶咗一個樣本 🧪' : ''}` : '📻 冇請個研究員';
+        case 'merc': return d.pick === 0 ? `📻 請咗${w}介紹嘅老兵` : '📻 冇請個老兵';
+        case 'gift': return `📻 ${w}送咗彈藥、藥同糧過嚟`;
+      }
+      return '';
+    }
     case 'liberated':
       if (d.what === 'hold') return `🏙 夠晒大廈、全部清乾淨！守住 ${d.hours} 個鐘冇喪屍入屋，呢區就解放`;
       return `🏙 成區解放！據點已經控制 ${d.n} 座大廈`;

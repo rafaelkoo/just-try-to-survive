@@ -1445,40 +1445,56 @@ function openCampaign() {
   const box = el('div');
   // a fight still going on?
   const live = world && world.state.campaign !== undefined && world.state.campaign === c.fighting && world.state.phase !== 'over';
+  // the railway diagram: level, upright and 45° track on a grid; stations are dots in their holder's colour
   const map = el('div', 'cmap');
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 100 114');
-  svg.setAttribute('preserveAspectRatio', 'none');
-  // tracks in their line's colour; two lines between the same pair of stations run side by side
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag: string, attrs: Record<string, string | number>) => {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  };
+  const GX = 14, GY = 20.5, PX = 24, PY = 24;
+  const X = (gx: number) => PX + gx * GX, Y = (gy: number) => PY + gy * GY;
+  const svg = mk('svg', { viewBox: `0 0 ${PX * 2 + 20 * GX} ${PY * 2 + 26 * GY}` });
   const seen = new Map<string, number>();
-  for (const [a, b, li] of LINKS) {
+  for (const [a, b, li, straightFirst] of LINKS) {
     const key = `${Math.min(a, b)}-${Math.max(a, b)}`;
     const k = seen.get(key) ?? 0;
     seen.set(key, k + 1);
     const A = DISTRICTS[a], B = DISTRICTS[b];
-    const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
-    const ox = (-(B.y - A.y) / len) * k * 1.3, oy = ((B.x - A.x) / len) * k * 1.3;
-    const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    l.setAttribute('x1', String(A.x + ox)); l.setAttribute('y1', String(A.y + 3 + oy));
-    l.setAttribute('x2', String(B.x + ox)); l.setAttribute('y2', String(B.y + 3 + oy));
-    l.setAttribute('stroke', LINES[li].color);
-    l.setAttribute('class', c.owner[a] === 'player' && c.owner[b] === 'player' ? 'mine' : '');
-    svg.append(l);
+    const dx = B.x - A.x, dy = B.y - A.y;
+    const d = Math.min(Math.abs(dx), Math.abs(dy));
+    const mid = straightFirst ? [B.x - Math.sign(dx) * d, B.y - Math.sign(dy) * d] : [A.x + Math.sign(dx) * d, A.y + Math.sign(dy) * d];
+    // a second line between the same two stations runs alongside the first
+    const len = Math.hypot(dx * GX, dy * GY) || 1;
+    const ox = (-(dy * GY) / len) * k * 4.5, oy = ((dx * GX) / len) * k * 4.5;
+    const mine = c.owner[a] === 'player' && c.owner[b] === 'player';
+    svg.append(mk('polyline', { points: `${X(A.x) + ox},${Y(A.y) + oy} ${X(mid[0]) + ox},${Y(mid[1]) + oy} ${X(B.x) + ox},${Y(B.y) + oy}`, fill: 'none', stroke: LINES[li].color, 'stroke-width': mine ? 6.5 : 4, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', opacity: mine ? 1 : 0.8 }));
   }
-  map.append(svg);
+  const FILL: Record<string, string> = { dead: '#59606b', player: '#35c05a', traders: '#e0b422', survivors: '#3a8fe0', raiders: '#a04fd0', army: '#9a6f3c' };
+  const LPOS: Record<string, [number, number, string]> = { r: [12, 4, 'start'], l: [-12, 4, 'end'], t: [0, -11, 'middle'], b: [0, 19, 'middle'], tr: [9, -8, 'start'], tl: [-9, -8, 'end'], br: [9, 17, 'start'], bl: [-9, 17, 'end'] };
   DISTRICTS.forEach((d, i) => {
     const o = c.owner[i];
-    const n = el('button', `cnode o-${o}${i === campPick ? ' sel' : ''}${!canAttack(c, i) ? ' can' : ''}${c.fighting === i ? ' fight' : ''}`, d.name);
-    n.style.left = `${d.x}%`;
-    n.style.top = `${((d.y + 3) / 114) * 100}%`;
-    n.onclick = () => {
+    const g = mk('g', {});
+    const cx = X(d.x), cy = Y(d.y);
+    if (i === campPick) g.append(mk('circle', { cx, cy, r: 13, fill: 'none', stroke: '#f0b33c', 'stroke-width': 3 }));
+    if (c.fighting === i) g.append(mk('circle', { cx, cy, r: 13, fill: 'none', stroke: '#e0503c', 'stroke-width': 3, 'stroke-dasharray': '4 3' }));
+    const open = o !== 'player' && !canAttack(c, i);
+    g.append(mk('circle', { cx, cy, r: 7.5, fill: FILL[o], stroke: open ? '#ffffff' : '#0e1218', 'stroke-width': open ? 2.5 : 1.5 }));
+    const [lx, ly, anchor] = LPOS[d.label] ?? LPOS.r;
+    const t = mk('text', { x: cx + lx, y: cy + ly, 'text-anchor': anchor, class: o === 'player' ? 'mine' : '' });
+    t.textContent = d.name;
+    g.append(t);
+    g.append(mk('circle', { cx, cy, r: 15, fill: 'transparent' })); // a finger-sized target
+    g.addEventListener('click', () => {
       campPick = i;
       openCampaign();
-    };
-    map.append(n);
+    });
+    svg.append(g);
   });
+  map.append(svg);
   box.append(map);
-  box.append(el('div', 'muted', '站嘅顏色：綠 你 · 灰 喪屍 · 黃 商隊 · 藍 倖存者營 · 紫 匪幫 · 啡 守軍 · 白框 = 打得'));
+  box.append(el('div', 'muted', '圓點顏色：綠 你 · 灰 喪屍 · 黃 商隊 · 藍 倖存者營 · 紫 匪幫 · 啡 守軍 · 白邊 = 而家打得'));
   // the picked district
   const buttons: { label: string; primary?: boolean; disabled?: boolean; onClick: () => void }[] = [];
   if (campPick >= 0) {

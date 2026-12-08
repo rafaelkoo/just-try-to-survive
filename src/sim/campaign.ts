@@ -12,44 +12,47 @@ export interface District {
   name: string;
   lat: number;
   lon: number;
-  x: number; // place on the war map, 0–100
-  y: number; // 0–112
+  x: number; // column on the war map's grid, 0–20
+  y: number; // row, 0–26
+  label: string; // which side of the dot its name goes: r l t b tl tr bl br
 }
 
-// The war map is Hong Kong's railway: 35 of its stations, joined the way the trains run. (Our own
-// drawing of the network — the stations and which line serves them are facts; the layout is ours.)
-const ST: [string, number, number, number, number][] = [
-  ['上水', 22.5012, 114.128, 62, 4], ['大埔墟', 22.4445, 114.1705, 64, 14], ['沙田', 22.3826, 114.1869, 63, 26], ['大圍', 22.3728, 114.1786, 58, 35],
-  ['馬鞍山', 22.4249, 114.2318, 83, 22], ['元朗', 22.446, 114.0347, 20, 10], ['屯門', 22.3949, 113.9731, 9, 22], ['荃灣', 22.3737, 114.1177, 24, 34],
-  ['青衣', 22.3585, 114.1077, 20, 46], ['東涌', 22.2892, 113.9414, 8, 58], ['荔景', 22.3484, 114.1262, 32, 42], ['美孚', 22.3377, 114.138, 37, 50],
-  ['深水埗', 22.3307, 114.1623, 45, 57], ['南昌', 22.3268, 114.1537, 35, 63], ['九龍塘', 22.337, 114.176, 55, 47], ['黃大仙', 22.3417, 114.1939, 73, 40],
-  ['鑽石山', 22.34, 114.2015, 80, 49], ['啟德', 22.3305, 114.1994, 72, 59], ['觀塘', 22.3122, 114.2263, 86, 59], ['油塘', 22.2978, 114.237, 86, 71],
-  ['調景嶺', 22.3044, 114.2528, 92, 80], ['將軍澳', 22.3074, 114.26, 90, 65], ['旺角', 22.3193, 114.1694, 49, 65], ['油麻地', 22.313, 114.1706, 49, 73],
-  ['柯士甸', 22.3046, 114.1667, 36, 79], ['紅磡', 22.3029, 114.1816, 63, 74], ['尖沙咀', 22.2976, 114.1722, 50, 82], ['堅尼地城', 22.2812, 114.1288, 16, 95],
-  ['中環', 22.282, 114.1578, 33, 94], ['金鐘', 22.2793, 114.1645, 46, 96], ['灣仔', 22.2775, 114.1731, 58, 96], ['銅鑼灣', 22.2803, 114.185, 71, 91],
-  ['北角', 22.2913, 114.2005, 79, 87], ['柴灣', 22.2646, 114.2371, 93, 95], ['黃竹坑', 22.248, 114.1681, 46, 108],
+// The war map is Hong Kong's railway: 35 of its stations, joined the way the trains run. It is our
+// own diagram on a grid, drawn the way transit diagrams are (level, upright and 45° track only):
+// which stations a line serves, and in what order, are facts; where they sit on the grid is ours.
+const ST: [string, number, number, number, number, string][] = [
+  ['上水', 22.5012, 114.128, 12, 0, 'r'], ['大埔墟', 22.4445, 114.1705, 12, 3, 'r'], ['沙田', 22.3826, 114.1869, 12, 6, 'l'], ['大圍', 22.3728, 114.1786, 12, 8, 'l'],
+  ['馬鞍山', 22.4249, 114.2318, 17, 5, 't'], ['元朗', 22.446, 114.0347, 3, 2, 't'], ['屯門', 22.3949, 113.9731, 1, 4, 'b'], ['荃灣', 22.3737, 114.1177, 2, 8, 't'],
+  ['青衣', 22.3585, 114.1077, 2, 12, 'b'], ['東涌', 22.2892, 113.9414, 0, 14, 'b'], ['荔景', 22.3484, 114.1262, 4, 10, 'tr'], ['美孚', 22.3377, 114.138, 6, 12, 'r'],
+  ['深水埗', 22.3307, 114.1623, 8, 14, 'tr'], ['南昌', 22.3268, 114.1537, 6, 15, 'l'], ['九龍塘', 22.337, 114.176, 12, 12, 'l'], ['黃大仙', 22.3417, 114.1939, 14, 12, 'b'],
+  ['鑽石山', 22.34, 114.2015, 16, 12, 'tr'], ['啟德', 22.3305, 114.1994, 15, 15, 'r'], ['觀塘', 22.3122, 114.2263, 18, 15, 'r'], ['油塘', 22.2978, 114.237, 18, 18, 'l'],
+  ['調景嶺', 22.3044, 114.2528, 20, 20, 'b'], ['將軍澳', 22.3074, 114.26, 20, 17, 't'], ['旺角', 22.3193, 114.1694, 9, 15, 'r'], ['油麻地', 22.313, 114.1706, 9, 17, 'l'],
+  ['柯士甸', 22.3046, 114.1667, 6, 18, 'l'], ['紅磡', 22.3029, 114.1816, 12, 18, 'r'], ['尖沙咀', 22.2976, 114.1722, 9, 20, 'l'], ['堅尼地城', 22.2812, 114.1288, 3, 23, 'b'],
+  ['中環', 22.282, 114.1578, 7, 23, 'b'], ['金鐘', 22.2793, 114.1645, 10, 23, 'bl'], ['灣仔', 22.2775, 114.1731, 12, 23, 't'], ['銅鑼灣', 22.2803, 114.185, 14, 23, 'b'],
+  ['北角', 22.2913, 114.2005, 16, 23, 'tl'], ['柴灣', 22.2646, 114.2371, 19, 25, 'b'], ['黃竹坑', 22.248, 114.1681, 10, 26, 'r'],
 ];
-export const DISTRICTS: District[] = ST.map(([name, lat, lon, x, y]) => ({ name, lat, lon, x, y }));
+export const DISTRICTS: District[] = ST.map(([name, lat, lon, x, y, label]) => ({ name, lat, lon, x, y, label }));
 
 export interface Line {
   name: string;
   color: string;
-  stops: string[];
+  stops: string[]; // in order; a leading "|" = the track runs straight first, then turns 45° into this station
 }
 /** The lines, with the stations of ours they call at, in order. */
 export const LINES: Line[] = [
-  { name: '荃灣綫', color: '#e2231a', stops: ['荃灣', '荔景', '美孚', '深水埗', '旺角', '油麻地', '尖沙咀', '金鐘', '中環'] },
+  { name: '荃灣綫', color: '#e2231a', stops: ['荃灣', '荔景', '美孚', '深水埗', '旺角', '油麻地', '尖沙咀', '|金鐘', '中環'] },
   { name: '觀塘綫', color: '#00a040', stops: ['油麻地', '旺角', '九龍塘', '黃大仙', '鑽石山', '觀塘', '油塘', '調景嶺'] },
   { name: '港島綫', color: '#0075c2', stops: ['堅尼地城', '中環', '金鐘', '灣仔', '銅鑼灣', '北角', '柴灣'] },
   { name: '將軍澳綫', color: '#7d499d', stops: ['北角', '油塘', '調景嶺', '將軍澳'] },
-  { name: '東鐵綫', color: '#5eb7e8', stops: ['金鐘', '紅磡', '九龍塘', '大圍', '沙田', '大埔墟', '上水'] },
+  { name: '東鐵綫', color: '#5eb7e8', stops: ['上水', '大埔墟', '沙田', '大圍', '九龍塘', '紅磡', '|金鐘'] },
   { name: '屯馬綫', color: '#9c2e00', stops: ['屯門', '元朗', '美孚', '南昌', '柯士甸', '紅磡', '啟德', '鑽石山', '大圍', '馬鞍山'] },
-  { name: '東涌綫', color: '#f3982d', stops: ['中環', '柯士甸', '南昌', '荔景', '青衣', '東涌'] },
+  { name: '東涌綫', color: '#f3982d', stops: ['東涌', '青衣', '荔景', '|南昌', '柯士甸', '|中環'] },
   { name: '南港島綫', color: '#b5bd00', stops: ['金鐘', '黃竹坑'] },
 ];
-const idx = (n: string) => DISTRICTS.findIndex((d) => d.name === n);
-/** Track between neighbouring stations: [a, b, line]. */
-export const LINKS: [number, number, number][] = LINES.flatMap((l, li) => l.stops.slice(1).map((s, k) => [idx(l.stops[k]), idx(s), li] as [number, number, number]));
+const bare = (n: string) => n.replace('|', '');
+const idx = (n: string) => DISTRICTS.findIndex((d) => d.name === bare(n));
+/** Track between neighbouring stations: [a, b, line, straight first?]. */
+export const LINKS: [number, number, number, boolean][] = LINES.flatMap((l, li) => l.stops.slice(1).map((s, k) => [idx(l.stops[k]), idx(s), li, s.startsWith('|')] as [number, number, number, boolean]));
 export const neighbours = (i: number) => [...new Set(LINKS.filter(([a, b]) => a === i || b === i).map(([a, b]) => (a === i ? b : a)))];
 /** How many of a line's stations the player holds, and whether that is all of them (the trains run). */
 export const lineHeld = (c: Campaign, l: Line) => l.stops.filter((s) => c.owner[idx(s)] === 'player').length;

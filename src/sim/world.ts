@@ -107,6 +107,7 @@ export interface Human {
   busy: number; // ticks left searching a building
   inside?: number; // civilian sheltering inside this building (map.places index): off the street
   shootCd: number;
+  meleeCd?: number; // ticks until the next blow at close quarters
   // civilian
   recruited: boolean;
   leader: number; // soldier id being followed, or -1
@@ -167,6 +168,7 @@ export interface Stats {
   soldiersLost: number;
   civiliansLost: number;
   peakZombies: number;
+  melee?: number; // blows landed at close quarters
   spent: number;
   brutes?: number; // big ones killed
 }

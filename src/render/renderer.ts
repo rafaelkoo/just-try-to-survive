@@ -38,7 +38,7 @@ const BRIDGE_Z = 5;
 const WATER_Z = -11;
 
 // realistic (Infection Free Zone-like) palette: muted fatigues, earthy city
-const CLASS_CORE: Record<string, string> = { rifle: '#7f9152', sniper: '#5f7f96', medic: '#e9e4da', engineer: '#c9923a' };
+const CLASS_CORE: Record<string, string> = { rifle: '#7f9152', sniper: '#5f7f96', medic: '#e9e4da', engineer: '#c9923a', warrior: '#8a4a3a' };
 /** Facade colours for ordinary buildings (picked by the building's seed). */
 const FACADES = ['#c8b89b', '#a65b48', '#b9b5ac', '#d9d3c6', '#8f9ba5', '#c49b6c', '#9e8c76', '#b07a5a'];
 /** Flat roofs: tar, gravel, concrete. */

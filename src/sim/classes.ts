@@ -1,7 +1,7 @@
 // Layer 3: soldier classes and zombie kinds.
 import { TILE } from './map';
 
-export type SoldierClass = 'rifle' | 'sniper' | 'medic' | 'engineer';
+export type SoldierClass = 'rifle' | 'sniper' | 'medic' | 'engineer' | 'warrior';
 
 export interface ClassStats {
   label: string;
@@ -15,6 +15,8 @@ export interface ClassStats {
   meds: number; // med kits at landing
   extraPrice: number; // on top of the normal soldier price
   repair: number; // barricade hp repaired per tick
+  melee?: boolean; // fights hand to hand: no bullets, no noise, charges instead of backing off
+  armor?: number; // share of a bite shrugged off (padding)
 }
 
 export const CLASSES: Record<SoldierClass, ClassStats> = {
@@ -70,6 +72,21 @@ export const CLASSES: Record<SoldierClass, ClassStats> = {
     extraPrice: 50,
     repair: 0.75,
   },
+  warrior: {
+    label: '近戰兵',
+    icon: '⚔️',
+    desc: '著住護甲埋身打：唔使彈藥、唔會嘈到引喪屍，畀咬少四成傷。頂住缺口、清大廈最啱。',
+    range: 1.3 * TILE,
+    cooldown: 8,
+    hit: 0.8,
+    damage: 2,
+    ammoPerShot: 0,
+    meds: 1,
+    extraPrice: 50,
+    repair: 0.2,
+    melee: true,
+    armor: 0.4,
+  },
 };
 
 export type ZombieKind = 'walker' | 'runner' | 'brute' | 'bomber';
@@ -103,6 +120,7 @@ export const UPGRADE_DESC: Record<SoldierClass, string> = {
   sniper: '每級：射程 +半格、射快少少',
   medic: '每級：多帶 1 個醫療包、醫人多 +5%',
   engineer: '每級：修路障快 20%、命中 +3%',
+  warrior: '每級：命中 +3%、畀咬再少 5% 傷',
 };
 
 export type Upgrades = Partial<Record<SoldierClass, number>>;
@@ -111,7 +129,7 @@ export type Upgrades = Partial<Record<SoldierClass, number>>;
 export function upgradedStats(cls: SoldierClass, ups: Upgrades | undefined): ClassStats & { armor: number; healBonus: number } {
   const base = CLASSES[cls];
   const lv = Math.min(MAX_UPGRADE, ups?.[cls] ?? 0);
-  const s = { ...base, armor: 0, healBonus: 0 };
+  const s = { ...base, armor: base.armor ?? 0, healBonus: 0 };
   if (cls === 'rifle') {
     s.hit += 0.03 * lv;
     s.armor = 0.04 * lv;
@@ -124,6 +142,9 @@ export function upgradedStats(cls: SoldierClass, ups: Upgrades | undefined): Cla
   } else if (cls === 'engineer') {
     s.repair *= 1 + 0.2 * lv;
     s.hit += 0.03 * lv;
+  } else if (cls === 'warrior') {
+    s.hit += 0.03 * lv;
+    s.armor += 0.05 * lv;
   }
   return s;
 }

@@ -96,5 +96,7 @@ function pickClass(world: World, sols: Human[], allowed: SoldierClass[]): { cls:
   // a closed base with room for a field tent wants a medic to put it up
   const tentRoom = (state.base?.tents?.length ?? 0) < blocks;
   if (ok('medic') && lineDone && tentRoom && has('medic') === 0) return { cls: 'medic', why: '要醫護兵起醫療帳篷' };
+  // one in four of the line fights hand to hand: they hold a breach without drawing the horde, and never run dry
+  if (ok('warrior') && state.base && sols.length >= 3 && has('warrior') < Math.floor(sols.length / 4)) return { cls: 'warrior', why: '要近戰兵頂住缺口' };
   return { cls: 'rifle', why: `增援（${CLASSES.rifle.label}）` };
 }

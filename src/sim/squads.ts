@@ -286,7 +286,7 @@ function manTowers(world: World, squad: Squad, free: Human[], prevRoles: Map<num
   if (squad.members.length === 1 && !urgent) return;
   const quota = urgent ? free.length : Math.ceil(squad.members.length / 2);
   const pool = free
-    .filter((m) => m.hp > 0.35 && m.ammo > 0.15)
+    .filter((m) => m.hp > 0.35 && m.ammo > 0.15 && m.cls !== 'warrior') // (a blade is no use up a tower)
     .sort((a, b) => TOWER_PREF[a.cls ?? 'rifle'] - TOWER_PREF[b.cls ?? 'rifle']);
   let used = 0;
   for (const m of pool) {

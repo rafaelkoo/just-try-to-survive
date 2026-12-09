@@ -2,7 +2,7 @@
 // Each is small and has 3 levels, so a long string of runs slowly makes the next one
 // easier (Rafael's call: more to unlock = plays longer). Fixed for the run at its start.
 
-export type PerkId = 'materials' | 'walls' | 'produce' | 'civilians' | 'recruit' | 'lookout' | 'airdrop' | 'defence' | 'autofeed' | 'turret' | 'tent' | 'nest' | 'armory' | 'expand' | 'lab' | 'expedition' | 'indoor' | 'doors' | 'beds' | 'ration';
+export type PerkId = 'materials' | 'walls' | 'produce' | 'civilians' | 'recruit' | 'lookout' | 'airdrop' | 'defence' | 'autofeed' | 'turret' | 'tent' | 'nest' | 'armory' | 'expand' | 'lab' | 'expedition' | 'indoor' | 'doors' | 'beds' | 'ration' | 'melee';
 export type Perks = Partial<Record<PerkId, number>>;
 
 export const MAX_PERK = 5;
@@ -11,7 +11,7 @@ export const PERK_COST = [2, 4, 6, 9, 12];
 
 export type PerkCat = 'defence' | 'base' | 'science';
 export const PERK_CAT: Record<PerkId, PerkCat> = {
-  walls: 'defence', lookout: 'defence', defence: 'defence', turret: 'defence', autofeed: 'defence', nest: 'defence', doors: 'defence', armory: 'defence',
+  walls: 'defence', lookout: 'defence', defence: 'defence', turret: 'defence', autofeed: 'defence', nest: 'defence', doors: 'defence', armory: 'defence', melee: 'defence',
   materials: 'base', produce: 'base', civilians: 'base', recruit: 'base', expand: 'base', beds: 'base', ration: 'base', airdrop: 'base',
   tent: 'science', lab: 'science', expedition: 'science', indoor: 'science',
 };
@@ -36,6 +36,7 @@ export const PERKS: { id: PerkId; label: string; desc: string }[] = [
   { id: 'expand', label: '🏘 擴張規劃', desc: '每級：擴建平 12%、起路障快 30%、平民做建材快 20%' },
   { id: 'beds', label: '🛏 雙層床', desc: '每級：每層多 1 張床（少啲人瞓走廊）' },
   { id: 'ration', label: '🥫 慳糧', desc: '每級：平民食少 8% 糧' },
+  { id: 'melee', label: '🔪 近身格鬥', desc: '每級：近戰兵命中 +4%；其他兵近身命中 +6%，3 級起一下打 2 滴血' },
   { id: 'doors', label: '🚪 加固大門', desc: '每級：喪屍衝入大廈嘅機會少 15%' },
   { id: 'indoor', label: '🏢 室內戰術', desc: '每級：兵入大廈清怪，畀咬嘅機會少 15%、命中 +4%' },
   { id: 'lab', label: '🔬 研究經費', desc: '每級：研究快 20%' },

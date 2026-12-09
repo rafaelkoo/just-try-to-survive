@@ -1,6 +1,7 @@
 // Soldier Utility AI (layer 1).
 // Every 0.5 s each soldier scores every action from its needs, then does the best one.
 import { TILE } from './map';
+import { perk } from './perks';
 import { nearestWalkable, tileCenter, tileIndex, walkableTile } from './nav';
 import {
   nearestZombie as nearestZombieAt,
@@ -116,12 +117,17 @@ export function decideSoldier(world: World, h: Human) {
 
   // fight: a zombie in range and bullets left
   const range = cls.range + towerBonus(world, h);
-  if (t.nearest && t.nd <= range && canShoot) s.fight = (0.45 + 0.5 * h.hp) * (t.near > 8 ? 0.6 : 1) * w.fight;
+  // (a fighter with a blade goes for anything within 7 tiles, so long as it isn't a whole horde)
+  if (cls.melee && t.nearest && t.nd <= 7 * TILE && t.near <= 7) s.fight = (0.55 + 0.5 * h.hp) * w.fight;
+  else if (t.nearest && t.nd <= range && canShoot) s.fight = (0.45 + 0.5 * h.hp) * (t.near > 8 ? 0.6 : 1) * w.fight;
+  // out of bullets: still a fight if it is only a few of them, close by, and he is in fair shape — blade, butt and boot
+  const meleeOk = !canShoot && !!t.nearest && t.nd <= 3 * TILE && h.hp > 0.45 && t.near <= 4;
+  if (meleeOk) s.fight = (0.3 + 0.4 * h.hp) * w.fight;
 
   // flee: surrounded, hurt, or out of ammo with zombies close
   if (t.near > 0) {
     s.flee =
-      ((1 - t.safety) ** 2 * 0.7 + (1 - h.hp) ** 2 * (1 - t.safety) * 1.6 + (!canShoot && t.nd < 4 * TILE ? 1 : 0)) * w.flee;
+      ((1 - t.safety) ** 2 * 0.7 + (1 - h.hp) ** 2 * (1 - t.safety) * 1.6 + (!canShoot && t.nd < 4 * TILE ? (meleeOk ? 0.3 : 1) : 0)) * w.flee;
     if (t.sheltered) s.flee *= 0.5; // trust the walls
   }
 
@@ -253,7 +259,8 @@ export function decideSoldier(world: World, h: Human) {
         const noSite = state.humans.filter((o) => o.kind === 'civilian' && o.recruited && o.job && o.job !== 'build' && o.job !== 'supply' && !(o.site !== undefined && o.site >= 0)).length;
         const needRoom = freeRooms(world) === 0 ? 0.25 + Math.min(0.3, noSite * 0.03) : 0;
         const fresh = clearedFloors(world, clearPlace) < 1 ? 0.3 : 0; // a building of ours still shut: get it open
-        s.clear = (0.35 + needRoom + fresh + (ordered ? 0.35 : 0)) * (0.4 + 0.6 * t.safety) * (t.near > 3 ? 0.4 : 1);
+        const blade = cls.melee ? 0.25 : 0; // room to room is a blade's work: no bullets spent, nothing drawn to the noise
+        s.clear = (0.35 + needRoom + fresh + blade + (ordered ? 0.35 : 0)) * (0.4 + 0.6 * t.safety) * (t.near > 3 ? 0.4 : 1);
       }
     }
   }
@@ -415,12 +422,35 @@ function shoot(world: World, h: Human, z: Zombie) {
   const { state, rng } = world;
   h.shootCd = cls.cooldown;
   h.ammo -= cls.ammoPerShot;
+  if (cls.melee) {
+    // hand to hand: no muzzle flash, and nothing for the horde to hear
+    if (rng.next() < cls.hit + 0.04 * perk(state.perks, 'melee')) {
+      z.hp -= cls.damage;
+      z.lastHitBy = h.id;
+      state.stats.melee = (state.stats.melee ?? 0) + 1;
+    }
+    return;
+  }
   world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, sniper: h.cls === 'sniper' });
   if (rng.next() < cls.hit + towerHit(world, h)) {
     z.hp -= cls.damage;
     z.lastHitBy = h.id;
   }
   alertZombies(world, h.x, h.y, 10 * TILE, state.tick + 60); // gunfire draws the horde
+}
+
+const MELEE = 1.3 * TILE; // reach at close quarters
+const MELEE_CD = 12;
+/** A blow at close quarters: no bullet, no noise (the horde isn't drawn to it). */
+function melee(world: World, h: Human, z: Zombie) {
+  if ((h.meleeCd ?? 0) > 0) return;
+  const lvl = perk(world.state.perks, 'melee');
+  h.meleeCd = MELEE_CD;
+  if (world.rng.next() < 0.55 + 0.06 * lvl) {
+    z.hp -= lvl >= 3 ? 2 : 1;
+    z.lastHitBy = h.id;
+    world.state.stats.melee = (world.state.stats.melee ?? 0) + 1;
+  }
 }
 
 function gain(h: Human, need: Need) {
@@ -434,9 +464,11 @@ const KITE = 2.2 * TILE; // closer than this, a soldier in the open backs away w
 export function actSoldier(world: World, h: Human) {
   const { state, map } = world;
   if (h.shootCd > 0) h.shootCd--;
+  if (h.meleeCd) h.meleeCd--;
   const { z, d } = nearestZombie(world, h);
   const snapShot = () => {
     if (z && d <= 2.5 * TILE) shoot(world, h, z);
+    if (z && d <= MELEE) melee(world, h, z);
   };
 
   switch (h.action) {
@@ -459,6 +491,21 @@ export function actSoldier(world: World, h: Human) {
         }
       }
       if (target) shoot(world, h, target);
+      // one on top of him: a blow between shots
+      if (z && d <= MELEE && !cls.melee) melee(world, h, z);
+      // no bullets (or a fighter who never had any): close with the nearest and fight hand to hand
+      if (z && (cls.melee || h.ammo < cls.ammoPerShot)) {
+        if (d > MELEE * 0.8) {
+          const step = Math.min(SPEED.soldier, d - MELEE * 0.6);
+          const nx = h.x + ((z.x - h.x) / d) * step, ny = h.y + ((z.y - h.y) / d) * step;
+          if (walkableTile(map, tileIndex(map, nx, ny))) {
+            h.x = nx;
+            h.y = ny;
+            h.path = [];
+          }
+        }
+        break;
+      }
       // give ground: with the dead nearly on him and no wall between, a soldier backs off as he fires
       // (never off a tower or a nest, and not from behind standing walls with the dead still outside)
       if (z && d < KITE && !towerAt(world, h) && !(insideBase(world, h.x, h.y) && !insideBase(world, z.x, z.y) && wallCoverage(world) >= 0.8)) {

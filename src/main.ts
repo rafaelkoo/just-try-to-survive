@@ -1180,7 +1180,7 @@ let shopTab: ShopTab = 'class';
 /** Medal shop: one tab per kind of upgrade, each upgrade a compact row (name, level pips, one line, price button). */
 function openShop(after: () => void) {
   menuOpen = true;
-  const ALL: SoldierClass[] = ['rifle', 'sniper', 'medic', 'engineer'];
+  const ALL: SoldierClass[] = ['rifle', 'sniper', 'medic', 'engineer', 'warrior'];
   const box = el('div', 'shop');
   const TABS: [ShopTab, string][] = [['class', '🪖 兵種'], ['defence', '🛡 防守'], ['base', '🏠 據點'], ['science', '🔬 科研'], ['other', '🗺 其他']];
   const pips = (lv: number, max: number) => '●'.repeat(lv) + '○'.repeat(max - lv);

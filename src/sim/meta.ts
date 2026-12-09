@@ -33,6 +33,7 @@ export const UNLOCKS: Unlock[] = [
   { id: 'class:sniper', label: `${CLASSES.sniper.icon} 狙擊手`, desc: CLASSES.sniper.desc, cost: 3 },
   { id: 'class:medic', label: `${CLASSES.medic.icon} 醫護兵`, desc: CLASSES.medic.desc, cost: 3 },
   { id: 'class:engineer', label: `${CLASSES.engineer.icon} 工程兵`, desc: CLASSES.engineer.desc, cost: 4 },
+  { id: 'class:warrior', label: `${CLASSES.warrior.icon} 近戰兵`, desc: CLASSES.warrior.desc, cost: 4 },
   { id: 'map:river', label: MAP_LABEL.river, desc: MAP_DESC.river, cost: 5 },
   { id: 'map:suburb', label: MAP_LABEL.suburb, desc: MAP_DESC.suburb, cost: 5 },
   { id: 'cash', label: '💰 開局多 $100', desc: '每局開頭多啲錢，早啲買第二個兵或者起據點。', cost: 6 },
@@ -41,7 +42,7 @@ export const UNLOCKS: Unlock[] = [
 export const hasUnlock = (m: Meta, id: string) => m.unlocked.includes(id);
 
 export function availableClasses(m: Meta): SoldierClass[] {
-  return (['rifle', 'sniper', 'medic', 'engineer'] as SoldierClass[]).filter((c) => c === 'rifle' || hasUnlock(m, `class:${c}`));
+  return (['rifle', 'sniper', 'medic', 'engineer', 'warrior'] as SoldierClass[]).filter((c) => c === 'rifle' || hasUnlock(m, `class:${c}`));
 }
 
 export function availableMaps(m: Meta): MapKind[] {

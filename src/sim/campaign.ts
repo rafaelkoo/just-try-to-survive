@@ -4,7 +4,7 @@
 // they spread into empty districts, raiders strike at the player's, allies send supplies.
 // Plain data + pure functions: it lives in the saved meta, outside any one run.
 import type { Faction, FactionKind } from './events';
-import type { Carry, ModId } from './world';
+import type { Carry, ModId, BuffId, Buffs } from './world';
 
 export type Owner = 'dead' | 'player' | FactionKind;
 
@@ -70,6 +70,89 @@ export interface Campaign {
   mods?: ModId[][]; // per station: what is different about fighting there
   supplies?: number; // the war chest: stations held pay into it every turn
   fort?: number[]; // per station: how well it is dug in (0–3), against being retaken
+  threat?: Threat; // an attack on one of his stations, not answered yet
+}
+
+/** What each kind of station gives for as long as it is held (all of them add up). */
+export const BUFFS: Record<BuffId, { label: string; desc: string }> = {
+  wood: { label: '🪵 貨倉', desc: '每一仗開局 +20 木' },
+  metal: { label: '🔩 工廠', desc: '每一仗開局 +8 金屬' },
+  ammo: { label: '🔫 軍火庫', desc: '每一仗開局 +6 彈藥' },
+  med: { label: '🏥 醫院', desc: '每一仗開局 +4 藥' },
+  money: { label: '💰 商業區', desc: '每一仗開局 +$100' },
+  people: { label: '🏘 屋邨', desc: '每一仗開局多 2 個平民' },
+  research: { label: '🎓 大學', desc: '研究快 15%' },
+  farm: { label: '🌾 農地', desc: '種菜快 10%' },
+  drops: { label: '✈️ 機場', desc: '空投平 10%' },
+  walls: { label: '🧱 石礦', desc: '路障血 +10%' },
+  supply: { label: '🚉 轉車站', desc: '每回合補給 +1' },
+};
+/** Every station's speciality (after what the place is known for). */
+const STATION_BUFF: Record<string, BuffId> = {
+  上水: 'farm', 大埔墟: 'farm', 元朗: 'farm', 沙田: 'med', 大圍: 'people', 馬鞍山: 'people', 屯門: 'people', 荃灣: 'wood',
+  青衣: 'supply', 東涌: 'drops', 荔景: 'wood', 美孚: 'supply', 深水埗: 'people', 南昌: 'supply', 九龍塘: 'research', 黃大仙: 'people',
+  鑽石山: 'walls', 啟德: 'metal', 觀塘: 'metal', 油塘: 'supply', 調景嶺: 'supply', 將軍澳: 'people', 旺角: 'ammo', 油麻地: 'med',
+  柯士甸: 'supply', 紅磡: 'supply', 尖沙咀: 'money', 堅尼地城: 'research', 中環: 'money', 金鐘: 'ammo', 灣仔: 'ammo', 銅鑼灣: 'money',
+  北角: 'supply', 柴灣: 'med', 黃竹坑: 'metal',
+};
+export const buffOf = (i: number): BuffId => STATION_BUFF[DISTRICTS[i].name] ?? 'wood';
+/** What the stations held add up to right now. */
+export function buffsNow(c: Campaign): Buffs {
+  const b: Buffs = {};
+  c.owner.forEach((o, i) => {
+    if (o === 'player') b[buffOf(i)] = (b[buffOf(i)] ?? 0) + 1;
+  });
+  return b;
+}
+
+/** An attack on one of the player's stations, waiting for his answer: fight for it, or leave it to the garrison. */
+export interface Threat {
+  station: number;
+  by: FactionKind;
+}
+export const DEFEND_DAYS = 5;
+/** Chance the garrison holds without him. */
+export const holdChance = (c: Campaign, t: number) => 1 - Math.max(0.05, 0.4 - 0.12 * neighbours(t).filter((j) => c.owner[j] === 'player').length - 0.1 * (c.fort?.[t] ?? 0));
+
+/** Leave it to the garrison: the dice decide. */
+export function autoDefend(c: Campaign) {
+  const th = c.threat;
+  if (!th) return;
+  c.threat = undefined;
+  const f = factionOf(c, th.by)!;
+  if (Math.random() < holdChance(c, th.station)) say(c, `🛡 駐軍守住咗${DISTRICTS[th.station].name}，${f.name}退咗`);
+  else {
+    c.owner[th.station] = th.by;
+    if (c.fort) c.fort[th.station] = 0;
+    say(c, `💥 ${f.name}攻陷咗你嘅${DISTRICTS[th.station].name}！`);
+  }
+}
+
+/** He fought for it himself: the station is kept, or lost with everyone in it. */
+export function afterDefence(c: Campaign, won: boolean, factions: Faction[] | undefined, carry: Carry | undefined, pendingVets?: Carry['vets']) {
+  const th = c.threat;
+  c.fighting = undefined;
+  if (!th) return;
+  c.threat = undefined;
+  for (const f of factions ?? []) {
+    const mine = factionOf(c, f.kind);
+    if (mine) mine.rel = f.rel;
+  }
+  const f = factionOf(c, th.by)!;
+  const before = pendingVets ?? [];
+  if (won) {
+    c.carry = carry;
+    const now = new Set((carry?.vets ?? []).map((v) => v.name));
+    const lost = before.filter((v) => !now.has(v.name));
+    say(c, `🛡 你親自守住咗${DISTRICTS[th.station].name}！${f.name}元氣大傷`);
+    if (lost.length) say(c, `🕯 老兵陣亡：${lost.map((v) => v.name).join('、')}`);
+    c.supplies = (c.supplies ?? 0) + 3; // what the attackers left behind
+  } else {
+    c.carry = undefined;
+    c.owner[th.station] = th.by;
+    if (c.fort) c.fort[th.station] = 0;
+    say(c, `💥 ${DISTRICTS[th.station].name}失守${before.length ? `，${before.length} 個老兵全部陣亡` : ''}`);
+  }
 }
 
 /** Days a fight for a station lasts: hold out that long and it is taken. */
@@ -203,7 +286,7 @@ export function afterBattle(c: Campaign, i: number, won: boolean, factions: Fact
 /** The other groups take their turn. */
 function worldTurn(c: Campaign) {
   // the stations held pay into the war chest; a line held end to end pays double for its trains
-  const income = held(c) + 2 * linesRunning(c).length;
+  const income = held(c) + 2 * linesRunning(c).length + (buffsNow(c).supply ?? 0);
   if (income) c.supplies = (c.supplies ?? 0) + income;
   for (const f of c.factions) {
     const mine = c.owner.map((o, i) => (o === f.kind ? i : -1)).filter((i) => i >= 0);
@@ -217,17 +300,14 @@ function worldTurn(c: Campaign) {
         say(c, `📻 ${f.name}佔咗${DISTRICTS[t].name}`);
       }
     }
-    // an enemy strikes one of the player's districts next to theirs (never his last one)
-    if (f.rel <= -15 && held(c) > 1) {
+    // an enemy moves on one of the player's stations next to theirs (never his last one): it waits
+    // for his answer — go and fight for it, or leave it to the garrison
+    if (f.rel <= -15 && held(c) > 1 && !c.threat) {
       const targets = [...new Set(mine.flatMap(neighbours))].filter((i) => c.owner[i] === 'player');
       if (targets.length && Math.random() < (f.kind === 'raiders' ? 0.3 : 0.15)) {
         const t = pickOne(targets);
-        const backup = neighbours(t).filter((j) => c.owner[j] === 'player').length;
-        if (Math.random() < Math.max(0.05, 0.4 - 0.12 * backup - 0.1 * (c.fort?.[t] ?? 0))) {
-          c.owner[t] = f.kind;
-          if (c.fort) c.fort[t] = 0;
-          say(c, `💥 ${f.name}攻陷咗你嘅${DISTRICTS[t].name}！`);
-        } else say(c, `🛡 ${f.name}打${DISTRICTS[t].name}，守住咗`);
+        c.threat = { station: t, by: f.kind };
+        say(c, `🚨 ${f.name}攻緊你嘅${DISTRICTS[t].name}！`);
       }
     }
     // an ally sends wood for the next fight

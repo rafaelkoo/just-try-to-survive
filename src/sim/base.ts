@@ -194,7 +194,7 @@ export function normaliseBase(b: Base) {
   b.trainOrders ??= 0;
 }
 
-export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')) * (hasTech(world, 'concrete') ? 1.25 : 1) * (1 + 0.1 * (world.state.base?.fort ?? 0)));
+export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')) * (hasTech(world, 'concrete') ? 1.25 : 1) * (1 + 0.1 * (world.state.base?.fort ?? 0)) * (1 + 0.1 * (world.state.buffs?.walls ?? 0)));
 export const hasFacility = (world: World, f: Project) => !!world.state.base?.facilities?.includes(f);
 /** The tower this person is standing on, if any. */
 export function towerAt(world: World, h: { x: number; y: number }) {
@@ -495,7 +495,7 @@ export function baseTick(world: World) {
   work.research += now.research;
 
   // owning a supermarket / police station / hospital adds ×1.5 (work buildings' ×2 is per worker, above)
-  const farmRate = (PRODUCE_TICKS / (ownsKind(world, 'supermarket') ? 1.5 : 1) / (hasTech(world, 'hydro') ? 1.25 : 1)) * (state.mods?.includes('hungry') ? 1.4 : 1);
+  const farmRate = (PRODUCE_TICKS / (ownsKind(world, 'supermarket') ? 1.5 : 1) / (hasTech(world, 'hydro') ? 1.25 : 1)) * (state.mods?.includes('hungry') ? 1.4 : 1) / (1 + 0.1 * (state.buffs?.farm ?? 0));
   const ammoRate = PRODUCE_TICKS / (ownsKind(world, 'police') ? 1.5 : 1);
   const medRate = MED_TICKS / (ownsKind(world, 'hospital') ? 1.5 : 1) / (hasTech(world, 'antibiotic') ? 1.5 : 1);
   while (work.farm >= farmRate) {
@@ -525,7 +525,7 @@ export function baseTick(world: World) {
     else base.materials!++;
   }
 
-  const resRate = RESEARCH_TICKS / (ownsKind(world, 'hospital') ? 1.5 : 1) / (1 + 0.2 * perk(state.perks, 'lab'));
+  const resRate = RESEARCH_TICKS / (ownsKind(world, 'hospital') ? 1.5 : 1) / (1 + 0.2 * perk(state.perks, 'lab')) / (1 + 0.15 * (state.buffs?.research ?? 0));
   while (work.research >= resRate) {
     work.research -= resRate;
     addResearch(world, 1);

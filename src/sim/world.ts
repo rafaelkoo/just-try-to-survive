@@ -255,6 +255,8 @@ export interface WorldState {
   expedition?: Expedition; // squad away from the map
   won?: boolean; // the vaccine was finished
   freedCounted?: boolean; // this district is already in the all-time count
+  buffs?: Buffs; // standing bonuses from stations held
+  defence?: boolean; // a fight to keep a station
   holdDays?: number; // hold out this many days and the station is taken
   held?: boolean; // …done
   mods?: ModId[]; // what is different about this fight
@@ -330,7 +332,7 @@ export const rankOf = (kills: number) => RANK_AT.filter((k) => kills >= k).lengt
 export const rankOfSoldier = (h: Human) => rankOf((h.vet ?? 0) + h.kills);
 
 /** What makes this fight different (war for Hong Kong: each station has its own). */
-export type ModId = 'fog' | 'brutes' | 'swarm' | 'dear' | 'hungry' | 'runners' | 'bombers';
+export type ModId = 'fog' | 'brutes' | 'swarm' | 'dear' | 'hungry' | 'runners' | 'bombers' | 'siege';
 export const MODS: Record<ModId, { label: string; desc: string }> = {
   fog: { label: '🌫 大霧', desc: '所有兵射程短四分一' },
   brutes: { label: '🦍 大隻佬地盤', desc: '大隻佬多一倍' },
@@ -339,8 +341,13 @@ export const MODS: Record<ModId, { label: string; desc: string }> = {
   hungry: { label: '🥀 瘦田', desc: '種菜慢四成' },
   runners: { label: '🏃 跑屍區', desc: '跑屍多好多' },
   bombers: { label: '💥 爆炸屍區', desc: '爆炸屍多一倍' },
+  siege: { label: '⚔️ 圍攻', desc: '敵人已經引咗屍群嚟：屍潮一開始就係第 6 日嘅規模' },
 };
 export const hasMod = (s: WorldState, m: ModId) => !!s.mods?.includes(m);
+
+/** Standing bonuses from stations held in the war for Hong Kong (how many stations give each). */
+export type BuffId = 'wood' | 'metal' | 'ammo' | 'med' | 'money' | 'people' | 'research' | 'farm' | 'drops' | 'walls' | 'supply';
+export type Buffs = Partial<Record<BuffId, number>>;
 
 export interface Carry {
   vets?: Vet[]; // by name, with their record (classes below is the same list, kept for older saves)
@@ -351,6 +358,8 @@ export interface Carry {
 }
 
 export interface NewRunOptions {
+  buffs?: Buffs; // war for Hong Kong: what the stations held give
+  defence?: boolean; // …and this fight is to keep a station, not to take one
   holdDays?: number; // war for Hong Kong: hold out this many days and the station is taken
   mods?: ModId[]; // …and what is different about this fight
   factions?: Faction[]; // war for Hong Kong: the groups as the campaign has them
@@ -383,6 +392,8 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     realKey: opts.realKey,
     district: opts.district || undefined,
     holdDays: opts.holdDays,
+    buffs: opts.buffs,
+    defence: opts.defence || undefined,
     mods: opts.mods?.length ? [...opts.mods] : undefined,
     factions: opts.factions?.map((f) => ({ ...f })),
     raidHome: opts.raidHome || undefined,
@@ -392,7 +403,7 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     rng: 0,
     nextId: 1,
     phase: 'deploy',
-    money: START_MONEY + (opts.bonusMoney ?? 0),
+    money: START_MONEY + (opts.bonusMoney ?? 0) + 100 * (opts.buffs?.money ?? 0),
     priority: 'balanced',
     humans: [],
     zombies: [],
@@ -415,7 +426,7 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     log: [],
   };
   const world: World = { state, map, rng, flow: new FlowField(map), fx: emptyFx(), walls: new Map(), territory: new Uint8Array(map.w * map.h) };
-  const civilians = CIVILIANS_AT_START + (mapKind === 'suburb' ? 6 : 0) + 3 * perk(opts.perks, 'civilians');
+  const civilians = CIVILIANS_AT_START + (mapKind === 'suburb' ? 6 : 0) + 3 * perk(opts.perks, 'civilians') + 2 * (opts.buffs?.people ?? 0);
   for (let i = 0; i < civilians; i++) {
     const p = randomWalkablePoint(world);
     state.humans.push(makeHuman(world, 'civilian', p.x, p.y));
@@ -871,6 +882,14 @@ export function buildBase(world: World, placeIdx: number, by?: string, prebuilt 
   state.base.materials = START_MATERIALS + 8 * perk(state.perks, 'materials');
   state.base.brick = 6 + 2 * perk(state.perks, 'materials'); // enough for the first workplaces
   state.base.metal = 2; // furniture and planks from the building itself
+  if (state.buffs) {
+    // stations held: their stores are waiting when the base is founded
+    state.base.materials += 20 * (state.buffs.wood ?? 0);
+    state.base.metal += 8 * (state.buffs.metal ?? 0);
+    const st = state.stock[state.base.place];
+    st.ammo += 6 * (state.buffs.ammo ?? 0);
+    st.med += 4 * (state.buffs.med ?? 0);
+  }
   if (state.carry) {
     // campaign: the stores hauled over from the last district
     state.base.materials += state.carry.wood;
@@ -913,7 +932,8 @@ export function deploy(world: World, x: number, y: number, cls: SoldierClass = '
 
 export function dropPrice(state: WorldState, what: PendingDrop['what'], cls: SoldierClass = 'rifle') {
   const p = what === 'soldier' ? soldierPrice(state, cls) : what === 'base' ? PRICES.base : Math.max(10, PRICES[what] - 10 * perk(state.perks, 'airdrop'));
-  return hasMod(state, 'dear') && what !== 'base' ? Math.round(p * 1.5) : p;
+  const q = hasMod(state, 'dear') && what !== 'base' ? Math.round(p * 1.5) : p;
+  return what === 'base' ? q : Math.round(q * Math.max(0.6, 1 - 0.1 * (state.buffs?.drops ?? 0)));
 }
 
 export function orderAirdrop(world: World, what: PendingDrop['what'], x: number, y: number, cls: SoldierClass = 'rifle'): boolean {
@@ -985,7 +1005,7 @@ function pickKind(world: World, day: number, wave: boolean): ZombieKind {
 
 function spawning(world: World) {
   const { state } = world;
-  const day = gameClock(state.tick).day;
+  const day = gameClock(state.tick).day + (hasMod(state, 'siege') ? 5 : 0); // (a station under attack: the horde is already here)
   if (state.tick >= state.nextSpawn) {
     spawnZombie(world, pickKind(world, day, false), 14);
     // spawn interval shrinks over time: 45 ticks at start → 9 ticks by ~day 4

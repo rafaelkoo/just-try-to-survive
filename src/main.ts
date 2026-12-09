@@ -24,6 +24,11 @@ import {
   TICKS_PER_SECOND,
   continueEndless,
   carryFrom,
+  RANKS,
+  rankOf,
+  rankOfSoldier,
+  MODS,
+  ModId,
   liberateNeed,
   liberateLeft,
   LIBERATE_HOLD,
@@ -50,7 +55,7 @@ import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
 import { canSend } from './sim/expedition';
 import { BLOCK_TYPES, RAISE, parkLotAt, lotAt, claimCost, claimProblem, claimPark, blockProblem, orderBlock, raiseProblem, orderRaise } from './sim/parks';
-import { Campaign, DISTRICTS, LINKS, LINES, lineHeld, newCampaign, canAttack, afterBattle, startingCarry, districtLevel, held, factionOf } from './sim/campaign';
+import { Campaign, DISTRICTS, LINKS, LINES, HOLD_DAYS, FORT_MAX, PACK, fortCost, fortify, lineHeld, newCampaign, canAttack, afterBattle, startingCarry, districtLevel, held, factionOf } from './sim/campaign';
 import { eventText, eventChoices, chooseEvent, commanderPick, mood, FACTION_ICON } from './sim/events';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta, listRealMaps, deleteRealMap } from './save/save';
@@ -139,7 +144,7 @@ function startWorld(w: World) {
 function updateTopbar() {
   const s = world.state;
   const c = gameClock(s.tick);
-  hud.setClock(`第 ${c.day} 日 ${c.hh}:${c.mm}${s.endless !== undefined ? ` ♾️${endlessDays(s)}` : ''}`);
+  hud.setClock(`第 ${c.day} 日 ${c.hh}:${c.mm}${s.endless !== undefined ? ` ♾️${endlessDays(s)}` : s.holdDays && !s.held ? ` 🚩${s.holdDays}` : ''}`);
   const sol = s.humans.filter((h) => h.kind === 'soldier').length;
   const fol = s.humans.filter((h) => h.recruited).length;
   hud.setMoney(s.money, `🪖${sol} 👥${fol} 🧟${s.zombies.length}`);
@@ -606,7 +611,7 @@ function updatePanel() {
       ...bar('彈藥', h.ammo, `${Math.round(h.ammo * 100)}%`),
       ...bar('食物', h.food, `${Math.round(h.food * 100)}%`),
     );
-    p.append(bars, el('div', 'muted', `醫療包 ${h.meds}　殺敵 ${h.kills}`));
+    p.append(bars, el('div', 'muted', `醫療包 ${h.meds}　殺敵 ${h.kills}${h.vet !== undefined ? `（戰役累計 ${h.vet + h.kills}）` : ''}　軍階：${RANKS[rankOfSoldier(h)]}${rankOfSoldier(h) ? `（命中 +${2 * rankOfSoldier(h)}%、畀咬少 ${4 * rankOfSoldier(h)}%）` : ''}`));
     const squad = squadOf(world.state, h);
     if (squad && squad.members.length > 1) {
       const leader = world.state.humans.find((o) => o.id === squad.leader);
@@ -832,21 +837,21 @@ function showResult() {
   const camp = s.campaign !== undefined ? meta.campaign : undefined;
   if (camp && !s.campaignDone) {
     s.campaignDone = true;
-    const win = !!(s.won || s.liberated);
-    afterBattle(camp, s.campaign!, win, s.factions, win && liveSoldiers(s).length ? carryFrom(world) : undefined);
+    const win = !!(s.won || s.liberated || s.held);
+    afterBattle(camp, s.campaign!, win, s.factions, win && liveSoldiers(s).length ? carryFrom(world) : undefined, s.carry?.vets);
     if (camp.won) meta.hkWon = (meta.hkWon ?? 0) + 1;
     void saveMeta(meta);
     void save('auto');
   }
-  const canGoOn = !!(s.won || s.liberated) && s.endless === undefined;
+  const canGoOn = !!(s.won || s.liberated || s.held) && s.endless === undefined;
   const canMoveOn = !camp && !!s.liberated && liveSoldiers(s).length > 0;
   const held = s.endless === undefined ? 0 : (s.tick - s.endless) / 1440;
   const zone = (s.district ?? 0) + 1;
-  const title = canGoOn ? (s.liberated ? `🏙 第 ${zone} 區解放咗！` : '🧬 研究出疫苗！你贏咗') : s.endless !== undefined ? '☠️ 全軍覆沒（無盡模式）' : '☠️ 全軍覆沒';
+  const title = canGoOn ? (s.liberated ? `🏙 第 ${zone} 區解放咗！` : s.won ? '🧬 研究出疫苗！你贏咗' : `🚩 守足 ${s.holdDays} 日：攻佔成功！`) : s.endless !== undefined ? '☠️ 全軍覆沒（無盡模式）' : '☠️ 全軍覆沒';
   const sub = canGoOn
     ? (s.liberated ? `成區都係你嘅。今局多 ${30 + 10 * (s.district ?? 0)} 個勳章。可以帶 4 個最叻嘅兵同五分一物資去下一區（喪屍多 25%），或者留低繼續守。` : '人類有希望喇。今局多 20 個勳章。可以繼續守落去：屍潮每日大 15%，多守一日多 2 個勳章。')
     : s.endless !== undefined ? `之後再守多咗 ${held.toFixed(1)} 日。` : '';
-  hud.sheet(camp ? `${title.replace(/第 \d+ 區/, DISTRICTS[s.campaign!].name)}` : title, camp ? (s.won || s.liberated ? `${DISTRICTS[s.campaign!].name}而家係你嘅。帶住最叻嘅兵同五分一物資去打下一區。` : `${DISTRICTS[s.campaign!].name}攻唔落。其他勢力趁機行咗一步。`) : sub, [
+  hud.sheet(camp ? `${title.replace(/第 \d+ 區/, DISTRICTS[s.campaign!].name)}` : title, camp ? (s.won || s.liberated || s.held ? `${DISTRICTS[s.campaign!].name}而家係你嘅。老兵同五分一物資會跟你去下一仗。想攞埋疫苗或者解放嘅額外勳章，可以留低繼續守（屍潮每日大 15%）。` : `${DISTRICTS[s.campaign!].name}攻唔落。其他勢力趁機行咗一步。`) : sub, [
     ...(camp ? [{ label: '🗺 返回香港戰略圖', primary: true, onClick: () => openCampaign() }] : []),
     ...(canMoveOn ? [{ label: `➡️ 去下一區（第 ${zone + 1} 區）`, primary: true, onClick: () => void nextDistrict() }] : []),
     ...(canGoOn ? [{ label: '♾️ 繼續守落去（無盡模式）', primary: !canMoveOn, onClick: () => goEndless() }] : []),
@@ -1521,15 +1526,15 @@ async function startStored(key: string) {
   else hud.toast('搵唔到呢個地圖，要重新下載');
 }
 
-async function startRun(mapKind: MapKind, realKey?: string, campaign?: { district: number; carry: Carry }, war?: { factions: Campaign['factions']; raidHome: boolean; at: number }) {
+async function startRun(mapKind: MapKind, realKey?: string, campaign?: { district: number; carry: Carry }, war?: { factions: Campaign['factions']; raidHome: boolean; at: number; holdDays: number; mods: ModId[] }) {
   await clearRun();
   startWorld(
-    newWorld(randomSeed(), { mapKind, realKey, factions: war?.factions, raidHome: war?.raidHome, campaign: war?.at, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
+    newWorld(randomSeed(), { mapKind, realKey, holdDays: war?.holdDays, mods: war?.mods, factions: war?.factions, raidHome: war?.raidHome, campaign: war?.at, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
   );
   menuOpen = false;
   speed = 0;
   hud.setSpeed(0);
-  hud.showTicker(war ? `🪂 ${DISTRICTS[war.at].name}：撳地圖揀落點${campaign?.carry.classes.length ? `，${campaign.carry.classes.length} 個老兵會一齊落` : ''}` : campaign ? `🪂 第 ${campaign.district + 1} 區：撳地圖揀落點，${campaign.carry.classes.length} 個老兵會一齊落` : '🪂 撳地圖揀第一個兵嘅落點');
+  hud.showTicker(war ? `🪂 ${DISTRICTS[war.at].name}：守到第 ${war.holdDays} 日就攞到呢個站${war.mods.length ? `（${war.mods.map((m) => MODS[m].label).join('、')}）` : ''}。撳地圖揀落點${campaign?.carry.classes.length ? `，${campaign.carry.classes.length} 個老兵會一齊落` : ''}` : campaign ? `🪂 第 ${campaign.district + 1} 區：撳地圖揀落點，${campaign.carry.classes.length} 個老兵會一齊落` : '🪂 撳地圖揀第一個兵嘅落點');
   void save('auto');
 }
 
@@ -1629,9 +1634,38 @@ function openCampaign() {
     const why = canAttack(c, campPick);
     box.append(el('div', 'line', `📍 ${d.name}　${f ? `${OWNER_LABEL[o]} ${f.name}（${mood(f.rel)} ${f.rel > 0 ? '+' : ''}${f.rel}）` : OWNER_LABEL[o]}`));
     if (f && !why) box.append(el('div', 'muted', o === 'raiders' ? '呢度係匪幫老巢：佢哋會早啲嚟、密啲嚟夜襲。打落咗佢哋就少一區。' : `打${f.name}嘅地盤 = 開戰：關係 −40。`));
-    if (live) buttons.push({ label: `▶ 繼續打${DISTRICTS[c.fighting!].name}`, primary: true, onClick: () => { menuOpen = false; if (world.state.phase === 'play') setSpeed(1); } });
-    else if (o !== 'player') buttons.push({ label: why ? `✖ ${why}` : `⚔️ 進攻${d.name}（喪屍 +${Math.round(Math.min(150, 15 * districtLevel(c)))}%）`, primary: !why, disabled: !!why, onClick: () => void campaignBattle(campPick) });
+    const mods = c.mods?.[campPick] ?? [];
+    if (o !== 'player') {
+      box.append(el('div', 'muted', `守到第 ${HOLD_DAYS} 日就攞到呢個站。研究出疫苗或者解放有額外勳章。`));
+      for (const m of mods) box.append(el('div', 'line', `${MODS[m].label}：${MODS[m].desc}（攞到多 5 個勳章）`));
+    } else {
+      const lv = c.fort?.[campPick] ?? 0;
+      box.append(el('div', 'muted', `加固 ${lv}/${FORT_MAX} 級：每級令呢個站畀人攻陷嘅機會少 10%。`));
+    }
+    const go = () => { menuOpen = false; if (world.state.phase === 'play') setSpeed(1); };
+    if (live) buttons.push({ label: `▶ 繼續打${DISTRICTS[c.fighting!].name}`, primary: true, onClick: go });
+    else if (o !== 'player') {
+      buttons.push({ label: why ? `✖ ${why}` : `⚔️ 進攻${d.name}（喪屍 +${Math.round(Math.min(150, 15 * districtLevel(c)))}%）`, primary: !why, disabled: !!why, onClick: () => void campaignBattle(campPick, 0) });
+      if (!why && (c.supplies ?? 0) >= PACK.supplies) buttons.push({ label: `⚔️ 進攻，帶埋 ${PACK.supplies} 份補給（開局 +🪵${PACK.wood} 🧱${PACK.brick} 🔩${PACK.metal}）`, onClick: () => void campaignBattle(campPick, 1) });
+    } else if ((c.fort?.[campPick] ?? 0) < FORT_MAX) {
+      const cost = fortCost(c, campPick);
+      buttons.push({
+        label: `🛡 加固${d.name}（📦${cost}）${(c.supplies ?? 0) < cost ? '　✖ 補給唔夠' : ''}`,
+        disabled: (c.supplies ?? 0) < cost,
+        onClick: () => {
+          const err = fortify(c, campPick);
+          if (err) hud.toast(`✖ ${err}`);
+          void saveMeta(meta);
+          campScroll = null;
+          openCampaign();
+        },
+      });
+    }
   } else if (live) buttons.push({ label: `▶ 繼續打${DISTRICTS[c.fighting!].name}`, primary: true, onClick: () => { menuOpen = false; if (world.state.phase === 'play') setSpeed(1); } });
+  // the war chest and the veterans
+  box.append(el('div', 'line', `📦 補給 ${c.supplies ?? 0}（每打一仗：每個站 +1、每條通車嘅綫 +2）`));
+  const vets = c.carry?.vets ?? [];
+  if (vets.length) box.append(el('div', 'line', `🎖 老兵：${vets.map((v) => `${CLASSES[v.cls].icon}${v.name} ${RANKS[rankOf(v.kills)]}（${v.kills}）`).join('　')}`));
   // news
   const news = el('div', 'cnews');
   for (const n of c.news.slice(0, 5)) news.append(el('div', 'muted', n));
@@ -1662,17 +1696,18 @@ function openCampaign() {
 }
 
 /** Fight for a district: its real streets if they can be fetched, a generated city if not. */
-async function campaignBattle(i: number) {
+async function campaignBattle(i: number, packs = 0) {
   const c = meta.campaign!;
   const d = DISTRICTS[i];
   const o = c.owner[i];
   const go = async (kind: MapKind, key?: string) => {
     c.fighting = i;
-    const carry = startingCarry(c);
+    const carry = startingCarry(c, packs);
+    c.supplies = (c.supplies ?? 0) - packs * PACK.supplies;
     c.carry = undefined;
     c.gift = 0;
     void saveMeta(meta);
-    await startRun(kind, key, { district: districtLevel(c), carry }, { factions: c.factions, raidHome: o === 'raiders', at: i });
+    await startRun(kind, key, { district: districtLevel(c), carry }, { factions: c.factions, raidHome: o === 'raiders', at: i, holdDays: HOLD_DAYS, mods: c.mods?.[i] ?? [] });
   };
   menuOpen = true;
   hud.showTicker(`🗺 準備${d.name}嘅地圖…`);
@@ -1683,7 +1718,7 @@ async function campaignBattle(i: number) {
     const kinds = availableMaps(meta);
     hud.sheet(`攞唔到${d.name}嘅真實地圖`, `${(e as Error).message}\n可以用一張生成嘅城市代替，或者有網先再試。`, [
       { label: '🏙 用生成地圖打', primary: true, onClick: () => void go(kinds[Math.floor(Math.random() * kinds.length)]) },
-      { label: '🔄 再試下載', onClick: () => void campaignBattle(i) },
+      { label: '🔄 再試下載', onClick: () => void campaignBattle(i, packs) },
       { label: '返回', onClick: () => openCampaign() },
     ]);
   }

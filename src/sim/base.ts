@@ -495,7 +495,7 @@ export function baseTick(world: World) {
   work.research += now.research;
 
   // owning a supermarket / police station / hospital adds ×1.5 (work buildings' ×2 is per worker, above)
-  const farmRate = PRODUCE_TICKS / (ownsKind(world, 'supermarket') ? 1.5 : 1) / (hasTech(world, 'hydro') ? 1.25 : 1);
+  const farmRate = (PRODUCE_TICKS / (ownsKind(world, 'supermarket') ? 1.5 : 1) / (hasTech(world, 'hydro') ? 1.25 : 1)) * (state.mods?.includes('hungry') ? 1.4 : 1);
   const ammoRate = PRODUCE_TICKS / (ownsKind(world, 'police') ? 1.5 : 1);
   const medRate = MED_TICKS / (ownsKind(world, 'hospital') ? 1.5 : 1) / (hasTech(world, 'antibiotic') ? 1.5 : 1);
   while (work.farm >= farmRate) {

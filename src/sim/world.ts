@@ -107,6 +107,7 @@ export interface Human {
   roleTarget?: number; // civilian to rescue / soldier to cover
   busy: number; // ticks left searching a building
   inside?: number; // civilian sheltering inside this building (map.places index): off the street
+  vet?: number; // a veteran of the campaign: kills in earlier fights
   shootCd: number;
   meleeCd?: number; // ticks until the next blow at close quarters
   quiet?: boolean; // only a couple of them about: deal with it by hand rather than fire and call the rest
@@ -254,6 +255,9 @@ export interface WorldState {
   expedition?: Expedition; // squad away from the map
   won?: boolean; // the vaccine was finished
   freedCounted?: boolean; // this district is already in the all-time count
+  holdDays?: number; // hold out this many days and the station is taken
+  held?: boolean; // …done
+  mods?: ModId[]; // what is different about this fight
   campaign?: number; // war for Hong Kong: the district this run is fought for
   campaignDone?: boolean; // …and its outcome is already on the war map
   raidHome?: boolean; // an enemy group's own ground: they raid harder
@@ -312,7 +316,34 @@ export interface World {
 }
 
 /** Campaign: veterans and stores brought from the district just freed. */
+/** A soldier who has come through earlier fights of the campaign. */
+export interface Vet {
+  name: string;
+  cls: SoldierClass;
+  kills: number; // over the whole campaign
+}
+
+/** Rank by kills (this fight's and, for veterans, the campaign's): each rank is +2% to hit and 4% off a bite. */
+export const RANKS = ['新兵', '下士', '中士', '上士', '軍官'];
+const RANK_AT = [30, 100, 250, 600];
+export const rankOf = (kills: number) => RANK_AT.filter((k) => kills >= k).length;
+export const rankOfSoldier = (h: Human) => rankOf((h.vet ?? 0) + h.kills);
+
+/** What makes this fight different (war for Hong Kong: each station has its own). */
+export type ModId = 'fog' | 'brutes' | 'swarm' | 'dear' | 'hungry' | 'runners' | 'bombers';
+export const MODS: Record<ModId, { label: string; desc: string }> = {
+  fog: { label: '🌫 大霧', desc: '所有兵射程短四分一' },
+  brutes: { label: '🦍 大隻佬地盤', desc: '大隻佬多一倍' },
+  swarm: { label: '🌊 屍海', desc: '每晚屍潮大三成' },
+  dear: { label: '✈️ 航線受阻', desc: '所有空投貴一半' },
+  hungry: { label: '🥀 瘦田', desc: '種菜慢四成' },
+  runners: { label: '🏃 跑屍區', desc: '跑屍多好多' },
+  bombers: { label: '💥 爆炸屍區', desc: '爆炸屍多一倍' },
+};
+export const hasMod = (s: WorldState, m: ModId) => !!s.mods?.includes(m);
+
 export interface Carry {
+  vets?: Vet[]; // by name, with their record (classes below is the same list, kept for older saves)
   classes: SoldierClass[];
   wood: number;
   metal: number;
@@ -320,6 +351,8 @@ export interface Carry {
 }
 
 export interface NewRunOptions {
+  holdDays?: number; // war for Hong Kong: hold out this many days and the station is taken
+  mods?: ModId[]; // …and what is different about this fight
   factions?: Faction[]; // war for Hong Kong: the groups as the campaign has them
   raidHome?: boolean; // …and this district is an enemy group's own ground
   campaign?: number; // …and which district this fight is for
@@ -349,6 +382,8 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     mapKind,
     realKey: opts.realKey,
     district: opts.district || undefined,
+    holdDays: opts.holdDays,
+    mods: opts.mods?.length ? [...opts.mods] : undefined,
     factions: opts.factions?.map((f) => ({ ...f })),
     raidHome: opts.raidHome || undefined,
     campaign: opts.campaign,
@@ -638,19 +673,21 @@ export const endlessFactor = (s: WorldState) => 1 + 0.15 * endlessDays(s);
 /** What a freed district sends on to the next: its 4 best soldiers and a fifth of its stores. */
 export function carryFrom(world: World): Carry {
   const s = world.state;
-  const best = soldiers(s)
-    .map((h) => ({ h, k: s.roster.find((r) => r.id === h.id)?.kills ?? 0 }))
-    .sort((a, b) => b.k - a.k)
-    .slice(0, 4)
-    .map((x) => x.h.cls ?? 'rifle');
+  // veterans who are still alive stay with the column; the best of the rest fill it up to six
+  const total = (h: Human) => (h.vet ?? 0) + h.kills;
+  const alive = soldiers(s);
+  const old = alive.filter((h) => h.vet !== undefined).sort((a, b) => total(b) - total(a));
+  const fresh = alive.filter((h) => h.vet === undefined).sort((a, b) => total(b) - total(a));
+  const picked = [...old, ...fresh].slice(0, Math.max(4, Math.min(6, old.length + 2)));
+  const vets: Vet[] = picked.map((h) => ({ name: h.name, cls: h.cls ?? 'rifle', kills: total(h) }));
   const b = s.base;
   const part = (n: number | undefined, max: number) => Math.min(max, Math.floor((n ?? 0) / 5));
-  return { classes: best, wood: part(b?.materials, 80), metal: part(b?.metal, 40), brick: part(b?.brick, 40) };
+  return { vets, classes: vets.map((v) => v.cls), wood: part(b?.materials, 80), metal: part(b?.metal, 40), brick: part(b?.brick, 40) };
 }
 
 export function continueEndless(world: World) {
   const s = world.state;
-  if (!(s.won || s.liberated) || s.endless !== undefined) return;
+  if (!(s.won || s.liberated || s.held) || s.endless !== undefined) return;
   s.endless = s.tick;
   s.phase = 'play';
   log(world, { type: 'endless', level: 'major', data: {} });
@@ -670,6 +707,11 @@ export const classOf = (h: Human) => CLASSES[h.cls ?? 'rifle'];
 /** Class stats with the run's medal upgrades applied. */
 export const statsOf = (world: World, h: Human) => {
   const st = upgradedStats(h.cls ?? 'rifle', world.state.upgrades);
+  // rank: experience tells
+  const rank = rankOfSoldier(h);
+  st.hit += 0.02 * rank;
+  st.armor = Math.min(0.8, st.armor + 0.04 * rank);
+  if (hasMod(world.state, 'fog')) st.range *= 0.75;
   if (h.militia && !world.state.base?.facilities?.includes('range')) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
   if (hasTech(world, 'powder')) st.hit += 0.05;
   st.hit += 0.02 * (world.state.base?.arms ?? 0);
@@ -850,7 +892,17 @@ export function deploy(world: World, x: number, y: number, cls: SoldierClass = '
   const c = tileCenter(map, nearestWalkable(map, x, y));
   addSoldier(world, c.x, c.y, cls);
   // campaign: the veterans land with the first soldier
-  for (const v of state.carry?.classes ?? []) addSoldier(world, c.x + (world.rng.next() - 0.5) * 12, c.y + (world.rng.next() - 0.5) * 12, v);
+  const vets = state.carry?.vets;
+  (state.carry?.classes ?? []).forEach((v, i) => {
+    const h = addSoldier(world, c.x + (world.rng.next() - 0.5) * 12, c.y + (world.rng.next() - 0.5) * 12, vets?.[i]?.cls ?? v);
+    const vet = vets?.[i];
+    if (!vet) return;
+    // a veteran keeps his name and his record
+    h.name = vet.name;
+    h.vet = vet.kills;
+    const r = state.roster.find((x) => x.id === h.id);
+    if (r) r.name = vet.name;
+  });
   state.phase = 'play';
   // first zombies spawn away from the landing point
   for (let i = 0; i < ZOMBIES_AT_START; i++) spawnZombie(world, 'walker', 18);
@@ -860,7 +912,8 @@ export function deploy(world: World, x: number, y: number, cls: SoldierClass = '
 }
 
 export function dropPrice(state: WorldState, what: PendingDrop['what'], cls: SoldierClass = 'rifle') {
-  return what === 'soldier' ? soldierPrice(state, cls) : what === 'base' ? PRICES.base : Math.max(10, PRICES[what] - 10 * perk(state.perks, 'airdrop'));
+  const p = what === 'soldier' ? soldierPrice(state, cls) : what === 'base' ? PRICES.base : Math.max(10, PRICES[what] - 10 * perk(state.perks, 'airdrop'));
+  return hasMod(state, 'dear') && what !== 'base' ? Math.round(p * 1.5) : p;
 }
 
 export function orderAirdrop(world: World, what: PendingDrop['what'], x: number, y: number, cls: SoldierClass = 'rifle'): boolean {
@@ -923,11 +976,11 @@ function runnerChance(day: number) {
 function pickKind(world: World, day: number, wave: boolean): ZombieKind {
   // big ones get more common every day
   const r = world.rng.next();
-  const brute = day >= 3 ? Math.min(0.25, 0.02 * day) : 0;
-  const bomber = day >= 4 ? Math.min(0.2, 0.02 * day) : 0;
+  const brute = (day >= 3 ? Math.min(0.25, 0.02 * day) : 0) * (hasMod(world.state, 'brutes') ? 2 : 1);
+  const bomber = (day >= 4 ? Math.min(0.2, 0.02 * day) : 0) * (hasMod(world.state, 'bombers') ? 2 : 1);
   if (r < brute) return 'brute';
   if (r < brute + bomber) return 'bomber';
-  return world.rng.next() < runnerChance(day) + (wave ? 0.1 : 0) ? 'runner' : 'walker';
+  return world.rng.next() < runnerChance(day) + (wave ? 0.1 : 0) + (hasMod(world.state, 'runners') ? 0.25 : 0) ? 'runner' : 'walker';
 }
 
 function spawning(world: World) {
@@ -943,12 +996,12 @@ function spawning(world: World) {
   if (minuteOfDay === 20 * 60) {
     // a crowded zone is a loud one: every 6 people sheltered draw one more
     // (a horde that walks in together by one road hits harder than one scattered over the city: 15% fewer)
-    const n = Math.round((8 + day * 7) * (day >= 8 ? 0.85 : 1) * threat(world) * endlessFactor(state)) + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
+    const n = Math.round((8 + day * 7) * (day >= 8 ? 0.85 : 1) * (hasMod(state, 'swarm') ? 1.3 : 1) * threat(world) * endlessFactor(state)) + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
     // the nightly horde may go past the normal cap
     // the first week they drift in from every side (a young base can't take a column yet); after that, one road
     const gate = day >= 8 ? hordeGate(world) : rimGate(world);
     for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, day, true), gate);
-    const brutes = Math.floor(day / 2) + endlessDays(state);
+    const brutes = (Math.floor(day / 2) + endlessDays(state)) * (hasMod(state, 'brutes') ? 2 : 1);
     for (let i = 0; i < brutes; i++) spawnAtGate(world, 'brute', gate);
     alertZombies(world, 0, 0, 1e9, state.tick + 200);
     log(world, { type: 'wave', level: 'major', data: { n: n + brutes, day, brutes, side: gate?.side ?? '' } });
@@ -1067,6 +1120,12 @@ export function step(world: World): void {
   }
   separateZombies(world);
 
+  // war for Hong Kong: the zone has stood its ground for the days asked — the station is taken
+  if (state.holdDays && !state.held && state.base && state.tick >= state.holdDays * TICKS_PER_DAY && soldiers(state).length > 0) {
+    state.held = true;
+    if (state.endless === undefined) state.phase = 'over';
+    log(world, { type: 'liberated', level: 'major', data: { what: 'held', days: state.holdDays } });
+  }
   // the base holds enough of the district, every building of its own is clear on the ground floor with no
   // dead inside, and it stays that way for a full day: the district is free
   if (state.base && !state.liberated && state.tick % 60 === 30) {

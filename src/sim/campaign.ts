@@ -4,7 +4,7 @@
 // they spread into empty districts, raiders strike at the player's, allies send supplies.
 // Plain data + pure functions: it lives in the saved meta, outside any one run.
 import type { Faction, FactionKind } from './events';
-import type { Carry } from './world';
+import type { Carry, ModId } from './world';
 
 export type Owner = 'dead' | 'player' | FactionKind;
 
@@ -67,6 +67,39 @@ export interface Campaign {
   gift?: number; // wood sent by allies for the next fight
   fighting?: number; // district the current run is for
   won?: boolean; // all of Hong Kong is the player's
+  mods?: ModId[][]; // per station: what is different about fighting there
+  supplies?: number; // the war chest: stations held pay into it every turn
+  fort?: number[]; // per station: how well it is dug in (0–3), against being retaken
+}
+
+/** Days a fight for a station lasts: hold out that long and it is taken. */
+export const HOLD_DAYS = 10;
+export const FORT_MAX = 3;
+/** Supplies to dig a station in one level deeper. */
+export const fortCost = (c: Campaign, i: number) => 4 * ((c.fort?.[i] ?? 0) + 1);
+/** One pack of supplies taken along to a fight. */
+export const PACK = { supplies: 5, wood: 60, brick: 15, metal: 10 };
+
+const MOD_IDS: ModId[] = ['fog', 'brutes', 'swarm', 'dear', 'hungry', 'runners', 'bombers'];
+function rollMods(): ModId[] {
+  const r = Math.random();
+  const n = r < 0.4 ? 0 : r < 0.85 ? 1 : 2;
+  const pool = [...MOD_IDS];
+  const out: ModId[] = [];
+  for (let k = 0; k < n; k++) out.push(pool.splice(rnd(pool.length), 1)[0]);
+  return out;
+}
+
+/** Dig a station of the player's in deeper. */
+export function fortify(c: Campaign, i: number): string | null {
+  if (c.owner[i] !== 'player') return '呢個站唔係你嘅';
+  c.fort ??= [];
+  if ((c.fort[i] ?? 0) >= FORT_MAX) return '已經加固到頂';
+  const cost = fortCost(c, i);
+  if ((c.supplies ?? 0) < cost) return `補給唔夠（要 ${cost}）`;
+  c.supplies = (c.supplies ?? 0) - cost;
+  c.fort[i] = (c.fort[i] ?? 0) + 1;
+  return null;
 }
 
 const NAMES: Record<FactionKind, string[]> = {
@@ -103,6 +136,9 @@ export function newCampaign(): Campaign {
       { kind: 'army', name: pickOne(NAMES.army), rel: rnd(31) - 5, met: true },
     ],
     turn: 0,
+    mods: DISTRICTS.map(() => rollMods()),
+    supplies: 0,
+    fort: [],
     news: ['香港淪陷。揀一個喪屍佔咗嘅站落腳，沿住鐵路一站一站收復。'],
   };
 }
@@ -131,7 +167,7 @@ function say(c: Campaign, line: string) {
 }
 
 /** The fight for district `i` is over. Returns what to tell the player. */
-export function afterBattle(c: Campaign, i: number, won: boolean, factions: Faction[] | undefined, carry: Carry | undefined) {
+export function afterBattle(c: Campaign, i: number, won: boolean, factions: Faction[] | undefined, carry: Carry | undefined, pendingVets?: Carry['vets']) {
   c.turn++;
   c.fighting = undefined;
   // how the groups feel now is whatever the radio left it at
@@ -140,9 +176,13 @@ export function afterBattle(c: Campaign, i: number, won: boolean, factions: Fact
     if (mine) mine.rel = f.rel;
   }
   const was = c.owner[i];
+  const before = c.carry?.vets ?? pendingVets ?? [];
   if (won) {
     c.owner[i] = 'player';
     c.carry = carry;
+    const now = new Set((carry?.vets ?? []).map((v) => v.name));
+    const lost = before.filter((v) => !now.has(v.name));
+    if (lost.length) say(c, `🕯 老兵陣亡：${lost.map((v) => v.name).join('、')}`);
     const f = factionOf(c, was);
     if (f) {
       f.rel = Math.max(-100, f.rel - 40); // taking their ground is an act of war
@@ -150,7 +190,7 @@ export function afterBattle(c: Campaign, i: number, won: boolean, factions: Fact
     } else say(c, `🏙 收復咗${DISTRICTS[i].name}`);
   } else {
     c.carry = undefined;
-    say(c, `☠️ ${DISTRICTS[i].name}一戰失敗`);
+    say(c, `☠️ ${DISTRICTS[i].name}一戰失敗${before.length ? `，${before.length} 個老兵全部陣亡` : ''}`);
   }
   if (c.owner.every((o) => o === 'player')) {
     c.won = true;
@@ -162,6 +202,9 @@ export function afterBattle(c: Campaign, i: number, won: boolean, factions: Fact
 
 /** The other groups take their turn. */
 function worldTurn(c: Campaign) {
+  // the stations held pay into the war chest; a line held end to end pays double for its trains
+  const income = held(c) + 2 * linesRunning(c).length;
+  if (income) c.supplies = (c.supplies ?? 0) + income;
   for (const f of c.factions) {
     const mine = c.owner.map((o, i) => (o === f.kind ? i : -1)).filter((i) => i >= 0);
     if (!mine.length) continue;
@@ -180,8 +223,9 @@ function worldTurn(c: Campaign) {
       if (targets.length && Math.random() < (f.kind === 'raiders' ? 0.3 : 0.15)) {
         const t = pickOne(targets);
         const backup = neighbours(t).filter((j) => c.owner[j] === 'player').length;
-        if (Math.random() < Math.max(0.1, 0.4 - 0.12 * backup)) {
+        if (Math.random() < Math.max(0.05, 0.4 - 0.12 * backup - 0.1 * (c.fort?.[t] ?? 0))) {
           c.owner[t] = f.kind;
+          if (c.fort) c.fort[t] = 0;
           say(c, `💥 ${f.name}攻陷咗你嘅${DISTRICTS[t].name}！`);
         } else say(c, `🛡 ${f.name}打${DISTRICTS[t].name}，守住咗`);
       }
@@ -195,11 +239,18 @@ function worldTurn(c: Campaign) {
 }
 
 /**
- * What the player starts the next fight with, on top of the usual: veterans, stores, allies' gifts,
- * 4 wood per station held — and for every line he holds end to end, the trains bring 15 wood and a rifleman.
+ * What the player starts the next fight with, on top of the usual: the veterans, the stores brought
+ * from the last station, allies' gifts, packs of supplies from the war chest — and for every line he
+ * holds end to end, the trains bring 15 wood and a rifleman.
  */
-export function startingCarry(c: Campaign): Carry {
+export function startingCarry(c: Campaign, packs = 0): Carry {
   const base = c.carry ?? { classes: [], wood: 0, metal: 0, brick: 0 };
   const lines = linesRunning(c).length;
-  return { ...base, classes: [...base.classes, ...Array(Math.min(3, lines)).fill('rifle')], wood: base.wood + (c.gift ?? 0) + 4 * held(c) + 15 * lines };
+  return {
+    ...base,
+    classes: [...base.classes, ...Array(Math.min(3, lines)).fill('rifle')],
+    wood: base.wood + (c.gift ?? 0) + 15 * lines + packs * PACK.wood,
+    brick: base.brick + packs * PACK.brick,
+    metal: base.metal + packs * PACK.metal,
+  };
 }

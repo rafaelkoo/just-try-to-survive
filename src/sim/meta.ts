@@ -55,9 +55,11 @@ export function medalsFor(s: WorldState): { total: number; parts: [string, numbe
     ['撐過嘅日子', Math.floor(s.tick / TICKS_PER_DAY)],
     ['救人（每 5 個）', Math.floor(s.stats.rescued / 5)],
     ['殺敵（每 100 隻）', Math.floor(s.stats.kills / 100)],
-    ['大隻佬（每 3 隻）', Math.floor((s.stats.brutes ?? 0) / 3)],
+    ['大隻佬（每 10 隻）', Math.floor((s.stats.brutes ?? 0) / 10)], // (was every 3: a long run paid 60+ for brutes alone)
     ['🧬 研究出疫苗', s.won ? 20 : 0],
     ['🏙 解放成區', s.liberated ? 30 + 10 * (s.district ?? 0) : 0],
+    ['🚩 攻佔車站', s.held ? 10 : 0],
+    ['🎲 特殊條件（每樣 +5）', s.held || s.won || s.liberated ? 5 * (s.mods?.length ?? 0) : 0],
     ['♾️ 無盡多守嘅日子（每日 +2）', s.endless === undefined ? 0 : Math.floor((s.tick - s.endless) / TICKS_PER_DAY) * 2],
   ];
   return { total: parts.reduce((a, [, n]) => a + n, 0), parts: parts.filter(([, n]) => n > 0) };

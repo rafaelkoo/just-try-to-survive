@@ -47,16 +47,28 @@ export function selfArmHere(world: World, x: number, y: number): boolean {
 export function soldierFeedTick(world: World) {
   const { state } = world;
   const base = state.base;
-  const wait = RESUPPLY_TICKS[perk(state.perks, 'resupply')];
+  const lv = perk(state.perks, 'resupply');
+  const wait = RESUPPLY_TICKS[lv];
   if (!base || !wait) return;
   const stock = state.stock[base.place];
+  if (stock.ammo < 1 && stock.food < 1) return;
   for (const h of state.humans) {
-    if (stock.ammo < 1) return;
-    if (h.kind !== 'soldier' || h.ammo >= SOLDIER_LOW || (h.refillAt ?? 0) > state.tick) continue;
+    if (h.kind !== 'soldier') continue;
+    const wantAmmo = stock.ammo >= 1 && h.ammo < SOLDIER_LOW && (h.refillAt ?? 0) <= state.tick;
+    // (rations the same way: under half, he takes a share from the store — the half-ration he'd get by walking in for it)
+    const wantFood = stock.food >= 1 && h.food < SOLDIER_LOW && (h.eatAt ?? 0) <= state.tick;
+    if (!wantAmmo && !wantFood) continue;
     if (h.inside === undefined ? !selfArmHere(world, h.x, h.y) : !(base.places ?? []).includes(h.inside)) continue;
-    stock.ammo -= 1;
-    h.ammo = Math.min(1, h.ammo + DELIVERY_SOLDIER * (1 + 0.1 * (perk(state.perks, 'resupply') - 1))); // each level past the first stretches a share 10% further
-    h.refillAt = state.tick + wait;
+    if (wantAmmo) {
+      stock.ammo -= 1;
+      h.ammo = Math.min(1, h.ammo + DELIVERY_SOLDIER * (1 + 0.1 * (lv - 1))); // each level past the first stretches a share 10% further
+      h.refillAt = state.tick + wait;
+    }
+    if (wantFood) {
+      stock.food -= 1;
+      h.food = Math.min(1, h.food + 0.5 * (1 + 0.1 * (lv - 1)));
+      h.eatAt = state.tick + wait;
+    }
   }
 }
 

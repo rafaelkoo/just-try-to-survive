@@ -110,6 +110,7 @@ export interface Human {
   vet?: number; // a veteran of the campaign: kills in earlier fights
   saidAt?: number; // tick of the last thing he called out
   refillAt?: number; // resupply perk: earliest tick of his next top-up from the stock
+  eatAt?: number; // …and of his next ration
   shakenUntil?: number; // rattled by a death close by, until this tick
   shootCd: number;
   meleeCd?: number; // ticks until the next blow at close quarters

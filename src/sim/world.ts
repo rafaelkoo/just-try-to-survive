@@ -868,7 +868,9 @@ export function pathTo(world: World, h: Human, tile: number) {
 }
 
 /** A horde on the move keeps its heading this long before stragglers start to drop off. */
-const HORDE_DRAW = 600;
+// (600 was tried first: with the whole map called in for ten hours every night, eight young bases in 48 fell
+// before day 6 against one in 48 under the old homing zombies; 200 brought it back to one to three)
+const HORDE_DRAW = 200;
 
 export function alertZombies(world: World, x: number, y: number, radius: number, until: number) {
   for (const z of world.state.zombies) {
@@ -1727,7 +1729,8 @@ export function zoneDin(world: World): number {
   const s = world.state;
   if (!s.base) return 0;
   const people = s.humans.length;
-  return Math.min(48, 12 + 2.6 * Math.sqrt(people));
+  // (a small camp is quiet: about 13 tiles at 20 people, 22 at 100, 34 at 300)
+  return Math.min(40, 6 + 1.6 * Math.sqrt(people));
 }
 function inZoneDin(world: World, x: number, y: number): boolean {
   const b = world.state.base;

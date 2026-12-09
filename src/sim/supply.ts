@@ -30,6 +30,18 @@ export const selfFed = (world: World) => perk(world.state.perks, 'autofeed') > 0
 /** Do soldiers on the base's land re-arm themselves from the stock right now (resupply perk, ammo in stock)? */
 export const soldiersSelfFed = (world: World) => perk(world.state.perks, 'resupply') > 0 && (world.state.stock[world.state.base?.place ?? -1]?.ammo ?? 0) >= 1;
 
+/** Where the resupply perk reaches: the base's land, and from level 3 also 3 / 6 / 9 tiles out from the wall line. */
+export function selfArmHere(world: World, x: number, y: number): boolean {
+  if (insideBase(world, x, y)) return true;
+  const reach = (perk(world.state.perks, 'resupply') - 2) * 3 * TILE;
+  if (reach <= 0) return false;
+  for (const b of world.state.barricades) {
+    const c = tileCenter(world.map, b.tile);
+    if (Math.abs(c.x - x) <= reach && Math.abs(c.y - y) <= reach && Math.hypot(c.x - x, c.y - y) <= reach) return true;
+  }
+  return false;
+}
+
 /** Resupply perk: a soldier on the base's land (or inside one of its buildings) under half ammo takes one share
  *  from the stock (the same half-load a runner brings), then waits the perk's interval before the next. */
 export function soldierFeedTick(world: World) {
@@ -41,7 +53,7 @@ export function soldierFeedTick(world: World) {
   for (const h of state.humans) {
     if (stock.ammo < 1) return;
     if (h.kind !== 'soldier' || h.ammo >= SOLDIER_LOW || (h.refillAt ?? 0) > state.tick) continue;
-    if (h.inside === undefined ? !insideBase(world, h.x, h.y) : !(base.places ?? []).includes(h.inside)) continue;
+    if (h.inside === undefined ? !selfArmHere(world, h.x, h.y) : !(base.places ?? []).includes(h.inside)) continue;
     stock.ammo -= 1;
     h.ammo = Math.min(1, h.ammo + DELIVERY_SOLDIER * (1 + 0.1 * (perk(state.perks, 'resupply') - 1))); // each level past the first stretches a share 10% further
     h.refillAt = state.tick + wait;
@@ -68,7 +80,7 @@ export function supplyTargets(world: World): SupplyTarget[] {
   for (const h of state.humans) {
     if (h.kind !== 'soldier' || h.ammo >= SOLDIER_LOW) continue;
     if (campFed && nearDepot(world, h.x, h.y)) continue; // an ammo camp is already re-arming this one
-    if (selfArm && insideBase(world, h.x, h.y)) continue; // resupply perk: on the base's land he helps himself
+    if (selfArm && selfArmHere(world, h.x, h.y)) continue; // resupply perk: on the base's land he helps himself
     if (!insideBase(world, h.x, h.y) && Math.hypot(h.x - door.x, h.y - door.y) > 6 * TILE) continue;
     out.push({ kind: 'soldier', id: h.id, x: h.x, y: h.y, need: 1 - h.ammo });
   }

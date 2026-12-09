@@ -15,7 +15,7 @@ import { TURRET_REPAIR, turretStats, tentStats } from './turrets';
 export type SiteKind = 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'forge' | 'kiln';
 export type BuildKind = 'wall' | 'tower' | 'turret' | 'tent' | 'depot' | 'nest' | 'armory' | 'block' | SiteKind;
 /** Who can build what: class-only buildings. */
-export const BUILDER_CLASS: Partial<Record<BuildKind, string>> = { turret: 'engineer', tent: 'medic', nest: 'sniper' };
+export const BUILDER_CLASS: Partial<Record<BuildKind, string>> = { turret: 'engineer', nest: 'sniper' }; // (tents: anyone can put one up — with few medics they sat as blueprints for days)
 
 /** A work building on the base's land (AoE farm / workshop): workers stand there to get ×2. */
 export interface Site {
@@ -171,8 +171,16 @@ export function planWalls(world: World, maxHp: number, prebuilt = false): { adde
   const want = new Set(borderTiles(world));
   const keep: Barricade[] = [];
   let removed = 0;
+  // Growing the base moves the wall line outwards. The stretch left behind used to come down at once while the
+  // new line was only blueprints: one open side for a night, which is how young bases got overrun. It now stays
+  // up (marked old) until 80% of the new line stands.
+  const standing = new Set(state.barricades.filter((b) => b.hp > 0).map((b) => b.tile));
+  let up = 0;
+  for (const t of want) if (standing.has(t)) up++;
+  const lineUp = prebuilt || want.size === 0 || up / want.size >= 0.8;
   for (const b of state.barricades) {
-    if (want.has(b.tile)) keep.push(b);
+    if (want.has(b.tile)) (b.old = undefined), keep.push(b);
+    else if (!lineUp && b.hp > 0) (b.old = true), keep.push(b);
     else removed++;
   }
   base.materials = (base.materials ?? 0) + removed * BUILD_COST.wall;
@@ -189,6 +197,18 @@ export function planWalls(world: World, maxHp: number, prebuilt = false): { adde
   return { added, removed };
 }
 
+/** The stretch of wall a grown base left behind comes down (wood back) once 80% of the new line stands, or when it falls. */
+export function dropOldWalls(world: World) {
+  const { state } = world;
+  const base = state.base;
+  if (!base || !state.barricades.some((b) => b.old)) return;
+  const gone = (b: Barricade) => b.old && (b.hp <= 0 || wallCoverage(world) >= 0.8);
+  const n = state.barricades.filter(gone).length;
+  if (!n) return;
+  base.materials = (base.materials ?? 0) + state.barricades.filter((b) => gone(b) && b.hp > 0).length * BUILD_COST.wall;
+  state.barricades = state.barricades.filter((b) => !gone(b));
+}
+
 /** Walls standing vs planned: used to decide whether the compound is "closed". */
 export function wallCoverage(world: World): number {
   return perTick(world, 'wallCoverage', () => wallCoverageNow(world));
@@ -196,8 +216,8 @@ export function wallCoverage(world: World): number {
 function wallCoverageNow(world: World): number {
   const b = world.state.base;
   if (!b) return 0;
-  const standing = world.state.barricades.filter((w) => w.hp > 0).length;
-  const planned = world.state.barricades.length + (b.blueprints ?? []).filter((p) => p.kind === 'wall').length;
+  const standing = world.state.barricades.filter((w) => w.hp > 0 && !w.old).length;
+  const planned = world.state.barricades.filter((w) => !w.old).length + (b.blueprints ?? []).filter((p) => p.kind === 'wall').length;
   return planned ? standing / planned : 0;
 }
 
@@ -452,7 +472,7 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, cl
     }
   }
   for (const w of state.barricades) {
-    if (w.hp >= maxHp * 0.75) continue;
+    if (w.old || w.hp >= maxHp * 0.75) continue; // (the old line is left as it is)
     const c = tileCenter(world.map, w.tile);
     const score = Math.hypot(c.x - x, c.y - y) + w.hp * 4 + busy(w.tile, 2); // most damaged first
     if (score < bestScore) {
@@ -532,8 +552,10 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
   const wall = state.barricades.find((b) => b.tile === tile);
   if (!wall) return 'stopped';
   // repairs use materials: 1 per REPAIR_PER_MATERIAL hp
-  const gain = Math.min(maxHp - wall.hp, REPAIR_RATE * rate);
-  base.repairDebt = (base.repairDebt ?? 0) + gain / REPAIR_PER_MATERIAL;
+  // (rapid-repair perk: each level mends 10% faster and gets 25% more out of each piece of wood)
+  const rp = perk(state.perks, 'repair');
+  const gain = Math.min(maxHp - wall.hp, REPAIR_RATE * rate * (1 + 0.1 * rp));
+  base.repairDebt = (base.repairDebt ?? 0) + gain / (REPAIR_PER_MATERIAL * (1 + 0.25 * rp));
   if (base.repairDebt >= 1) {
     if ((base.materials ?? 0) < 1) return 'stopped';
     base.materials! -= 1;

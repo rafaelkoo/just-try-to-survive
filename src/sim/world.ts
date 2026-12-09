@@ -7,7 +7,7 @@ import { decideSoldier, actSoldier } from './ai';
 import { autoCommand } from './commander';
 import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads';
 import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedStats } from './classes';
-import { Job, Project, baseTick, assignJobs, fitOutRooms, advanceTurrets, planDepots, normaliseBase, wallMax, towerAt } from './base';
+import { Job, Project, baseTick, assignJobs, fitOutRooms, advanceTurrets, planDepots, salvageTick, normaliseBase, wallMax, towerAt } from './base';
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
 import { Perks, perk } from './perks';
 import type { TechId } from './research';
@@ -20,7 +20,7 @@ import { initInfested, infestTick, shelterFor } from './infest';
 import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
 import { runnerStep, soldierFeedTick } from './supply';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
-import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage, workSpot, freeRoom } from './territory';
+import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, dropOldWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage, workSpot, freeRoom } from './territory';
 
 // ── tuning ──────────────────────────────────────────────────────────────
 export const TICKS_PER_SECOND = 10; // sim ticks per real second at 1x
@@ -232,6 +232,8 @@ export interface Barricade {
   tile: number;
   hp: number;
   hitAt?: number; // tick it was last hit
+  /** no longer on the planned line (the base grew past it): left standing until the new line is mostly up */
+  old?: boolean;
 }
 
 /** One line per soldier ever deployed, for the end-of-run highlights. */
@@ -1179,6 +1181,8 @@ export function step(world: World): void {
     if (state.tick % 60 === 45) fitOutRooms(world);
     if (state.tick % 240 === 100) advanceTurrets(world);
     if (state.tick % 240 === 160) planDepots(world);
+    if (state.tick % 60 === 30) salvageTick(world);
+    if (state.tick % 30 === 7) dropOldWalls(world);
     if (state.tick % 240 === 160) commanderBuilds(world, freeRoom(world) >= 0);
   }
 

@@ -172,6 +172,25 @@ export const STORE_MARK = 400;
 const MATS_TICKS = 160; // material makers: one every ~2.7 game hours each (twice as fast in a yard)
 const MED_TICKS = 480;
 /** Storage grows with the land. */
+/** Salvage perk (hourly): wood past the 150 the base keeps for itself is turned into metal or brick while those
+ *  are short (4 wood each), otherwise sold ($1 a piece); 5 pieces an hour per level. */
+export const SALVAGE_KEEP = 150;
+export function salvageTick(world: World) {
+  const { state } = world;
+  const base = state.base;
+  const lv = perk(state.perks, 'salvage');
+  if (!base || !lv) return;
+  let n = Math.min(5 * lv, Math.floor((base.materials ?? 0) - SALVAGE_KEEP));
+  if (n <= 0) return;
+  while (n >= 4 && ((base.metal ?? 0) < STORE_MARK / 2 || (base.brick ?? 0) < STORE_MARK / 2)) {
+    if ((base.metal ?? 0) <= (base.brick ?? 0)) base.metal = (base.metal ?? 0) + 1;
+    else base.brick = (base.brick ?? 0) + 1;
+    base.materials! -= 4;
+    n -= 4;
+  }
+  base.materials! -= n;
+  state.money += n;
+}
 /** Meals the base's civilians eat per day (one each every two days, less with rationing / a kitchen). */
 export const foodPerDay = (world: World) => {
   const s = world.state;
@@ -183,7 +202,8 @@ export const stockCap = (world: World) => {
   const size = owned(world);
   // (the first building keeps the old small reserve — a new base has walls to put up before it stocks up —
   // and every building after it adds a good deal more room)
-  return { food: 6 + 10 * (size - 1), ammo: 6 + 10 * (size - 1), med: 2 + size };
+  const more = 3 * perk(world.state.perks, 'store'); // big-store perk: +3 per building per level
+  return { food: 6 + more + (10 + more) * (size - 1), ammo: 6 + more + (10 + more) * (size - 1), med: 2 + size };
 };
 
 /** Fill in fields older saves don't have. */
@@ -383,7 +403,7 @@ export function assignJobs(world: World) {
     farm: (1 - stock.food / CAP.food) * (0.6 + sols * 0.2),
     ammo: (1 - stock.ammo / CAP.ammo) * (0.6 + sols * 0.2),
     // builders: put up blueprints and fix walls (AoE villagers); when there's nothing to build they make materials
-    build: 0.25 + Math.min(0.9, blueprints * 0.08) + Math.min(0.6, wallsHurt * 0.15) + (base.project && base.materials! < projectCostNow ? 0.3 : 0),
+    build: 0.25 + Math.min(0.9, blueprints * 0.08) + Math.min(0.6, wallsHurt * 0.15) + Math.min(1.5, state.barricades.filter((b) => b.hp <= 0).length * 0.1 * perk(state.perks, 'repair')) + (base.project && base.materials! < projectCostNow ? 0.3 : 0),
     med: hasClinic || ownsKind(world, 'hospital') ? (stock.med >= CAP.med * 5 ? -1 : (1 - stock.med / CAP.med) * 0.6) : -1, // (medicine: five times the reserve is plenty)
     // ammo runners: one per couple of soldiers / turrets that are running low (needs ammo in stock)
     supply: supplyNeed > 0 && stock.ammo > 0 ? 0.35 + Math.min(0.5, supplyNeed * 0.12) : -1,
@@ -841,7 +861,8 @@ function buildOrder(world: World) {
       yard: sitesPlanned(world, 'yard') === 0 ? (lineDone ? 0.5 : 0.2) : sitesFull(world, 'yard') ? 0.2 : 0,
       // grow when people are queuing for work, once the current land is safe
       // (a base with materials to spare doesn't wait for the last wall pieces: 80% of the line is enough)
-      annex: (lineDone || rich) && closed >= 0.8 && canHoldMore ? (built.includes('walls2') ? 0.35 : 0.1) + Math.min(0.6, Math.max(0, waiting) * 0.06) + (base.materials! >= projectCost(world, 'annex') ? 0.25 : 0) : 0,
+      // (and only in the morning: the new stretch of wall needs daylight to go up before the night's horde)
+      annex: (lineDone || rich) && closed >= 0.8 && canHoldMore && (state.tick + 8 * 60) % TICKS_PER_DAY >= 6 * 60 && (state.tick + 8 * 60) % TICKS_PER_DAY < 13 * 60 ? (built.includes('walls2') ? 0.35 : 0.1) + Math.min(0.6, Math.max(0, waiting) * 0.06) + (base.materials! >= projectCost(world, 'annex') ? 0.25 : 0) : 0,
     };
     // empty rooms while people have no workplace for their job: fit one out for the job with the most of them
     if (freeRoom(world) >= 0) {

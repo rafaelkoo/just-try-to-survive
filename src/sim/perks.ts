@@ -2,7 +2,7 @@
 // Each is small and has 3 levels, so a long string of runs slowly makes the next one
 // easier (Rafael's call: more to unlock = plays longer). Fixed for the run at its start.
 
-export type PerkId = 'materials' | 'walls' | 'produce' | 'civilians' | 'recruit' | 'lookout' | 'airdrop' | 'defence' | 'autofeed' | 'resupply' | 'turret' | 'tent' | 'nest' | 'armory' | 'expand' | 'lab' | 'expedition' | 'indoor' | 'doors' | 'beds' | 'ration' | 'melee';
+export type PerkId = 'materials' | 'walls' | 'produce' | 'civilians' | 'recruit' | 'lookout' | 'airdrop' | 'defence' | 'autofeed' | 'resupply' | 'repair' | 'store' | 'salvage' | 'turret' | 'tent' | 'nest' | 'armory' | 'expand' | 'lab' | 'expedition' | 'indoor' | 'doors' | 'beds' | 'ration' | 'melee';
 export type Perks = Partial<Record<PerkId, number>>;
 
 export const MAX_PERK = 5;
@@ -11,8 +11,8 @@ export const PERK_COST = [2, 4, 6, 9, 12];
 
 export type PerkCat = 'defence' | 'base' | 'science';
 export const PERK_CAT: Record<PerkId, PerkCat> = {
-  walls: 'defence', lookout: 'defence', defence: 'defence', turret: 'defence', autofeed: 'defence', resupply: 'defence', nest: 'defence', doors: 'defence', armory: 'defence', melee: 'defence',
-  materials: 'base', produce: 'base', civilians: 'base', recruit: 'base', expand: 'base', beds: 'base', ration: 'base', airdrop: 'base',
+  walls: 'defence', lookout: 'defence', defence: 'defence', turret: 'defence', autofeed: 'defence', resupply: 'defence', repair: 'defence', nest: 'defence', doors: 'defence', armory: 'defence', melee: 'defence',
+  materials: 'base', produce: 'base', civilians: 'base', recruit: 'base', expand: 'base', beds: 'base', ration: 'base', airdrop: 'base', store: 'base', salvage: 'base',
   tent: 'science', lab: 'science', expedition: 'science', indoor: 'science',
 };
 
@@ -33,7 +33,10 @@ export const PERKS: { id: PerkId; label: string; desc: string }[] = [
   { id: 'nest', label: '🎯 狙擊點改良', desc: '天台狙擊點每級：射程 +1 格、命中 +5%' },
   { id: 'armory', label: '🛡 軍械訓練', desc: '軍械庫研究每級平 12%；步兵每級命中 +3%' },
   { id: 'autofeed', label: '🔗 炮台自動供彈', desc: '炮台冇彈自己由據點存貨上彈，唔使等平民送；每級上彈更快' },
-  { id: 'resupply', label: '🎒 士兵自動補彈', desc: '喺據點範圍內嘅士兵，彈藥少過一半就自己由存貨補，唔使等平民送；每級補得更快、每份彈藥補多 10%' },
+  { id: 'resupply', label: '🎒 士兵自動補彈', desc: '喺據點範圍內嘅士兵，彈藥少過一半就自己由存貨補，唔使等平民送；每級補得更快、每份彈藥補多 10%；3 級起牆外 3 / 6 / 9 格內都補到' },
+  { id: 'repair', label: '🧱 緊急搶修', desc: '路障一冧，每級多啲平民即刻去補；修路障每級快 10%、每份木修多 25%' },
+  { id: 'store', label: '📦 大倉庫', desc: '每級：每座大廈嘅糧食同彈藥儲備目標 +3' },
+  { id: 'salvage', label: '♻️ 物資回收', desc: '木多過 150 就自動處理：金屬 / 磚唔夠就換（4 木換 1），夠就賣錢（每份 $1）；每級每個鐘處理多 5 份' },
   { id: 'expand', label: '🏘 擴張規劃', desc: '每級：擴建平 12%、起路障快 30%、平民做建材快 20%' },
   { id: 'beds', label: '🛏 雙層床', desc: '每級：每層多 1 張床（少啲人瞓走廊）' },
   { id: 'ration', label: '🥫 慳糧', desc: '每級：平民食少 8% 糧' },

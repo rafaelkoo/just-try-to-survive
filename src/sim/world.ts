@@ -108,6 +108,7 @@ export interface Human {
   inside?: number; // civilian sheltering inside this building (map.places index): off the street
   shootCd: number;
   meleeCd?: number; // ticks until the next blow at close quarters
+  quiet?: boolean; // only a couple of them about: deal with it by hand rather than fire and call the rest
   // civilian
   recruited: boolean;
   leader: number; // soldier id being followed, or -1

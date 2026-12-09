@@ -120,6 +120,12 @@ export function decideSoldier(world: World, h: Human) {
   // (a fighter with a blade goes for anything within 7 tiles, so long as it isn't a whole horde)
   if (cls.melee && t.nearest && t.nd <= 7 * TILE && t.near <= 7) s.fight = (0.55 + 0.5 * h.hp) * w.fight;
   else if (t.nearest && t.nd <= range && canShoot) s.fight = (0.45 + 0.5 * h.hp) * (t.near > 8 ? 0.6 : 1) * w.fight;
+  // a couple of ordinary ones and nothing else about: do it by hand — a shot would bring every zombie
+  // within ten tiles. (Out on the streets only; not snipers, not when hurt, and only the slow ordinary ones.)
+  h.quiet =
+    canShoot && !cls.melee && h.cls !== 'sniper' && !!t.nearest && t.near <= 2 && h.hp > 0.6 && !towerAt(world, h) &&
+    t.nearest.kind === 'walker' && t.nd <= 6 * TILE && !t.sheltered && h.hp > 0.75 && !!squad && squad.members.length >= 2; // (out in the streets, where a shot carries; at the walls the rifle is safer)
+  if (h.quiet && s.fight === 0) s.fight = (0.45 + 0.5 * h.hp) * w.fight;
   // out of bullets: still a fight if it is only a few of them, close by, and he is in fair shape — blade, butt and boot
   const meleeOk = !canShoot && !!t.nearest && t.nd <= 3 * TILE && h.hp > 0.45 && t.near <= 4;
   if (meleeOk) s.fight = (0.3 + 0.4 * h.hp) * w.fight;
@@ -442,11 +448,12 @@ function shoot(world: World, h: Human, z: Zombie) {
 const MELEE = 1.3 * TILE; // reach at close quarters
 const MELEE_CD = 12;
 /** A blow at close quarters: no bullet, no noise (the horde isn't drawn to it). */
-function melee(world: World, h: Human, z: Zombie) {
+function melee(world: World, h: Human, z: Zombie, aimed = false) {
   if ((h.meleeCd ?? 0) > 0) return;
   const lvl = perk(world.state.perks, 'melee');
   h.meleeCd = MELEE_CD;
-  if (world.rng.next() < 0.55 + 0.06 * lvl) {
+  // (a blow he chose to make lands more often than one snatched between shots)
+  if (world.rng.next() < (aimed ? 0.7 : 0.55) + 0.06 * lvl) {
     z.hp -= lvl >= 3 ? 2 : 1;
     z.lastHitBy = h.id;
     world.state.stats.melee = (world.state.stats.melee ?? 0) + 1;
@@ -474,6 +481,23 @@ export function actSoldier(world: World, h: Human) {
   switch (h.action) {
     case 'fight': {
       const cls = statsOf(world, h);
+      // quietly: close with it and strike, no shot fired. From behind a standing wall he reaches over
+      // it rather than step outside. Any sign of more of them and he goes back to the rifle.
+      if (h.quiet && z && d <= 7 * TILE && (z.kind === 'walker' || z.kind === 'runner')) {
+        const behindWall = insideBase(world, h.x, h.y) && !insideBase(world, z.x, z.y);
+        const reach = behindWall ? 2.2 * TILE : MELEE;
+        if (d <= reach) melee(world, h, z, true);
+        else {
+          const step = Math.min(SPEED.soldier, d - reach * 0.8);
+          const nx = h.x + ((z.x - h.x) / d) * step, ny = h.y + ((z.y - h.y) / d) * step;
+          if (walkableTile(map, tileIndex(map, nx, ny)) && !(behindWall && !insideBase(world, nx, ny))) {
+            h.x = nx;
+            h.y = ny;
+            h.path = [];
+          } else if (behindWall) shoot(world, h, z); // can't get at it from in here: shoot after all
+        }
+        break;
+      }
       // snipers pick the toughest zombie in range; everyone else the closest —
       // unless a bloater is coming: that one is shot while it is still far enough off to burst harmlessly
       const range = cls.range + towerBonus(world, h);

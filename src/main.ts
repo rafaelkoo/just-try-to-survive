@@ -49,6 +49,7 @@ import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/t
 import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
 import { canSend } from './sim/expedition';
+import { BLOCK_TYPES, parkLotAt, lotAt, claimCost, claimProblem, claimPark, blockProblem, orderBlock } from './sim/parks';
 import { Campaign, DISTRICTS, LINKS, LINES, lineHeld, newCampaign, canAttack, afterBattle, startingCarry, districtLevel, held, factionOf } from './sim/campaign';
 import { eventText, eventChoices, chooseEvent, commanderPick, mood, FACTION_ICON } from './sim/events';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
@@ -291,6 +292,37 @@ function pauseFor(fn: (resume: () => void) => void) {
   });
 }
 
+/** Pick what to put up on a claimed park. */
+function openBlockMenu(li: number, resume: () => void) {
+  const lot = world.state.base?.lots?.[li];
+  if (!lot) return resume();
+  const size = (lot.w * lot.h) / 49;
+  hud.sheet(
+    '🏗 起邊種樓？',
+    `塊地 ${lot.w} × ${lot.h} 格。新樓入面乾淨，唔使清，每層都可以做工作間同瞓人。即刻扣料，建築工會去起；愈高起得愈耐。`,
+    [
+      ...BLOCK_TYPES.map((t) => {
+        const why = blockProblem(world, li, t);
+        const rooms = Math.max(1, Math.floor(t.floors * size));
+        const beds = Math.round(t.floors * 6 * size);
+        return {
+          label: `${t.label} ${t.floors} 層：${rooms} 間房、${beds} 張床　🪵${t.wood} 🧱${t.brick}${t.metal ? ` 🔩${t.metal}` : ''}${why ? `　✖ ${why}` : ''}`,
+          disabled: !!why,
+          onClick: () => {
+            const err = orderBlock(world, li, t.id);
+            hud.toast(err ? `✖ ${err}` : `🏗 開工：${t.label}，建築工會去起`);
+            dirty = true;
+            resume();
+          },
+        };
+      }),
+      { label: '返回', onClick: resume },
+    ],
+    undefined,
+    resume,
+  );
+}
+
 let movingTurret = -1; // a turret picked up to be moved: the next tap on the map is where it goes
 function openDropMenu(x: number, y: number) {
   const s = world.state;
@@ -426,6 +458,23 @@ function openDropMenu(x: number, y: number) {
           ]
         : []),
       ...(s.base ? [{ label: '🏠 據點詳情', onClick: () => openBase(resume) }] : []),
+      // a park: claim it, then build on it
+      ...(s.base && lotAt(world, tile) >= 0 ? [{ label: '🏗 喺呢個公園起樓', primary: true, onClick: () => openBlockMenu(lotAt(world, tile), resume) }] : []),
+      ...(s.base && lotAt(world, tile) < 0 && parkLotAt(world.map, tile)
+        ? [(() => {
+            const why = claimProblem(world, tile);
+            return {
+              label: why ? `🌳 收呢個公園　✖ ${why}` : `🌳 收呢個公園做地盤（🪵${claimCost(world)}）`,
+              disabled: !!why,
+              onClick: () => {
+                const err = claimPark(world, tile);
+                hud.toast(err ? `✖ ${err}` : '🌳 公園收咗：再撳佢可以起樓');
+                dirty = true;
+                resume();
+              },
+            };
+          })()]
+        : []),
       ...(onLand ? [{ label: world.territory[tile] ? '🔨 喺度起建築' : '🔨 喺呢塊空地起（據點外圍）', onClick: () => buildHere(resume) }] : []),
       ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace) && clearedFloors(world, basePlace) < placeFloors(world.map.places[basePlace])
         ? [

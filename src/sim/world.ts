@@ -14,12 +14,13 @@ import type { TechId } from './research';
 import { hasTech, holdTick } from './research';
 import { expeditionTick, awaySoldiers } from './expedition';
 import { eventsTick, Faction, RadioEvent } from './events';
+import { Lot, Built, applyBuilt, commanderBuilds } from './parks';
 import type { Expedition } from './expedition';
 import { initInfested, infestTick, shelterFor } from './infest';
 import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
 import { runnerStep } from './supply';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
-import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage, workSpot } from './territory';
+import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage, workSpot, freeRoom } from './territory';
 
 // ── tuning ──────────────────────────────────────────────────────────────
 export const TICKS_PER_SECOND = 10; // sim ticks per real second at 1x
@@ -199,6 +200,7 @@ export interface Base {
   annexTarget?: number; // block the base is saving up to buy
   annexByPlayer?: boolean; // the player picked that block
   blueprints?: Blueprint[]; // walls / towers waiting for builders
+  lots?: Lot[]; // parks claimed as the zone's ground (can be built on)
   orders?: Project[]; // player's build orders, done before the AI's own plan
   trainOrders?: number; // militia the player asked for
   recruitDone?: number; // tick the next survivor taken in arrives (-1 / undefined: none coming)
@@ -255,6 +257,7 @@ export interface WorldState {
   campaign?: number; // war for Hong Kong: the district this run is fought for
   campaignDone?: boolean; // …and its outcome is already on the war map
   raidHome?: boolean; // an enemy group's own ground: they raid harder
+  built?: Built[]; // buildings put up on parks (re-applied to the map on load)
   factions?: Faction[]; // the other groups out there, and how they feel about the zone
   event?: RadioEvent; // a radio call waiting for an answer
   nextEvent?: number; // tick of the next call
@@ -388,6 +391,7 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
 
 export function loadWorld(state: WorldState): World {
   const map = generateMap(state.seed, state.mapKind ?? 'grid', 7, 9, state.realKey);
+  applyBuilt(map, state);
   // fields added after layer 1 — fill in so older saves keep working
   state.squads ??= [];
   state.base ??= null;
@@ -1020,6 +1024,7 @@ export function step(world: World): void {
     if (state.tick % 30 === 15) assignJobs(world);
     if (state.tick % 60 === 45) fitOutRooms(world);
     if (state.tick % 240 === 100) advanceTurrets(world);
+    if (state.tick % 240 === 160) commanderBuilds(world, freeRoom(world) >= 0);
   }
 
   landDrops(world);

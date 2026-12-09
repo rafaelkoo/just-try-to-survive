@@ -112,6 +112,8 @@ export interface GameMap {
   h: number;
   tiles: Uint8Array;
   places: Place[];
+  /** buildings the player has put up on parks, already counted in `places` (they come last) */
+  extra?: number;
 }
 
 const BLOCK = 9; // block size incl. road

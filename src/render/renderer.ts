@@ -144,9 +144,11 @@ export class Renderer {
   }
 
   /** Pre-compute the city geometry once per map. */
+  private mapPlaces = 0;
   buildMapLayer(map: GameMap) {
     this.map = map;
-    const rng = new Rng(map.w * 7919 + map.h * 31 + map.places.length);
+    this.mapPlaces = map.places.length;
+    const rng = new Rng(map.w * 7919 + map.h * 31 + map.places.length - (map.extra ?? 0)); // (buildings added later don't reshuffle the look of the rest)
     this.blds = map.places.map((p, i) => ({
       i,
       x: p.x * TILE + 4,
@@ -281,7 +283,7 @@ export class Renderer {
   // ── per frame ──
   /** Draws a frame. Returns true when something is animating on its own (rain, fire, lightning). */
   draw(world: World, cam: Camera, alpha: number, opt: DrawOptions): boolean {
-    if (!this.map || this.map !== world.map) this.buildMapLayer(world.map);
+    if (!this.map || this.map !== world.map || this.mapPlaces !== world.map.places.length) this.buildMapLayer(world.map); // (a new building went up: redo the city layer)
     const { ctx, P, W, H } = this;
     const { state, map } = world;
     const now = opt.now;
@@ -504,8 +506,21 @@ export class Renderer {
     }
     for (const bp of base?.blueprints ?? []) {
       if (INDOOR.includes(bp.kind) && placeOfTile(map, bp.tile) >= 0) continue; // fitted out inside: shown on the roof
+      if (bp.kind === 'block' && bp.lot) {
+        // a building going up on a park: the lot marked out, the shell rising as the work gets done
+        const l = bp.lot;
+        const f = Math.min(1, bp.work / (bp.need ?? 1));
+        push((l.x + l.w / 2) * TILE, (l.y + l.h / 2) * TILE, () => {
+          ctx.save();
+          ctx.setLineDash([4, 3]);
+          this.rect(l.x * TILE, l.y * TILE, l.w * TILE, l.h * TILE, 0.5, 'rgba(240,180,67,0.10)', 'rgba(240,180,67,0.9)', 1.5);
+          ctx.restore();
+          if (f > 0) this.box(l.x * TILE + 3, l.y * TILE + 3, l.w * TILE - 6, l.h * TILE - 6, 0, Math.max(2, (10 + (bp.floors ?? 2) * 12) * f), 'rgba(205,196,178,0.7)', 'rgba(150,142,128,0.6)', 'rgba(240,180,67,0.9)');
+        });
+        continue;
+      }
       const c = tileCenter(map, bp.tile);
-      push(c.x, c.y, () => this.drawBlueprint(c.x, c.y, bp.kind, bp.work / BUILD_WORK[bp.kind], !!bp.queued, wallI));
+      push(c.x, c.y, () => this.drawBlueprint(c.x, c.y, bp.kind, bp.work / (bp.need ?? BUILD_WORK[bp.kind]), !!bp.queued, wallI));
     }
     // workplaces inside buildings: one lit cell per room on the roof (red: storey not cleared yet)
     const clearTags: { x: number; y: number; z: number; text: string }[] = [];

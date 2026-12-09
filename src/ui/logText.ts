@@ -104,6 +104,9 @@ export function logText(e: LogEvent): string {
     case 'founding':
       return `🔨 ${e.who} 決定喺${d.place}起據點，開始搬嘢封路`;
     case 'plan':
+      if (d.project === 'park') return `🌳 ${d.player ? '你' : '指揮官'}收咗一個公園做地盤：可以喺上面起樓，或者擺哨塔炮台`;
+      if (d.project === 'block') return `🏗 ${d.player ? '你' : '指揮官'}喺公園開工起一座 ${d.floors} 層嘅樓，建築工會去起`;
+      if (d.project === 'blockDone') return `🏢 ${d.name}（${d.floors} 層）起好咗！入面乾淨，即刻用得`;
       if (d.project === 'moveTurret') return `🚚 ${d.player ? '你叫人' : '指揮官'}將一座炮台搬去前面，工程兵會過去裝返`;
       if (d.project === 'siteBlueprint') return `📐 ${d.player ? '你' : '據點'}畫咗${d.kind === 'turret' ? '🔫 自動炮台' : d.kind === 'tent' ? '⛺ 醫療帳篷' : d.kind === 'nest' ? '🎯 天台狙擊點' : d.kind === 'armory' ? '🛡 軍械庫' : d.kind === 'tower' ? '🗼 哨塔' : PROJECTS[d.kind as Project]?.label ?? d.kind}藍圖，平民會去起`;
       if (d.project === 'towerSite') return `📋 據點畫咗哨塔藍圖，平民起好要 ${d.cost} 建材`;

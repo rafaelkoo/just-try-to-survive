@@ -4,6 +4,7 @@
 //
 // Walls start as blueprints. Builders (civilians, and idle soldiers) walk over and build
 // them piece by piece, paying materials — like villagers in Age of Empires.
+import { finishBlock } from './parks';
 import { TILE, GameMap, placeRooms } from './map';
 import { tileCenter, tileIndex, walkableTile } from './nav';
 import type { World, Barricade } from './world';
@@ -12,7 +13,7 @@ import { perk } from './perks';
 import { TURRET_REPAIR, turretStats, tentStats } from './turrets';
 
 export type SiteKind = 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab';
-export type BuildKind = 'wall' | 'tower' | 'turret' | 'tent' | 'nest' | 'armory' | SiteKind;
+export type BuildKind = 'wall' | 'tower' | 'turret' | 'tent' | 'nest' | 'armory' | 'block' | SiteKind;
 /** Who can build what: class-only buildings. */
 export const BUILDER_CLASS: Partial<Record<BuildKind, string>> = { turret: 'engineer', tent: 'medic', nest: 'sniper' };
 
@@ -34,13 +35,16 @@ export interface Blueprint {
   work: number; // done so far
   paid: boolean; // materials taken
   queued?: boolean; // ordered by the player: built first
+  need?: number; // work it takes, when that isn't fixed by its kind (a building on a park)
+  lot?: { x: number; y: number; w: number; h: number }; // a building on a park: the ground it will stand on
+  floors?: number; // …and its storeys
 }
 
-export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, tent: 90, nest: 80, armory: 140, farm: 120, workshop: 120, clinic: 150, yard: 100, lab: 160 };
+export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, tent: 90, nest: 80, armory: 140, block: 1400, farm: 120, workshop: 120, clinic: 150, yard: 100, lab: 160 };
 /** Paid when a builder starts. Work buildings are paid for when the project is placed. */
 /** Metal a blueprint takes when work starts (besides its wood). */
 export const BUILD_METAL: Partial<Record<BuildKind, number>> = { turret: 3, tower: 1 };
-export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, turret: 10, tent: 10, nest: 8, armory: 0, farm: 0, workshop: 0, clinic: 0, yard: 0, lab: 0 };
+export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, turret: 10, tent: 10, nest: 8, armory: 0, block: 0, farm: 0, workshop: 0, clinic: 0, yard: 0, lab: 0 };
 export const STREET = 2; // street width around a block
 const BIG_FOOTPRINT = 60; // tiles (16 m² each): past this a real building is walled at its door only
 export const REPAIR_RATE = 1.5; // wall hp per tick for one civilian
@@ -79,6 +83,10 @@ export function rebuildTerritory(world: World) {
   const mask = new Uint8Array(map.w * map.h);
   const main = world.state.base?.place ?? -1;
   const places = ownedPlaces(world);
+  // parks the zone has claimed are its ground like any block's
+  for (const l of world.state.base?.lots ?? [])
+    for (let y = Math.max(0, l.y - STREET); y < Math.min(map.h, l.y + l.h + STREET); y++)
+      for (let x = Math.max(0, l.x - STREET); x < Math.min(map.w, l.x + l.w + STREET); x++) if (walkableTile(map, y * map.w + x)) mask[y * map.w + x] = 1;
   for (const i of places) {
     if (i === main || !bigPlace(map, i)) continue;
     forEachLandTile(map, i, (t) => {
@@ -425,13 +433,14 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
       bp.paid = true;
     }
     bp.work += bp.kind === 'wall' ? rate * (1 + 0.3 * perk(state.perks, 'expand')) : rate; // expansion planning: new wall lines go up faster
-    if (bp.work < BUILD_WORK[bp.kind]) return 'working';
+    if (bp.work < (bp.need ?? BUILD_WORK[bp.kind])) return 'working';
     base.blueprints = base.blueprints!.filter((b) => b !== bp);
     if (bp.kind === 'wall') state.barricades.push({ tile, hp: maxHp });
     else if (bp.kind === 'tower') base.towers!.push({ tile, guard: -1 });
     else if (bp.kind === 'turret') (base.turrets ??= []).push({ tile, hp: turretStats(world).hp, cd: 0, mag: 1 });
     else if (bp.kind === 'tent') (base.tents ??= []).push({ tile, hp: tentStats(world).hp });
     else if (bp.kind === 'nest') base.towers!.push({ tile, guard: -1, nest: true });
+    else if (bp.kind === 'block') finishBlock(world, bp);
     else if (bp.kind === 'armory') {
       base.armory = tile;
       if (!base.facilities!.includes('armory')) base.facilities!.push('armory');

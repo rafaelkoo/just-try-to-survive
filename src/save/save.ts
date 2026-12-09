@@ -81,7 +81,9 @@ export async function loadRun(): Promise<SavedRun | undefined> {
 export const clearRun = () => del('run');
 
 export interface Settings {
-  fps: 30 | 60;
+  fps: 30 | 60 | 120;
+  /** draw at the screen's full pixel density (3x on a Galaxy S24) instead of capping at 2x */
+  sharp?: boolean;
   debug: boolean; // show AI scores + debug log lines
   auto: boolean; // auto commander spends the money for you
   view: 'top2d' | 'iso25d' | 'drone3d'; // camera tilt preset

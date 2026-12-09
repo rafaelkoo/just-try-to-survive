@@ -101,6 +101,8 @@ export function weatherAt(seed: number, tick: number): Weather {
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private dpr = 1;
+  /** Highest pixel density to draw at: 2 by default, 3 = full sharpness on 3x phones (Galaxy S24: 1080 × 2340). */
+  maxDpr = 2;
   private W = 1;
   private H = 1;
   private P = new Projector();
@@ -135,7 +137,7 @@ export class Renderer {
   }
 
   resize(): { w: number; h: number } {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
     this.W = window.innerWidth;
     this.H = window.innerHeight;
     this.canvas.width = Math.round(this.W * this.dpr);

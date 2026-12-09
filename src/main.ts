@@ -1375,9 +1375,20 @@ function openMenu() {
         {
           label: `畫面：${settings.fps} fps`,
           onClick: () => {
-            settings.fps = settings.fps === 30 ? 60 : 30;
+            settings.fps = settings.fps === 30 ? 60 : settings.fps === 60 ? 120 : 30;
             void saveSettings(settings);
-            hud.toast(settings.fps === 30 ? '30 fps：慳電' : '60 fps：順啲但耗電');
+            hud.toast(settings.fps === 30 ? '30 fps：慳電' : settings.fps === 60 ? '60 fps：順啲但耗電' : '120 fps：最順（要 120Hz 螢幕，最耗電）');
+            openMenuAfter(resume);
+          },
+        },
+        {
+          label: `畫質：${settings.sharp ? '清晰（原生解像度）' : '標準'}`,
+          onClick: () => {
+            settings.sharp = !settings.sharp;
+            void saveSettings(settings);
+            renderer.maxDpr = settings.sharp ? 3 : 2;
+            window.dispatchEvent(new Event('resize'));
+            hud.toast(settings.sharp ? '清晰：用螢幕原生解像度畫，靚啲但重啲' : '標準：最多 2 倍解像度，順啲');
             openMenuAfter(resume);
           },
         },
@@ -1873,6 +1884,8 @@ registerSW({
 // ── boot ──
 (async () => {
   settings = await loadSettings();
+  renderer.maxDpr = settings.sharp ? 3 : 2;
+  resize();
   camera.setMode(settings.view, true);
   hud.setView(VIEW_PRESETS[settings.view].label);
   meta = await loadMeta();

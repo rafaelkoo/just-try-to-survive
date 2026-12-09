@@ -108,7 +108,7 @@ html, body {
 .panel .bar { height: 6px; border-radius: 3px; background: #2a3136; overflow: hidden; }
 .panel .bar > i { display: block; height: 100%; background: var(--safe); }
 .panel .actions { display: flex; gap: 6px; }
-.panel .btn { min-height: 36px; font-size: 14px; }
+.panel .btn { min-height: 44px; font-size: 14px; }
 .panel .recent { color: var(--muted); font-size: 12px; line-height: 1.4; }
 
 .btn {
@@ -183,7 +183,7 @@ html, body {
 .stats b { text-align: right; font-variant-numeric: tabular-nums; }
 .stats > * { min-width: 0; overflow-wrap: anywhere; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.chips .btn { flex: 1; min-height: 36px; font-size: 13px; }
+.chips .btn { flex: 1; min-height: 44px; font-size: 13px; }
 
 /* base details */
 .bp { display: grid; gap: 14px; margin: 2px 0 6px; }
@@ -249,12 +249,12 @@ html, body {
   top: calc(env(safe-area-inset-top) + 96px);
   display: flex; flex-direction: column; gap: 6px; align-items: flex-end;
 }
-.cambar .btn { flex: none; min-height: 38px; font-size: 13px; }
+.cambar .btn { flex: none; min-height: 44px; font-size: 13px; }
 .cambar .btn.view { padding: 0 12px; color: var(--cyan); border-color: rgba(56, 214, 245, 0.35); }
 .cambar .btn.icon { width: 44px; font-size: 18px; }
 
 .siterow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }
-.siterow .btn { flex: 0 0 auto; width: auto; min-height: 36px; padding: 0 12px; font-size: 13px; }
+.siterow .btn { flex: 0 0 auto; width: auto; min-height: 44px; padding: 0 12px; font-size: 13px; }
 .siterow > span { flex: 1 1 auto; min-width: 0; }
 /* Tactical SVG Icon System — Drop-in replacement for OS emojis in Just Try to Survive */
 .t-ico {
@@ -284,13 +284,13 @@ html, body {
 .shop { display: grid; gap: 8px; }
 .shopmedals { font-weight: 700; color: var(--accent); }
 .shoptabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
-.shoptabs .btn { min-height: 40px; padding: 0 2px; font-size: 12px; white-space: nowrap; }
+.shoptabs .btn { min-height: 44px; padding: 0 2px; font-size: 12px; white-space: nowrap; }
 .shoprow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,0.03); }
 .shoptxt { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
 .shophead { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 14px; }
 .shophead .pips { color: var(--accent); font-size: 12px; letter-spacing: 1px; white-space: nowrap; }
 .shoptxt .muted { font-size: 12px; line-height: 1.35; }
-.shoprow .btn { flex: 0 0 62px; width: 62px; min-height: 40px; padding: 0; font-size: 13px; }
+.shoprow .btn { flex: 0 0 62px; width: 62px; min-height: 44px; padding: 0; font-size: 13px; }
 
 /* war for Hong Kong: the railway diagram */
 .cmap { width: 0; min-width: 100%; max-height: 430px; margin: 6px 0 4px; background: #0e1218; border: 1px solid var(--line); border-radius: 12px; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }

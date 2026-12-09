@@ -77,11 +77,14 @@ export function supplyTargets(world: World): SupplyTarget[] {
 
 function targetPos(world: World, kind: 'soldier' | 'turret', id: number) {
   if (kind === 'turret') {
+    // (a turret that has since reloaded itself, or been filled from an ammo camp, no longer wants it)
     const t = world.state.base?.turrets?.find((x) => x.tile === id && x.hp > 0);
-    return t ? tileCenter(world.map, t.tile) : null;
+    return t && (t.mag ?? 1) < TURRET_LOW ? tileCenter(world.map, t.tile) : null;
   }
+  // a soldier who has re-armed in the meantime (walked back in and helped himself, passed an ammo camp, or
+  // another runner got there first) is dropped: the runner looks for someone else or carries it back to the store
   const h = world.state.humans.find((x) => x.id === id && x.kind === 'soldier');
-  return h ? { x: h.x, y: h.y } : null;
+  return h && h.ammo <= SOLDIER_LOW ? { x: h.x, y: h.y } : null;
 }
 
 /**

@@ -110,7 +110,7 @@ export interface Threat {
   station: number;
   by: FactionKind;
 }
-export const DEFEND_DAYS = 5;
+export const DEFEND_DAYS = 6;
 /** Chance the garrison holds without him. */
 export const holdChance = (c: Campaign, t: number) => 1 - Math.max(0.05, 0.4 - 0.12 * neighbours(t).filter((j) => c.owner[j] === 'player').length - 0.1 * (c.fort?.[t] ?? 0));
 

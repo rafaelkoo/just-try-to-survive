@@ -1529,10 +1529,10 @@ async function startStored(key: string) {
   else hud.toast('搵唔到呢個地圖，要重新下載');
 }
 
-async function startRun(mapKind: MapKind, realKey?: string, campaign?: { district: number; carry: Carry }, war?: { factions: Campaign['factions']; raidHome: boolean; at: number; holdDays: number; mods: ModId[]; buffs?: Buffs; defence?: boolean }) {
+async function startRun(mapKind: MapKind, realKey?: string, campaign?: { district: number; carry: Carry }, war?: { factions: Campaign['factions']; raidHome: boolean; at: number; holdDays: number; mods: ModId[]; buffs?: Buffs; defence?: boolean; dayShift?: number }) {
   await clearRun();
   startWorld(
-    newWorld(randomSeed(), { mapKind, realKey, holdDays: war?.holdDays, mods: war?.mods, buffs: war?.buffs, defence: war?.defence, factions: war?.factions, raidHome: war?.raidHome, campaign: war?.at, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
+    newWorld(randomSeed(), { mapKind, realKey, holdDays: war?.holdDays, dayShift: war?.dayShift, mods: war?.mods, buffs: war?.buffs, defence: war?.defence, factions: war?.factions, raidHome: war?.raidHome, campaign: war?.at, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
   );
   menuOpen = false;
   speed = 0;
@@ -1634,7 +1634,7 @@ function openCampaign() {
   const th = live ? undefined : c.threat;
   if (th) {
     const fa = factionOf(c, th.by)!;
-    box.append(el('div', 'warn', `🚨 ${fa.name}攻緊你嘅${DISTRICTS[th.station].name}！親自去守（頂住 ${DEFEND_DAYS} 日，屍潮一開始就係第 6 日嘅規模），或者交畀駐軍。`));
+    box.append(el('div', 'warn', `🚨 ${fa.name}攻緊你嘅${DISTRICTS[th.station].name}！親自去守（頂住 ${DEFEND_DAYS} 日，屍潮一開始就係第 7 日嘅規模），或者交畀駐軍。`));
     buttons.push({ label: `🛡 親自守${DISTRICTS[th.station].name}`, primary: true, onClick: () => void defendBattle() });
     buttons.push({
       label: `🎲 交畀駐軍（守得住機會 ${Math.round(holdChance(c, th.station) * 100)}%）`,
@@ -1665,7 +1665,7 @@ function openCampaign() {
     if (live) buttons.push({ label: `▶ 繼續打${DISTRICTS[c.fighting!].name}`, primary: true, onClick: go });
     else if (o !== 'player') {
       const why2 = th ? '先處理被攻嘅站' : why;
-      buttons.push({ label: why2 ? `✖ ${why2}` : `⚔️ 進攻${d.name}（喪屍 +${Math.round(Math.min(150, 15 * districtLevel(c)))}%）`, primary: !why2, disabled: !!why2, onClick: () => void campaignBattle(campPick, 0) });
+      buttons.push({ label: why2 ? `✖ ${why2}` : `⚔️ 進攻${d.name}（喪屍 +${Math.round(Math.min(150, 15 * districtLevel(c)))}%${districtLevel(c) ? `、屍潮早 ${districtLevel(c)} 日` : ''}）`, primary: !why2, disabled: !!why2, onClick: () => void campaignBattle(campPick, 0) });
       if (!why2 && (c.supplies ?? 0) >= PACK.supplies) buttons.push({ label: `⚔️ 進攻，帶埋 ${PACK.supplies} 份補給（開局 +🪵${PACK.wood} 🧱${PACK.brick} 🔩${PACK.metal}）`, onClick: () => void campaignBattle(campPick, 1) });
     } else if ((c.fort?.[campPick] ?? 0) < FORT_MAX) {
       const cost = fortCost(c, campPick);
@@ -1735,7 +1735,7 @@ async function defendBattle() {
     c.gift = 0;
     void saveMeta(meta);
     const mods = [...new Set<ModId>(['siege', ...(c.mods?.[th.station] ?? [])])];
-    await startRun(kind, key, { district: districtLevel(c), carry }, { factions: c.factions, raidHome: th.by === 'raiders', at: th.station, holdDays: DEFEND_DAYS, mods, buffs: buffsNow(c), defence: true });
+    await startRun(kind, key, { district: districtLevel(c), carry }, { factions: c.factions, raidHome: th.by === 'raiders', at: th.station, holdDays: DEFEND_DAYS, mods, buffs: buffsNow(c), defence: true, dayShift: districtLevel(c) });
   };
   menuOpen = true;
   hud.showTicker(`🗺 準備${d.name}嘅地圖…`);
@@ -1762,7 +1762,7 @@ async function campaignBattle(i: number, packs = 0) {
     c.carry = undefined;
     c.gift = 0;
     void saveMeta(meta);
-    await startRun(kind, key, { district: districtLevel(c), carry }, { factions: c.factions, raidHome: o === 'raiders', at: i, holdDays: HOLD_DAYS, mods: c.mods?.[i] ?? [], buffs: buffsNow(c) });
+    await startRun(kind, key, { district: districtLevel(c), carry }, { factions: c.factions, raidHome: o === 'raiders', at: i, holdDays: HOLD_DAYS, mods: c.mods?.[i] ?? [], buffs: buffsNow(c), dayShift: districtLevel(c) });
   };
   menuOpen = true;
   hud.showTicker(`🗺 準備${d.name}嘅地圖…`);

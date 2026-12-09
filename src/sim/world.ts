@@ -257,6 +257,7 @@ export interface WorldState {
   freedCounted?: boolean; // this district is already in the all-time count
   buffs?: Buffs; // standing bonuses from stations held
   defence?: boolean; // a fight to keep a station
+  dayShift?: number; // days of head start for the dead (the war escalates)
   holdDays?: number; // hold out this many days and the station is taken
   held?: boolean; // …done
   mods?: ModId[]; // what is different about this fight
@@ -341,9 +342,19 @@ export const MODS: Record<ModId, { label: string; desc: string }> = {
   hungry: { label: '🥀 瘦田', desc: '種菜慢四成' },
   runners: { label: '🏃 跑屍區', desc: '跑屍多好多' },
   bombers: { label: '💥 爆炸屍區', desc: '爆炸屍多一倍' },
-  siege: { label: '⚔️ 圍攻', desc: '敵人已經引咗屍群嚟：屍潮一開始就係第 6 日嘅規模' },
+  siege: { label: '⚔️ 圍攻', desc: '敵人已經引咗屍群嚟：屍潮一開始就係第 7 日嘅規模' },
 };
 export const hasMod = (s: WorldState, m: ModId) => !!s.mods?.includes(m);
+/**
+ * The day the dead think it is: the real day, plus the head start the war gives them (the more
+ * stations the player holds, the further along the outbreak is when a fight begins), plus 6 when the
+ * station is under siege. Horde size, their mix and how tough they are all go by this.
+ */
+export const warDay = (s: WorldState) => {
+  const day = gameClock(s.tick).day;
+  // (the head start comes on over the first three days: time to get a wall up before the worst arrives)
+  return day + Math.round((s.dayShift ?? 0) * Math.min(1, day / 3)) + (hasMod(s, 'siege') ? 6 : 0);
+};
 
 /** Standing bonuses from stations held in the war for Hong Kong (how many stations give each). */
 export type BuffId = 'wood' | 'metal' | 'ammo' | 'med' | 'money' | 'people' | 'research' | 'farm' | 'drops' | 'walls' | 'supply';
@@ -358,6 +369,7 @@ export interface Carry {
 }
 
 export interface NewRunOptions {
+  dayShift?: number; // war for Hong Kong: days of head start for the dead
   buffs?: Buffs; // war for Hong Kong: what the stations held give
   defence?: boolean; // …and this fight is to keep a station, not to take one
   holdDays?: number; // war for Hong Kong: hold out this many days and the station is taken
@@ -392,6 +404,7 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     realKey: opts.realKey,
     district: opts.district || undefined,
     holdDays: opts.holdDays,
+    dayShift: opts.dayShift || undefined,
     buffs: opts.buffs,
     defence: opts.defence || undefined,
     mods: opts.mods?.length ? [...opts.mods] : undefined,
@@ -569,7 +582,7 @@ export function addSoldier(world: World, x: number, y: number, cls: SoldierClass
 function makeZombie(world: World, kind: ZombieKind, x: number, y: number): Zombie {
   // walkers and runners get tougher: 2 hits from day 4, 3 from day 8
   const base = ZOMBIES[kind].hp;
-  const day = gameClock(world.state.tick).day;
+  const day = warDay(world.state);
   const small = kind === 'walker' || kind === 'runner';
   const e = endlessDays(world.state);
   // endless: the small ones take one more hit every 4 days, brutes two more a day
@@ -656,7 +669,7 @@ function rimGate(world: World): { tiles: number[]; side: string } | undefined {
 export function spawnPack(world: World, n0: number): number {
   const n = Math.round(n0 * threat(world));
   const gate = hordeGate(world);
-  const day = gameClock(world.state.tick).day;
+  const day = warDay(world.state);
   for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, day, true), gate);
   alertZombies(world, 0, 0, 1e9, world.state.tick + 200);
   return n;
@@ -1005,7 +1018,7 @@ function pickKind(world: World, day: number, wave: boolean): ZombieKind {
 
 function spawning(world: World) {
   const { state } = world;
-  const day = gameClock(state.tick).day + (hasMod(state, 'siege') ? 5 : 0); // (a station under attack: the horde is already here)
+  const day = warDay(state);
   if (state.tick >= state.nextSpawn) {
     spawnZombie(world, pickKind(world, day, false), 14);
     // spawn interval shrinks over time: 45 ticks at start → 9 ticks by ~day 4
@@ -1085,7 +1098,7 @@ export function step(world: World): void {
     eventsTick(world);
     if (holdTick(world) === 'pack') {
       // the cultures draw a pack at the zone, bigger each day
-      const dayNow = gameClock(state.tick).day;
+      const dayNow = warDay(state);
       const n = Math.round((4 + dayNow) * threat(world));
       const gate = hordeGate(world);
       for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, dayNow, true), gate);

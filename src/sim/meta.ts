@@ -55,12 +55,17 @@ export function availableMaps(m: Meta): MapKind[] {
 }
 
 /** Medals for one run: 1 per full day survived, 1 per 5 rescues, 1 per 100 kills, 1 per 3 big ones. */
+/** One medal per `near` up to `knee`, then one per `far`. */
+export const tapered = (n: number, knee: number, near: number, far: number) => Math.floor(Math.min(n, knee) / near) + Math.floor(Math.max(0, n - knee) / far);
+
 export function medalsFor(s: WorldState): { total: number; parts: [string, number][] } {
   const parts: [string, number][] = [
     ['撐過嘅日子', Math.floor(s.tick / TICKS_PER_DAY)],
     ['救人（每 5 個）', Math.floor(s.stats.rescued / 5)],
-    ['殺敵（每 100 隻）', Math.floor(s.stats.kills / 100)],
-    ['大隻佬（每 10 隻）', Math.floor((s.stats.brutes ?? 0) / 10)], // (was every 3: a long run paid 60+ for brutes alone)
+    // (both taper: a late-game night kills hundreds, and paid in a straight line a long run brought 500–900 medals,
+    // enough to buy out every permanent upgrade in one or two runs)
+    ['殺敵（頭 2000 隻每 100 隻，之後每 500 隻）', tapered(s.stats.kills, 2000, 100, 500)],
+    ['大隻佬（頭 100 隻每 10 隻，之後每 50 隻）', tapered(s.stats.brutes ?? 0, 100, 10, 50)],
     ['🧬 研究出疫苗', s.won ? 20 : 0],
     ['🏙 解放成區', s.liberated ? 30 + 10 * (s.district ?? 0) : 0],
     ['🚩 攻佔車站', s.held ? 10 : 0],

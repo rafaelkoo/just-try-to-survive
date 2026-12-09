@@ -1378,7 +1378,7 @@ function openShop(after: () => void) {
       {
         const lv = meta.mastery ?? 0;
         const maxed = lv >= MASTERY_MAX;
-        row('🎖 精通', `${lv}/${MASTERY_MAX}`, '每級：所有兵命中 +1%、路障血 +1%；價錢每級加 50', maxed ? '滿級' : `🎖${masteryCost(lv)}`, maxed || meta.medals < masteryCost(lv), () => {
+        row('🎖 精通', `${lv}/${MASTERY_MAX}`, '每級：所有兵命中 +1%、路障血 +1%；價錢每級加 25', maxed ? '滿級' : `🎖${masteryCost(lv)}`, maxed || meta.medals < masteryCost(lv), () => {
           meta.medals -= masteryCost(lv);
           meta.mastery = lv + 1;
         });

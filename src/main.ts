@@ -53,7 +53,7 @@ import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map
 import { getRealMap, getRealMapAt, placeName, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
 import { PERKS, PERK_COST, MAX_PERK, PERK_CAT } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, moveTurret, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
+import { foodPerDay, buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, moveTurret, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
 import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/territory';
 import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
@@ -165,9 +165,10 @@ function updateTopbar() {
     const mags = (b.turrets ?? []).filter((t) => t.hp > 0);
     hud.setStore([
       ['倉庫'],
-      ['🍞 糧食', n(st.food), `/ ${cap.food}`],
-      ['🔫 彈藥', n(st.ammo), `/ ${cap.ammo}`],
-      ['💊 藥', n(st.med), `/ ${cap.med}`],
+      ['🍞 糧食', n(st.food), `目標 ${cap.food}`],
+      ['🍽 每日食', foodPerDay(world).toFixed(1), `夠 ${foodPerDay(world) > 0 ? Math.floor(st.food / foodPerDay(world)) : '∞'} 日`],
+      ['🔫 彈藥', n(st.ammo), `目標 ${cap.ammo}`],
+      ['💊 藥', n(st.med), `目標 ${cap.med}`],
       ['建築材料'],
       ['🪵 木', n(b.materials ?? 0)],
       ['🔩 金屬', n(b.metal ?? 0)],

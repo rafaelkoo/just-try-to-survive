@@ -173,7 +173,7 @@ export function commanderPick(world: World, ev: RadioEvent): number {
     case 'refugees': {
       // people are worth having while there is food; the risk of one of them turning indoors is only
       // worth running with soldiers at hand to deal with it
-      const fed = st.food >= 2 + civs(world) / 6;
+      const fed = Math.min(st.food, cap.food) >= 2 + civs(world) / 6; // (against the reserve aimed for, as when taking people in for food)
       if (!fed) return st.food >= 1 ? 1 : 2;
       return fit >= 3 || gameClock(state.tick).day < 4 ? 0 : 1;
     }

@@ -168,10 +168,17 @@ export const FOUND_WORK = 60; // ticks of a soldier working at the door to found
 const PRODUCE_TICKS = 360; // one unit of food / ammo per worker every 6 game hours (×2 with the facility)
 const MATERIAL_TICKS = 120; // one material per idle builder every 2 game hours
 /** Metal / brick the base likes to keep in store: below it the forge and kiln get hands (and get built). */
-export const STORE_MARK = 120;
+export const STORE_MARK = 400;
 const MATS_TICKS = 160; // material makers: one every ~2.7 game hours each (twice as fast in a yard)
 const MED_TICKS = 480;
 /** Storage grows with the land. */
+/** Meals the base's civilians eat per day (one each every two days, less with rationing / a kitchen). */
+export const foodPerDay = (world: World) => {
+  const s = world.state;
+  const civs = s.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
+  return (civs * (1 - 0.08 * perk(s.perks, 'ration')) * (s.base?.facilities?.includes('kitchen') ? 0.75 : 1)) / 2;
+};
+/** The reserve the base aims to keep (it can hold more: nothing is thrown away). */
 export const stockCap = (world: World) => {
   const size = owned(world);
   return { food: 2 + 4 * size, ammo: 2 + 4 * size, med: 2 + size };
@@ -367,11 +374,15 @@ export function assignJobs(world: World) {
   const supplyNeed = supplyTargets(world).length + ((base.turrets ?? []).some((t) => t.hp > 0) && !selfFed(world) ? 1 : 0);
   const want: Record<Job, number> = {
     train: -1, // training is started by trainMilitia, never handed out here
+    // the store's size is only the reserve the base aims for; it can hold more
+    // Past the reserve the pull goes negative, more so the bigger the pile: hands go to walls, wood and
+    // research first and only whoever is left over keeps stocking up. (Tried a small positive pull instead:
+    // people stayed on food and bullets while the walls went unmended, and early bases fell twice as often.)
     farm: (1 - stock.food / CAP.food) * (0.6 + sols * 0.2),
     ammo: (1 - stock.ammo / CAP.ammo) * (0.6 + sols * 0.2),
     // builders: put up blueprints and fix walls (AoE villagers); when there's nothing to build they make materials
     build: 0.25 + Math.min(0.9, blueprints * 0.08) + Math.min(0.6, wallsHurt * 0.15) + (base.project && base.materials! < projectCostNow ? 0.3 : 0),
-    med: hasClinic || ownsKind(world, 'hospital') ? (1 - stock.med / CAP.med) * 0.6 : -1,
+    med: hasClinic || ownsKind(world, 'hospital') ? (stock.med >= CAP.med * 5 ? -1 : (1 - stock.med / CAP.med) * 0.6) : -1, // (medicine: five times the reserve is plenty)
     // ammo runners: one per couple of soldiers / turrets that are running low (needs ammo in stock)
     supply: supplyNeed > 0 && stock.ammo > 0 ? 0.35 + Math.min(0.5, supplyNeed * 0.12) : -1,
     // material makers: more of them the further the base is from affording its next block of land (or current plan)
@@ -475,13 +486,12 @@ export function baseTick(world: World) {
   if (!base) return;
   normaliseBase(base);
   const stock = state.stock[base.place];
-  const CAP = stockCap(world);
   const work = base.work!;
 
   // a trickle even with nobody working: whatever the soldiers bring back
   if (state.tick % 480 === 0) {
-    stock.food = Math.min(CAP.food, stock.food + 1);
-    stock.ammo = Math.min(CAP.ammo, stock.ammo + 1);
+    stock.food++;
+    stock.ammo++;
   }
 
   // civilians eat from the base: one meal each every 2 days; hungry workers do half the work
@@ -533,18 +543,18 @@ export function baseTick(world: World) {
   const medRate = MED_TICKS / (ownsKind(world, 'hospital') ? 1.5 : 1) / (hasTech(world, 'antibiotic') ? 1.5 : 1);
   while (work.farm >= farmRate) {
     work.farm -= farmRate;
-    if (stock.food < CAP.food) stock.food++;
+    stock.food++; // the store has no ceiling: what isn't eaten piles up
   }
   while (work.ammo >= ammoRate) {
     work.ammo -= ammoRate;
-    if (stock.ammo < CAP.ammo) stock.ammo++;
+    stock.ammo++;
     // stripping scrap for cartridges leaves usable metal: 1 in 3
     base.scrap = (base.scrap ?? 0) + 1;
     if (base.scrap >= 3) (base.scrap = 0), base.metal!++;
   }
   while (work.med >= medRate) {
     work.med -= medRate;
-    if (stock.med < CAP.med) stock.med++;
+    stock.med++;
   }
   while (work.build >= MATERIAL_TICKS) {
     work.build -= MATERIAL_TICKS;
@@ -668,7 +678,9 @@ function recruitRule(world: World) {
   const ordered = (base.recruitOrders ?? 0) > 0;
   const civs = state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
   // no head count limit: the AI takes people in whenever the food keeps up (a buffer that grows with the mouths, and nobody hungry)
-  const spare = stock.food >= RECRUIT_FOOD + Math.ceil(civs / 6) && base.fed !== false;
+  // (the buffer is measured against the reserve the base aims for, not the whole pile: a mountain of food must not
+  // pack more people in than its buildings can shelter and its soldiers can guard)
+  const spare = Math.min(stock.food, stockCap(world).food) >= RECRUIT_FOOD + Math.ceil(civs / 6) && base.fed !== false;
   if (ordered ? stock.food < RECRUIT_FOOD : !spare) return;
   stock.food -= RECRUIT_FOOD;
   if (ordered) base.recruitOrders! -= 1;

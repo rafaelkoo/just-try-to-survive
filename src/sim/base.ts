@@ -360,12 +360,16 @@ export function assignJobs(world: World) {
   // their stock is short or someone has nothing better to do.
   const sites = base.sites ?? [];
   const free = new Map<number, number>(sites.filter((x) => x.mode !== 'off').map((x) => [x.tile, SITE_SLOTS]));
-  const takeSite = (job: Job, onlyOn = false): number => {
+  // (each takes the free work room nearest to where they are, so nobody crosses the district to work)
+  const takeSite = (job: Job, onlyOn = false, who?: Human): number => {
     let pick: Site | undefined;
+    let best = Infinity;
     for (const x of sites) {
       if (SITE_JOB[x.kind] !== job || x.mode === 'off' || (onlyOn && x.mode !== 'on')) continue;
       if ((free.get(x.tile) ?? 0) <= 0) continue;
-      if (!pick || (x.mode === 'on' && pick.mode !== 'on')) pick = x;
+      const c = tileCenter(world.map, x.tile);
+      const d = (who ? Math.hypot(c.x - who.x, c.y - who.y) : 0) - (x.mode === 'on' ? 1e6 : 0);
+      if (!pick || d < best) (pick = x), (best = d);
     }
     if (!pick) return -1;
     free.set(pick.tile, free.get(pick.tile)! - 1);
@@ -388,7 +392,7 @@ export function assignJobs(world: World) {
     }
     if (w.jobLock && w.jobLock !== 'train' && want[w.jobLock] >= 0) {
       w.job = w.jobLock;
-      w.site = takeSite(w.jobLock);
+      w.site = takeSite(w.jobLock, false, w);
       count[w.job]++;
     } else rest.push(w);
   }
@@ -426,7 +430,7 @@ export function assignJobs(world: World) {
     }
     w.job = job;
     if (job === undefined) continue;
-    if (job !== 'build') w.site = takeSite(job);
+    if (job !== 'build') w.site = takeSite(job, false, w);
     count[job]++;
   }
   for (const w of workers) if (w.job !== 'supply' && w.carry) putBack(w);

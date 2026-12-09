@@ -4,6 +4,9 @@ import { TILE } from './map';
 import { perk } from './perks';
 import { nearestWalkable, tileCenter, tileIndex, walkableTile } from './nav';
 import {
+  say,
+  traitOf,
+  shaken,
   nearestZombie as nearestZombieAt,
   World,
   Human,
@@ -117,6 +120,7 @@ export function decideSoldier(world: World, h: Human) {
 
   // fight: a zombie in range and bullets left
   const range = cls.range + towerBonus(world, h);
+  const trait = traitOf(h);
   // (a fighter with a blade goes for anything within 7 tiles, so long as it isn't a whole horde)
   if (cls.melee && t.nearest && t.nd <= 7 * TILE && t.near <= 7) s.fight = (0.55 + 0.5 * h.hp) * w.fight;
   else if (t.nearest && t.nd <= range && canShoot) s.fight = (0.45 + 0.5 * h.hp) * (t.near > 8 ? 0.6 : 1) * w.fight;
@@ -135,8 +139,17 @@ export function decideSoldier(world: World, h: Human) {
     s.flee =
       ((1 - t.safety) ** 2 * 0.7 + (1 - h.hp) ** 2 * (1 - t.safety) * 1.6 + (!canShoot && t.nd < 4 * TILE ? (meleeOk ? 0.3 : 1) : 0)) * w.flee;
     if (t.sheltered) s.flee *= 0.5; // trust the walls
+    // the man himself: the brave stand longer, the careful go sooner, and anyone who has just seen a comrade die is jumpy
+    s.flee *= trait === 'brave' ? 0.75 : trait === 'careful' ? 1.15 : 1;
+    if (shaken(state, h)) s.flee *= 1.2;
   }
 
+  // what he calls out
+  if (!canShoot && t.near > 0) say(world, h, ['冇彈喇！', '邊個有彈？', '要補彈！']);
+  else if (h.hp < 0.35 && t.near > 0) say(world, h, ['我中咗招！', '救我！', '頂唔順…']);
+  else if (t.nearest?.kind === 'brute' && t.nd < 8 * TILE && (h.id + state.tick) % 7 === 0) say(world, h, ['大隻佬！', '集火大隻嗰隻！', '小心大隻佬！']);
+  else if (t.nearest?.kind === 'bomber' && t.nd < 6 * TILE) say(world, h, ['爆炸屍！射佢！', '唔好畀佢埋身！']);
+  else if (t.near >= 6 && t.sheltered) say(world, h, ['好多隻！', '守住道牆！', '佢哋嚟緊！']);
   if (h.meds > 0 && h.hp < 0.6) s.heal = (1 - h.hp) * 1.3;
   if (h.hp < 0.95 && t.near === 0) s.rest = (1 - h.hp) * (t.sheltered ? 0.9 : 0.6);
 
@@ -181,6 +194,9 @@ export function decideSoldier(world: World, h: Human) {
     if (src.crate >= 0) score *= 1.2;
     const sc = tileCenter(world.map, src.tile);
     if (knownThreatNear(state, h, sc.x, sc.y)) score *= 0.5; // a squad-mate saw a horde there
+    if (trait === 'quick') score *= 1.2;
+    // nobody likes going out alone: without a squad-mate near, a trip outside the walls has to be worth more
+    if (!t.sheltered && squad && squad.members.length > 1 && !squad.members.some((id) => id !== h.id && near(state, id, h, 8 * TILE))) score *= 0.88;
     if (score > s.scavenge) {
       s.scavenge = score;
       scav = { need, src };
@@ -207,7 +223,7 @@ export function decideSoldier(world: World, h: Human) {
   }
   if (civ) {
     const d = Math.hypot(civ.x - h.x, civ.y - h.y);
-    s.rescue = (0.35 + 0.35 * Math.max(0, 1 - d / (30 * TILE))) * (0.4 + 0.6 * t.safety) * w.rescue;
+    s.rescue = (0.35 + 0.35 * Math.max(0, 1 - d / (30 * TILE))) * (0.4 + 0.6 * t.safety) * w.rescue * (trait === 'kind' ? 1.3 : 1);
   }
 
   // support: the leader told me to cover a squad-mate in trouble
@@ -442,7 +458,7 @@ function shoot(world: World, h: Human, z: Zombie) {
     z.hp -= cls.damage;
     z.lastHitBy = h.id;
   }
-  alertZombies(world, h.x, h.y, 10 * TILE, state.tick + 60); // gunfire draws the horde
+  alertZombies(world, h.x, h.y, 12 * TILE, state.tick + 100); // gunfire carries: everything within 12 tiles turns towards it
 }
 
 const MELEE = 1.3 * TILE; // reach at close quarters
@@ -467,6 +483,12 @@ function gain(h: Human, need: Need) {
 }
 
 const KITE = 2.2 * TILE; // closer than this, a soldier in the open backs away while shooting
+
+/** Is soldier `id` within `r` of `h`? */
+function near(state: World['state'], id: number, h: Human, r: number) {
+  const o = state.humans.find((x) => x.id === id);
+  return !!o && Math.abs(o.x - h.x) < r && Math.abs(o.y - h.y) < r;
+}
 
 export function actSoldier(world: World, h: Human) {
   const { state, map } = world;
@@ -532,7 +554,7 @@ export function actSoldier(world: World, h: Human) {
       }
       // give ground: with the dead nearly on him and no wall between, a soldier backs off as he fires
       // (never off a tower or a nest, and not from behind standing walls with the dead still outside)
-      if (z && d < KITE && !towerAt(world, h) && !(insideBase(world, h.x, h.y) && !insideBase(world, z.x, z.y) && wallCoverage(world) >= 0.8)) {
+      if (z && d < KITE * (traitOf(h) === 'careful' ? 1.35 : traitOf(h) === 'brave' ? 0.8 : 1) && !towerAt(world, h) && !(insideBase(world, h.x, h.y) && !insideBase(world, z.x, z.y) && wallCoverage(world) >= 0.8)) {
         const ux = (h.x - z.x) / (d || 1), uy = (h.y - z.y) / (d || 1);
         const step = SPEED.soldier * 0.7;
         // straight back if the ground allows, else slide to one side

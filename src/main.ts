@@ -25,6 +25,9 @@ import {
   continueEndless,
   carryFrom,
   RANKS,
+  TRAITS,
+  traitOf,
+  shaken,
   rankOf,
   rankOfSoldier,
   MODS,
@@ -612,7 +615,7 @@ function updatePanel() {
       ...bar('彈藥', h.ammo, `${Math.round(h.ammo * 100)}%`),
       ...bar('食物', h.food, `${Math.round(h.food * 100)}%`),
     );
-    p.append(bars, el('div', 'muted', `醫療包 ${h.meds}　殺敵 ${h.kills}${h.vet !== undefined ? `（戰役累計 ${h.vet + h.kills}）` : ''}　軍階：${RANKS[rankOfSoldier(h)]}${rankOfSoldier(h) ? `（命中 +${2 * rankOfSoldier(h)}%、畀咬少 ${4 * rankOfSoldier(h)}%）` : ''}`));
+    p.append(bars, el('div', 'muted', `醫療包 ${h.meds}　殺敵 ${h.kills}${h.vet !== undefined ? `（戰役累計 ${h.vet + h.kills}）` : ''}　性格：${TRAITS[traitOf(h)].label}（${TRAITS[traitOf(h)].desc}）${shaken(world.state, h) ? '　😰 驚緊' : ''}　軍階：${RANKS[rankOfSoldier(h)]}${rankOfSoldier(h) ? `（命中 +${2 * rankOfSoldier(h)}%、畀咬少 ${4 * rankOfSoldier(h)}%）` : ''}`));
     const squad = squadOf(world.state, h);
     if (squad && squad.members.length > 1) {
       const leader = world.state.humans.find((o) => o.id === squad.leader);

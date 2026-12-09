@@ -108,6 +108,8 @@ export interface Human {
   busy: number; // ticks left searching a building
   inside?: number; // civilian sheltering inside this building (map.places index): off the street
   vet?: number; // a veteran of the campaign: kills in earlier fights
+  saidAt?: number; // tick of the last thing he called out
+  shakenUntil?: number; // rattled by a death close by, until this tick
   shootCd: number;
   meleeCd?: number; // ticks until the next blow at close quarters
   quiet?: boolean; // only a couple of them about: deal with it by hand rather than fire and call the rest
@@ -140,6 +142,9 @@ export interface Zombie {
   wy: number;
   lastHitBy: number;
   boom?: boolean; // bomber already exploded
+  hunting?: boolean; // heading for the living this tick (others nearby fall in behind)
+  feedUntil?: number; // down on a kill until this tick
+  idleUntil?: number; // standing and swaying until this tick
 }
 
 export interface Crate {
@@ -302,6 +307,7 @@ export interface WorldState {
 
 /** Things that only exist for drawing (not saved). */
 export interface Fx {
+  says: { id: number; text: string; t: number }[]; // what people call out (shown over their heads for a moment)
   shots: { x1: number; y1: number; x2: number; y2: number; t: number; sniper?: boolean; turret?: boolean }[];
   blasts: { x: number; y: number; t: number }[];
 }
@@ -325,6 +331,32 @@ export interface Vet {
   cls: SoldierClass;
   kills: number; // over the whole campaign
 }
+
+/** How long a line stays over a head, and the least gap before the same person speaks again. */
+export const SAY_TICKS = 28;
+/** Somebody calls something out (at most one line per person at a time, and not too many at once). */
+export function say(world: World, h: Human, lines: string[]) {
+  const fx = world.fx;
+  if (fx.says.length >= 6 || fx.says.some((s) => s.id === h.id)) return;
+  if ((h.saidAt ?? -999) > world.state.tick - 90) return;
+  h.saidAt = world.state.tick;
+  fx.says.push({ id: h.id, text: lines[(h.id + world.state.tick) % lines.length], t: world.state.tick });
+}
+
+/** What kind of person a soldier is. It tilts what he chooses to do, a little — nobody is a different unit. */
+export type Trait = 'brave' | 'careful' | 'marksman' | 'quick' | 'kind' | 'steady';
+export const TRAITS: Record<Trait, { label: string; desc: string }> = {
+  brave: { label: '勇猛', desc: '唔易退，肯頂上前' },
+  careful: { label: '謹慎', desc: '早啲拉開距離，少啲畀咬' },
+  marksman: { label: '神槍手', desc: '命中 +5%' },
+  quick: { label: '快手', desc: '搜物資同行路快啲' },
+  kind: { label: '熱心', desc: '會行遠啲去救人、醫隊友' },
+  steady: { label: '冷靜', desc: '隊友陣亡都唔會亂' },
+};
+const TRAIT_LIST = Object.keys(TRAITS) as Trait[];
+export const traitOf = (h: Human): Trait => TRAIT_LIST[(Math.imul(h.id, 2654435761) >>> 0) % TRAIT_LIST.length];
+/** Shaken: a comrade has just died close by. Aim suffers and the urge to run grows, for a while. */
+export const shaken = (s: WorldState, h: Human) => (h.shakenUntil ?? 0) > s.tick;
 
 /** Rank by kills (this fight's and, for veterans, the campaign's): each rank is +2% to hit and 4% off a bite. */
 export const RANKS = ['新兵', '下士', '中士', '上士', '軍官'];
@@ -390,7 +422,7 @@ export interface NewRunOptions {
 
 // ── create / load ───────────────────────────────────────────────────────
 function emptyFx(): Fx {
-  return { shots: [], blasts: [] };
+  return { says: [], shots: [], blasts: [] };
 }
 
 export function newWorld(seed: number, opts: NewRunOptions = {}): World {
@@ -671,7 +703,7 @@ export function spawnPack(world: World, n0: number): number {
   const gate = hordeGate(world);
   const day = warDay(world.state);
   for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, day, true), gate);
-  alertZombies(world, 0, 0, 1e9, world.state.tick + 200);
+  alertZombies(world, 0, 0, 1e9, world.state.tick + HORDE_DRAW);
   return n;
 }
 
@@ -734,6 +766,8 @@ export const statsOf = (world: World, h: Human) => {
   // rank: experience tells
   const rank = rankOfSoldier(h);
   st.hit += 0.02 * rank;
+  if (h.kind === 'soldier' && traitOf(h) === 'marksman') st.hit += 0.05;
+  if (shaken(world.state, h)) st.hit -= 0.05;
   st.armor = Math.min(0.8, st.armor + 0.04 * rank);
   if (hasMod(world.state, 'fog')) st.range *= 0.75;
   if (h.militia && !world.state.base?.facilities?.includes('range')) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
@@ -801,6 +835,9 @@ export function followPath(world: World, h: Human, speed: number): boolean {
 export function pathTo(world: World, h: Human, tile: number) {
   h.path = findPath(world.map, tileIndex(world.map, h.x, h.y), tile);
 }
+
+/** A horde on the move keeps its heading this long before stragglers start to drop off. */
+const HORDE_DRAW = 600;
 
 export function alertZombies(world: World, x: number, y: number, radius: number, until: number) {
   for (const z of world.state.zombies) {
@@ -1036,7 +1073,7 @@ function spawning(world: World) {
     for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, day, true), gate);
     const brutes = (Math.floor(day / 2) + endlessDays(state)) * (hasMod(state, 'brutes') ? 2 : 1);
     for (let i = 0; i < brutes; i++) spawnAtGate(world, 'brute', gate);
-    alertZombies(world, 0, 0, 1e9, state.tick + 200);
+    alertZombies(world, 0, 0, 1e9, state.tick + HORDE_DRAW);
     log(world, { type: 'wave', level: 'major', data: { n: n + brutes, day, brutes, side: gate?.side ?? '' } });
   }
   // endless, from the 3rd day: a second pack before dawn
@@ -1044,7 +1081,7 @@ function spawning(world: World) {
     const n = Math.round((4 + day * 3) * threat(world) * endlessFactor(state));
     const gate = hordeGate(world);
     for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, day, true), gate);
-    alertZombies(world, 0, 0, 1e9, state.tick + 200);
+    alertZombies(world, 0, 0, 1e9, state.tick + HORDE_DRAW);
     log(world, { type: 'wave', level: 'major', data: { n, day, brutes: 0, dawn: 1, side: gate?.side ?? '' } });
   }
 }
@@ -1102,7 +1139,7 @@ export function step(world: World): void {
       const n = Math.round((4 + dayNow) * threat(world));
       const gate = hordeGate(world);
       for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, dayNow, true), gate);
-      alertZombies(world, 0, 0, 1e9, state.tick + 200);
+      alertZombies(world, 0, 0, 1e9, state.tick + HORDE_DRAW);
       log(world, { type: 'vaccine', level: 'minor', data: { what: 'pack', n } });
     }
     infestTick(world);
@@ -1177,6 +1214,7 @@ export function step(world: World): void {
   resolveDeaths(world);
   state.stats.peakZombies = Math.max(state.stats.peakZombies, state.zombies.length);
   world.fx.shots = world.fx.shots.filter((s) => state.tick - s.t < 3);
+  if (world.fx.says.length) world.fx.says = world.fx.says.filter((s) => state.tick - s.t < SAY_TICKS);
   world.fx.blasts = world.fx.blasts.filter((b) => state.tick - b.t < 8);
 
   // Lose: no soldier on the map and none on the way for 3 game hours.
@@ -1584,12 +1622,37 @@ function actZombie(world: World, z: Zombie) {
     return;
   }
 
+  // The dead have no plan. One only heads for the living when it can smell them (a few tiles), is
+  // inside the din of the zone (the more people, the further it carries), has just heard a noise —
+  // or is tagging along behind others that are. Everything else stands about and drifts.
   const here = tileIndex(map, z.x, z.y);
   const fd = flow.dist[here];
-  // zombies sense people from further away as the days go on
-  const senseTiles = 12 + 3 * gameClock(state.tick).day;
-  const chasing = fd >= 0 && (fd <= senseTiles || z.alertUntil > state.tick);
-  if (chasing) {
+  z.hunting = false;
+  // down on a kill: it stays there unless something living is right on top of it
+  if ((z.feedUntil ?? 0) > state.tick && !(target && td < 2.5 * TILE)) return;
+  const smell = fd >= 0 && fd <= SMELL_TILES;
+  const din = fd >= 0 && inZoneDin(world, z.x, z.y);
+  let drawn = smell || din || z.alertUntil > state.tick;
+  if (!drawn && (state.tick + z.id) % 20 === 0) {
+    // the herd: if one close by is on the move, follow it
+    for (const o of state.zombies) {
+      if (!o.hunting || o === z) continue;
+      if (Math.abs(o.x - z.x) < 4 * TILE && Math.abs(o.y - z.y) < 4 * TILE) {
+        z.alertUntil = state.tick + 150;
+        drawn = true;
+        break;
+      }
+    }
+  }
+  // …and attention wanders: one only following a noise (nothing to smell, outside the din) may lose the thread
+  if (drawn && !smell && !din && (state.tick + z.id) % 30 === 0 && rng.next() < 0.04) {
+    z.alertUntil = 0;
+    drawn = false;
+  }
+  if (drawn && fd >= 0) {
+    z.hunting = true;
+    // a shambling gait: now and then it just stops and sways (not once the prey is close)
+    if (fd > 3 && z.kind !== 'runner' && rng.next() < 0.12) return;
     const n = flow.next(here);
     if (n >= 0) {
       const c = tileCenter(map, n);
@@ -1598,13 +1661,35 @@ function actZombie(world: World, z: Zombie) {
     }
   }
 
-  // wander
-  if (moveToward(world, z, z.wx, z.wy, speed * 0.4)) {
-    const t = nearestWalkable(map, z.x + (rng.next() - 0.5) * 6 * TILE, z.y + (rng.next() - 0.5) * 6 * TILE);
+  // nothing to go for: mostly it stands; sometimes it drifts a little way
+  if ((z.idleUntil ?? 0) > state.tick) return;
+  if (moveToward(world, z, z.wx, z.wy, speed * 0.35)) {
+    z.idleUntil = state.tick + 40 + rng.int(0, 160);
+    const t = nearestWalkable(map, z.x + (rng.next() - 0.5) * 5 * TILE, z.y + (rng.next() - 0.5) * 5 * TILE);
     const c = tileCenter(map, t);
     z.wx = c.x + (rng.next() - 0.5) * 8;
     z.wy = c.y + (rng.next() - 0.5) * 8;
   }
+}
+
+/** How far the dead can smell the living along the streets, in tiles. */
+const SMELL_TILES = 8;
+/**
+ * The din of the zone: people talking, hammering, engines. It carries further the more people live
+ * there, and the dead inside its reach drift towards it. (Tiles, measured from the main building.)
+ */
+export function zoneDin(world: World): number {
+  const s = world.state;
+  if (!s.base) return 0;
+  const people = s.humans.length;
+  return Math.min(48, 12 + 2.6 * Math.sqrt(people));
+}
+function inZoneDin(world: World, x: number, y: number): boolean {
+  const b = world.state.base;
+  if (!b) return false;
+  const c = tileCenter(world.map, b.door);
+  const r = zoneDin(world) * TILE;
+  return (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y) <= r * r;
 }
 
 /** Push overlapping zombies apart (spatial hash, so it stays cheap at 300). */
@@ -1685,6 +1770,18 @@ function resolveDeaths(world: World) {
   if (!deadH.length) return;
   state.humans = state.humans.filter((h) => h.hp > 0);
   for (const h of deadH) {
+    // those who saw a soldier go down are shaken (the steady ones aren't; the brave shake it off sooner; a leader close by steadies the rest)
+    if (h.kind === 'soldier') {
+      for (const o of state.humans) {
+        if (o.kind !== 'soldier' || o.hp <= 0 || Math.abs(o.x - h.x) > 8 * TILE || Math.abs(o.y - h.y) > 8 * TILE) continue;
+        const tr = traitOf(o);
+        if (tr === 'steady') continue;
+        o.shakenUntil = state.tick + (tr === 'brave' ? 40 : 90);
+        say(world, o, [`${h.name}！`, '唔好呀…', '佢冇咗…頂住！', '醫護兵！']);
+      }
+    }
+    // the ones that brought him down stay on the body a while
+    if (h.food > 0) for (const z of state.zombies) if (Math.abs(z.x - h.x) < 2 * TILE && Math.abs(z.y - h.y) < 2 * TILE) z.feedUntil = state.tick + 90;
     if (h.kind === 'soldier') {
       state.stats.soldiersLost++;
       const r = state.roster.find((e) => e.id === h.id);

@@ -6,7 +6,7 @@
 import { GameMap, TILE, T, placeFloors, placeRooms } from '../sim/map';
 import { tileCenter } from '../sim/nav';
 import { Rng } from '../sim/rng';
-import { World, Human, TICKS_PER_DAY } from '../sim/world';
+import { World, Human, TICKS_PER_DAY, SAY_TICKS } from '../sim/world';
 import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
 import { BUILD_WORK, BuildKind, SiteKind, INDOOR, placeOfTile, roomTile, workSpot } from '../sim/territory';
 import { turretStats, tentStats } from '../sim/turrets';
@@ -647,6 +647,13 @@ export class Renderer {
       lights.push(...vis);
     }
     if (isNight || isDusk) this.drawDarkness(isNight, darkness, lights, soldierPos, towers.filter((t) => t.guard >= 0).map((t) => tileCenter(map, t.tile)), shots, shotAge, now, state.marker);
+    // what people are calling out: a small speech bubble over the head, fading as it ages (drawn over the dark, so it reads at night)
+    for (const sy of world.fx.says) {
+      const h = state.humans.find((x) => x.id === sy.id);
+      if (!h || (h.inside !== undefined && h.inside >= 0)) continue;
+      const p = pos(h);
+      this.bubble(p.x, p.y, 20, sy.text, (state.tick - sy.t + alpha) / SAY_TICKS);
+    }
 
     // 13. emissive pass
     ctx.save();
@@ -1358,6 +1365,36 @@ export class Renderer {
 
   /** Labels drawn this frame: a new one that would overlap is skipped (unless forced), so a big zone stays readable. */
   private tagBoxes: number[][] = [];
+
+  private bubble(wx: number, wy: number, wz: number, text: string, age: number) {
+    const pt = this.P.project(wx, wy, wz);
+    if (!this.onScreen(pt, 80)) return;
+    const { ctx } = this;
+    ctx.save();
+    ctx.globalAlpha = age < 0.75 ? 1 : Math.max(0, (1 - age) / 0.25);
+    ctx.font = '700 11px "PingFang HK","Microsoft JhengHei",system-ui,sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(text).width + 12, h = 17;
+    const x = pt.x - w / 2, y = pt.y - h - 6 - Math.min(4, age * 12);
+    ctx.fillStyle = 'rgba(248,246,240,0.95)';
+    ctx.strokeStyle = 'rgba(20,24,30,0.75)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 6);
+    ctx.fill();
+    ctx.stroke();
+    // the little tail
+    ctx.beginPath();
+    ctx.moveTo(pt.x - 3, y + h);
+    ctx.lineTo(pt.x, y + h + 5);
+    ctx.lineTo(pt.x + 3, y + h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#1b2026';
+    ctx.fillText(text, pt.x, y + h / 2 + 0.5);
+    ctx.restore();
+  }
 
   private tag(wx: number, wy: number, wz: number, text: string, color: string, pips = -1, force = false) {
     const pt = this.P.project(wx, wy, wz);

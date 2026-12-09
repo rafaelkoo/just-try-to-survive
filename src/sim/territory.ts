@@ -289,7 +289,13 @@ export function freeRoom(world: World, place?: number): number {
   const base = world.state.base;
   if (!base) return -1;
   const home = tileCenter(world.map, base.door);
+  // spread the work rooms over the whole district: the building with the fewest fitted rooms first
+  // (nearest to the base on a tie), so no corner ends up doing all the work while the rest stands empty
+  const fitted = new Map<number, number>();
   const places = place !== undefined ? [place] : ownedPlaces(world).sort((a, b) => {
+    if (!fitted.has(a)) fitted.set(a, roomsUsed(world, a).length);
+    if (!fitted.has(b)) fitted.set(b, roomsUsed(world, b).length);
+    if (fitted.get(a) !== fitted.get(b)) return fitted.get(a)! - fitted.get(b)!;
     const ca = tileCenter(world.map, world.map.places[a].door);
     const cb = tileCenter(world.map, world.map.places[b].door);
     return Math.hypot(ca.x - home.x, ca.y - home.y) - Math.hypot(cb.x - home.x, cb.y - home.y);

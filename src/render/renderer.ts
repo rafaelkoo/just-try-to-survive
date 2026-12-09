@@ -40,7 +40,7 @@ const WATER_Z = -11;
 // realistic (Infection Free Zone-like) palette: muted fatigues, earthy city
 const CLASS_CORE: Record<string, string> = { rifle: '#7f9152', sniper: '#5f7f96', medic: '#e9e4da', engineer: '#c9923a', warrior: '#8a4a3a' };
 /** Uniform sets (looks only): the body colour of each class. */
-export const SKIN_COST = 15;
+export const SKIN_COST = 300;
 export const SKINS: Record<string, { label: string; desc: string; core: Record<string, string> }> = {
   default: { label: '🪖 標準迷彩', desc: '原本嘅顏色', core: CLASS_CORE },
   desert: { label: '🏜 沙漠', desc: '沙色軍服', core: { rifle: '#c8b07a', sniper: '#a8946a', medic: '#f2ead8', engineer: '#d99a4e', warrior: '#9c6b45' } },

@@ -177,9 +177,9 @@ function rollMods(): ModId[] {
 }
 
 /** Medal prices in the war: dig in without supplies, draw a station's conditions again, bring a fallen veteran back. */
-export const MEDAL_FORT = 6;
-export const MEDAL_REROLL = 5;
-export const MEDAL_REVIVE = 6;
+export const MEDAL_FORT = 150;
+export const MEDAL_REROLL = 100;
+export const MEDAL_REVIVE = 200;
 /** Draw a station's special conditions again (only one not yet taken). */
 export function rerollMods(c: Campaign, i: number) {
   c.mods ??= [];

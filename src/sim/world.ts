@@ -423,15 +423,16 @@ export interface Kit {
   strike?: number; // air strikes to call in during the run
 }
 export const KIT: { id: keyof Kit; label: string; desc: string; cost: number; max: number }[] = [
-  { id: 'soldier', label: '🪖 多一個步兵', desc: '開局同第一個兵一齊空降', cost: 4, max: 3 },
-  { id: 'crate', label: '📦 補給箱', desc: '起好據點即刻入倉：彈藥 6、糧食 6、藥 3', cost: 2, max: 3 },
-  { id: 'mats', label: '🪵 建材包', desc: '起好據點即刻入倉：木 30、磚 10、金屬 5', cost: 2, max: 3 },
-  { id: 'cash', label: '💰 軍費', desc: '開局多 $200', cost: 2, max: 3 },
-  { id: 'strike', label: '💥 空襲', desc: '局內撳地面叫一次空襲：5 格內嘅喪屍重傷（大隻佬都頂唔順兩次）', cost: 3, max: 5 },
+  { id: 'soldier', label: '🪖 多一個步兵', desc: '開局同第一個兵一齊空降', cost: 120, max: 3 },
+  { id: 'crate', label: '📦 補給箱', desc: '起好據點即刻入倉：彈藥 6、糧食 6、藥 3', cost: 40, max: 3 },
+  { id: 'mats', label: '🪵 建材包', desc: '起好據點即刻入倉：木 30、磚 10、金屬 5', cost: 40, max: 3 },
+  { id: 'cash', label: '💰 軍費', desc: '開局多 $200', cost: 40, max: 3 },
+  { id: 'strike', label: '💥 空襲', desc: '局內撳地面叫一次空襲：5 格內嘅喪屍重傷（大隻佬都頂唔順兩次）', cost: 80, max: 5 },
 ];
 /** Mastery: a small edge per level on top of everything else, bought again and again at a rising price. */
 export const MASTERY_MAX = 30;
-export const masteryCost = (lv: number) => 10 + 2 * lv;
+// (priced against a long run's haul of 500–900 medals: the first level is a fifth of a run, the last two runs)
+export const masteryCost = (lv: number) => 150 + 50 * lv;
 /** Air strike: radius and damage. */
 export const STRIKE = { radius: 5 * TILE, damage: 8 };
 

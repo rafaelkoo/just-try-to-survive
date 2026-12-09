@@ -112,7 +112,15 @@ export function turretInReach(world: World, x: number, y: number, reach: number)
 export interface Tent {
   tile: number;
   hp: number;
+  /** an ammo camp, not a medic tent: soldiers (and turrets) around it re-arm straight from the base's store */
+  ammo?: boolean;
 }
+/** Ammo camp: how far it reaches, and below what a soldier / turret takes a fresh load. */
+export const DEPOT_RADIUS = 4 * TILE;
+export const DEPOT_BELOW = 0.6;
+/** Standing ammo camps (only useful while the store has ammo). */
+export const depots = (world: World) => (world.state.base?.tents ?? []).filter((t) => t.ammo && t.hp > 0);
+export const nearDepot = (world: World, x: number, y: number) => depots(world).some((t) => { const c = tileCenter(world.map, t.tile); return Math.hypot(c.x - x, c.y - y) <= DEPOT_RADIUS; });
 
 /** Tent stats: in-game upgrade (tent2) and the medal perk together. */
 export function tentStats(world: World) {
@@ -137,6 +145,26 @@ export function tentsTick(world: World) {
   for (const t of tents) {
     if (t.hp <= 0) continue;
     const c = tileCenter(map, t.tile);
+    if (t.ammo) {
+      // ammo camp: one share from the store = half a load for a soldier (same as a runner's delivery), or a full belt for a turret
+      const stock = state.stock[state.base!.place];
+      for (const h of state.humans) {
+        if (stock.ammo < 1) break;
+        if (h.kind !== 'soldier' || h.ammo >= DEPOT_BELOW || h.inside !== undefined) continue;
+        if (Math.hypot(h.x - c.x, h.y - c.y) > DEPOT_RADIUS) continue;
+        stock.ammo -= 1;
+        h.ammo = Math.min(1, h.ammo + 0.5);
+      }
+      for (const tu of state.base!.turrets ?? []) {
+        if (stock.ammo < 1) break;
+        if (tu.hp <= 0 || (tu.mag ?? 1) >= DEPOT_BELOW) continue;
+        const tc = tileCenter(map, tu.tile);
+        if (Math.hypot(tc.x - c.x, tc.y - c.y) > DEPOT_RADIUS) continue;
+        stock.ammo -= 1;
+        tu.mag = 1;
+      }
+      continue;
+    }
     for (const h of state.humans) {
       if (h.hp >= 1 || (h.kind === 'civilian' && !st.civilians)) continue;
       if (Math.abs(h.x - c.x) > st.radius || Math.abs(h.y - c.y) > st.radius) continue;

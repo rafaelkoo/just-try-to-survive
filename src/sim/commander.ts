@@ -94,7 +94,7 @@ function pickClass(world: World, sols: Human[], allowed: SoldierClass[]): { cls:
   if (ok('engineer') && lineDone && turretRoom && has('engineer') < Math.ceil(blocks / 2)) return { cls: 'engineer', why: '要工程兵起自動炮台' };
   if (ok('medic') && avgHp < 0.6 && has('medic') === 0) return { cls: 'medic', why: '隊員傷得多' };
   // a closed base with room for a field tent wants a medic to put it up
-  const tentRoom = (state.base?.tents?.length ?? 0) < blocks;
+  const tentRoom = (state.base?.tents ?? []).filter((t) => !t.ammo).length < blocks;
   if (ok('medic') && lineDone && tentRoom && has('medic') === 0) return { cls: 'medic', why: '要醫護兵起醫療帳篷' };
   // one in four of the line fights hand to hand: they hold a breach without drawing the horde, and never run dry
   if (ok('warrior') && state.base && sols.length >= 3 && has('warrior') < Math.floor(sols.length / 4)) return { cls: 'warrior', why: '要近戰兵頂住缺口' };

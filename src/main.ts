@@ -387,10 +387,11 @@ function openDropMenu(x: number, y: number) {
       ['tower', '🗼 哨塔'],
       ['turret', '🔫 自動炮台'],
       ['tent', '⛺ 醫療帳篷'],
+      ['depot', '📦 彈藥補給站'],
     ] as const;
     hud.sheet(
       '🔨 喺度起',
-      `🪵 ${s.base?.materials ?? 0}　🔩 ${s.base?.metal ?? 0}　🧱 ${s.base?.brick ?? 0}。起嘅時候先扣；平民會行過嚟起（炮台要工程兵、帳篷要醫護兵）。菜園 / 工場 / 醫療站 / 建材房要撳據點嘅大廈，起喺大廈入面。`,
+      `🪵 ${s.base?.materials ?? 0}　🔩 ${s.base?.metal ?? 0}　🧱 ${s.base?.brick ?? 0}。起嘅時候先扣；平民會行過嚟起（炮台要工程兵、帳篷要醫護兵）。📦 彈藥補給站：4 格內嘅兵同炮台直接由存貨補彈（🪵12 🔩2）。菜園 / 工場 / 醫療站 / 建材房要撳據點嘅大廈，起喺大廈入面。`,
       [
         ...kinds.map(([k, label]) => {
           const why = placeProblem(world, k, tile);

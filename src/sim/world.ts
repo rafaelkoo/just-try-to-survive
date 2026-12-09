@@ -7,7 +7,7 @@ import { decideSoldier, actSoldier } from './ai';
 import { autoCommand } from './commander';
 import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads';
 import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedStats } from './classes';
-import { Job, Project, baseTick, assignJobs, fitOutRooms, advanceTurrets, normaliseBase, wallMax, towerAt } from './base';
+import { Job, Project, baseTick, assignJobs, fitOutRooms, advanceTurrets, planDepots, normaliseBase, wallMax, towerAt } from './base';
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
 import { Perks, perk } from './perks';
 import type { TechId } from './research';
@@ -908,7 +908,7 @@ export function replanWalls(world: World, prebuilt = false) {
 /** Log a finished piece; announce when the whole wall line is closed. */
 export function builtLog(world: World, kind: BuildKind, tile: number, by: string) {
   const c = tileCenter(world.map, tile);
-  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic' || kind === 'turret' || kind === 'tent' || kind === 'nest' || kind === 'armory') {
+  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic' || kind === 'turret' || kind === 'tent' || kind === 'depot' || kind === 'nest' || kind === 'armory') {
     log(world, { type: 'built', level: 'major', who: by, x: c.x, y: c.y, data: { project: kind } });
     return;
   }
@@ -1148,6 +1148,7 @@ export function step(world: World): void {
     if (state.tick % 30 === 15) assignJobs(world);
     if (state.tick % 60 === 45) fitOutRooms(world);
     if (state.tick % 240 === 100) advanceTurrets(world);
+    if (state.tick % 240 === 160) planDepots(world);
     if (state.tick % 240 === 160) commanderBuilds(world, freeRoom(world) >= 0);
   }
 

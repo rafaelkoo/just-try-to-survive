@@ -111,7 +111,7 @@ export function logText(e: LogEvent): string {
       if (d.project === 'raise') return `🏗 ${d.player ? '你' : '指揮官'}喺${d.name}加建 ${d.floors} 層，建築工會去起`;
       if (d.project === 'raiseDone') return `🏢 ${d.name}加建完成：而家 ${d.floors} 層`;
       if (d.project === 'moveTurret') return `🚚 ${d.player ? '你叫人' : '指揮官'}將一座炮台搬去前面，工程兵會過去裝返`;
-      if (d.project === 'siteBlueprint') return `📐 ${d.player ? '你' : '據點'}畫咗${d.kind === 'turret' ? '🔫 自動炮台' : d.kind === 'tent' ? '⛺ 醫療帳篷' : d.kind === 'nest' ? '🎯 天台狙擊點' : d.kind === 'armory' ? '🛡 軍械庫' : d.kind === 'tower' ? '🗼 哨塔' : PROJECTS[d.kind as Project]?.label ?? d.kind}藍圖，平民會去起`;
+      if (d.project === 'siteBlueprint') return `📐 ${d.player ? '你' : '據點'}畫咗${d.kind === 'turret' ? '🔫 自動炮台' : d.kind === 'tent' ? '⛺ 醫療帳篷' : d.kind === 'depot' ? '📦 彈藥補給站' : d.kind === 'nest' ? '🎯 天台狙擊點' : d.kind === 'armory' ? '🛡 軍械庫' : d.kind === 'tower' ? '🗼 哨塔' : PROJECTS[d.kind as Project]?.label ?? d.kind}藍圖，平民會去起`;
       if (d.project === 'towerSite') return `📋 據點畫咗哨塔藍圖，平民起好要 ${d.cost} 建材`;
       if (d.project === 'annex') return `📋 據點儲緊建材買隔籬嘅${d.target}（要 ${d.cost} 建材）`;
       return `📋 據點下一個工程：${PROJECTS[d.project as Project]?.label ?? d.project}（要 ${d.cost} 建材）`;

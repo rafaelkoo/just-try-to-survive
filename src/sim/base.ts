@@ -277,9 +277,25 @@ function ensureSites(world: World) {
 export const maxTurrets = (world: World) => 2 * owned(world);
 const turretsPlanned = (world: World) => (world.state.base?.turrets?.length ?? 0) + (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'turret').length;
 const hasClass = (world: World, cls: string) => world.state.humans.some((h) => h.kind === 'soldier' && h.cls === cls);
-const tentsPlanned = (world: World) => (world.state.base?.tents?.length ?? 0) + (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'tent').length;
+const tentsPlanned = (world: World) => (world.state.base?.tents ?? []).filter((t) => !t.ammo).length + (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'tent').length;
 /** Tents allowed: 1 per block. */
 export const maxTents = (world: World) => owned(world);
+/** Ammo camps: one for every three buildings (at least one). */
+export const maxDepots = (world: World) => Math.max(1, Math.ceil(owned(world) / 3));
+export const depotsPlanned = (world: World) => (world.state.base?.tents ?? []).filter((t) => t.ammo).length + (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'depot').length;
+/** Commander (every 4 hours): once the walls are up and there's ammo to hand out, put an ammo camp by the wall line. */
+export function planDepots(world: World) {
+  const base = world.state.base;
+  if (!base || depotsPlanned(world) >= maxDepots(world)) return;
+  if (world.state.humans.filter((h) => h.kind === 'soldier').length < 3) return;
+  if (world.state.stock[base.place].ammo < 6 || (base.materials ?? 0) < BUILD_COST.depot * 2 || (base.metal ?? 0) < 4) return;
+  if ((base.blueprints ?? []).some((b) => b.kind === 'wall')) return;
+  const t = facilitySite(world);
+  if (t < 0 || placeProblem(world, 'depot', t)) return;
+  base.blueprints!.push({ tile: t, kind: 'depot', work: 0, paid: false, queued: true });
+  const c = tileCenter(world.map, t);
+  log(world, { type: 'plan', level: 'minor', x: c.x, y: c.y, data: { project: 'siteBlueprint', kind: 'depot', work: BUILD_WORK.depot } });
+}
 /** Owned buildings with no sniper nest yet (nests sit at a building's door, drawn on its roof). */
 export function nestSpots(world: World): number[] {
   const base = world.state.base;
@@ -934,7 +950,7 @@ export function buildableAt(world: World, tile: number): boolean {
   return false;
 }
 
-export function placeProblem(world: World, kind: 'tower' | 'turret' | 'tent', tile: number): string | null {
+export function placeProblem(world: World, kind: 'tower' | 'turret' | 'tent' | 'depot', tile: number): string | null {
   const { state, map } = world;
   const base = state.base;
   if (!base) return '未有據點';
@@ -947,6 +963,10 @@ export function placeProblem(world: World, kind: 'tower' | 'turret' | 'tent', ti
     if (!hasClass(world, 'medic')) return '要有醫護兵先起得';
     if (state.barricades.some((b) => b.tile === tile)) return '唔可以起喺路障上面';
     if (tentsPlanned(world) >= maxTents(world)) return `帳篷已經夠數（上限 ${maxTents(world)}）`;
+  } else if (kind === 'depot') {
+    if (state.barricades.some((b) => b.tile === tile)) return '唔可以起喺路障上面';
+    if (depotsPlanned(world) >= maxDepots(world)) return `彈藥補給站已經夠數（上限 ${maxDepots(world)}）`;
+    if ((base.metal ?? 0) < 2) return `金屬唔夠（要 2，有 ${base.metal ?? 0}）`;
   } else if (kind === 'turret') {
     if (!hasEngineer(world)) return '要有工程兵先起得';
     if (state.barricades.some((b) => b.tile === tile)) return '唔可以起喺路障上面';
@@ -958,7 +978,7 @@ export function placeProblem(world: World, kind: 'tower' | 'turret' | 'tent', ti
 }
 
 /** Player: put a work building (paid now) or a tower (paid when built) here, AoE style. */
-export function placeBuilding(world: World, kind: 'tower' | 'turret' | 'tent', tile: number): string | null {
+export function placeBuilding(world: World, kind: 'tower' | 'turret' | 'tent' | 'depot', tile: number): string | null {
   const why = placeProblem(world, kind, tile);
   if (why) return why;
   const base = world.state.base!;

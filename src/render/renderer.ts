@@ -9,7 +9,7 @@ import { Rng } from '../sim/rng';
 import { World, Human, TICKS_PER_DAY, SAY_TICKS } from '../sim/world';
 import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
 import { BUILD_WORK, BuildKind, SiteKind, INDOOR, placeOfTile, roomTile, workSpot } from '../sim/territory';
-import { turretStats, tentStats } from '../sim/turrets';
+import { turretStats, tentStats, DEPOT_RADIUS } from '../sim/turrets';
 import { splitIcon, iconImage } from '../ui/icons';
 import { roomOpen, floorOfRoom, clearersAt, clearedFloors } from '../sim/clearing';
 import { infestedAt, soldierInside } from '../sim/infest';
@@ -579,7 +579,7 @@ export class Renderer {
     const tnst = tentStats(world);
     for (const tn of base?.tents ?? []) {
       const c = tileCenter(map, tn.tile);
-      push(c.x, c.y, () => this.drawTent(c.x, c.y, tn.hp / tnst.hp, tnst.radius, tnst.up, now), 3);
+      push(c.x, c.y, () => (tn.ammo ? this.drawDepot(c.x, c.y, tn.hp / tnst.hp, now) : this.drawTent(c.x, c.y, tn.hp / tnst.hp, tnst.radius, tnst.up, now)), 3);
       if (tn.hp > 0) lights.push({ x: c.x, y: c.y, z: 8, r: 70 });
     }
     if (base?.armory !== undefined && placeOfTile(map, base.armory) < 0) {
@@ -1628,6 +1628,38 @@ export class Renderer {
   }
 
   /** Field tent: white canvas with a red cross, a soft heal ring when standing. */
+  /** Ammo camp: a stack of olive crates under a tarp, with its hand-out radius on the ground. */
+  private drawDepot(x: number, y: number, f: number, now: number) {
+    const { ctx, P } = this;
+    const broken = f <= 0;
+    const box = (cx: number, cy: number, r: number, z0: number, z1: number, top: string, side: string) => {
+      const b = [P.project(cx - r, cy - r, z0), P.project(cx + r, cy - r, z0), P.project(cx + r, cy + r, z0), P.project(cx - r, cy + r, z0)];
+      const t = [P.project(cx - r, cy - r, z1), P.project(cx + r, cy - r, z1), P.project(cx + r, cy + r, z1), P.project(cx - r, cy + r, z1)];
+      this.poly([b[3], b[2], t[2], t[3]], side);
+      this.poly([b[1], b[2], t[2], t[1]], side);
+      this.poly(t, top, 'rgba(0,0,0,0.3)', 0.8);
+    };
+    const top = broken ? '#4a4640' : '#7c7a45';
+    const side = broken ? '#33302c' : '#55532f';
+    box(x - 4, y + 2, 5, 0, 6, top, side);
+    box(x + 5, y - 2, 4.5, 0, 5, top, side);
+    if (!broken) {
+      box(x - 3, y + 1, 3.5, 6, 10, '#c9a33a', '#8f7326');
+      const gp = P.project(x, y, 0.5);
+      ctx.strokeStyle = `rgba(240,190,70,${0.25 + 0.15 * Math.sin(now / 600)})`;
+      ctx.lineWidth = 1.2;
+      this.ellipse(gp, DEPOT_RADIUS);
+      ctx.stroke();
+      if (f < 0.99) {
+        const tp = P.project(x, y, 14);
+        const w = 14 * tp.s;
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(tp.x - w / 2, tp.y, w, 2.5 * tp.s);
+        ctx.fillStyle = f > 0.5 ? '#6fe38a' : f > 0.25 ? '#f0b443' : '#ff4f6d';
+        ctx.fillRect(tp.x - w / 2, tp.y, w * f, 2.5 * tp.s);
+      }
+    }
+  }
   private drawTent(x: number, y: number, f: number, radius: number, up: boolean, now: number) {
     const { ctx, P } = this;
     const broken = f <= 0;

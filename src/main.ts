@@ -153,7 +153,32 @@ function updateTopbar() {
   const fol = s.humans.filter((h) => h.recruited).length;
   hud.setMoney(s.money, `🪖${sol} 👥${fol} 🧟${s.zombies.length}`);
   const b = s.base;
-  if (!b) return hud.setBaseLine('');
+  if (!b) {
+    hud.setStore([]);
+    return hud.setBaseLine('');
+  }
+  {
+    const st = s.stock[b.place];
+    const cap = stockCap(world);
+    const civ = s.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
+    const n = (v: number) => String(Math.floor(v));
+    const mags = (b.turrets ?? []).filter((t) => t.hp > 0);
+    hud.setStore([
+      ['倉庫'],
+      ['🍞 糧食', n(st.food), `/ ${cap.food}`],
+      ['🔫 彈藥', n(st.ammo), `/ ${cap.ammo}`],
+      ['💊 藥', n(st.med), `/ ${cap.med}`],
+      ['建築材料'],
+      ['🪵 木', n(b.materials ?? 0)],
+      ['🔩 金屬', n(b.metal ?? 0)],
+      ['🧱 磚', n(b.brick ?? 0)],
+      ['🧪 樣本', n(b.samples ?? 0)],
+      ['人手'],
+      ['🪖 士兵', String(sol)],
+      ['👥 平民', String(civ), `🛏 ${baseCapacity(world)}`],
+      ...(mags.length ? [['🔫 炮台', String(mags.length), `冇彈 ${mags.filter((t) => (t.mag ?? 1) <= 0).length}`] as [string, string, string]] : []),
+    ]);
+  }
   const cur = currentTech(world);
   const hasLab = (b.sites ?? []).some((x) => x.kind === 'lab');
   const hold = b.research?.hold;

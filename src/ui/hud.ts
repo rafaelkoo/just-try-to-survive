@@ -54,6 +54,11 @@ export class Hud {
   private toastTimer = 0;
   private tickerTimer = 0;
   readonly panel = el('div', 'panel hidden');
+  /** Slide-out store table on the left edge: tap the tab to open / close. */
+  private drawer = el('div', 'drawer hidden');
+  private drawerTab = el('button', 'btn drawertab', '📦');
+  private drawerBody = el('div', 'drawerbody');
+  private drawerKey = '';
 
   constructor(private root: HTMLElement, h: HudHandlers) {
     const top = el('div', 'topbar');
@@ -101,7 +106,10 @@ export class Hud {
     }
     bottom.append(row1, row2);
 
-    root.append(top, camBar, this.ticker, this.panel, bottom, this.toastEl);
+    this.drawerTab.setAttribute('aria-label', '倉庫');
+    this.drawerTab.onclick = () => this.drawer.classList.toggle('open');
+    this.drawer.append(this.drawerBody, this.drawerTab);
+    root.append(top, camBar, this.drawer, this.ticker, this.panel, bottom, this.toastEl);
   }
   setView(label: string) {
     this.viewBtn.textContent = label;
@@ -122,6 +130,33 @@ export class Hud {
   setBaseLine(text: string) {
     this.baseLine.classList.toggle('hidden', !text);
     this.put(this.baseLine, text);
+  }
+
+  /** The store table: [label, amount, note?] rows; a row with only a label is a heading. Empty = no base, hide the tab. */
+  setStore(rows: [string, string?, string?][]) {
+    this.drawer.classList.toggle('hidden', !rows.length);
+    const key = rows.map((r) => r.join('|')).join('\n');
+    if (key === this.drawerKey) return;
+    this.drawerKey = key;
+    const table = document.createElement('table');
+    for (const [label, amount, note] of rows) {
+      const tr = table.insertRow();
+      if (amount === undefined) {
+        const th = document.createElement('th');
+        th.colSpan = 3;
+        th.textContent = label;
+        tr.append(th);
+        continue;
+      }
+      tr.insertCell().textContent = label;
+      const n = tr.insertCell();
+      n.textContent = amount;
+      n.className = 'num';
+      const x = tr.insertCell();
+      x.textContent = note ?? '';
+      x.className = 'note';
+    }
+    this.drawerBody.replaceChildren(table);
   }
 
   setPriority(p: Priority) {

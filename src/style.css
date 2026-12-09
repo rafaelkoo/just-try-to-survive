@@ -302,3 +302,25 @@ html, body {
 .clines { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 8px; }
 .cline { font-size: 11px; padding: 2px 7px; border-radius: 9px; border: 2px solid; color: #cfd6e0; }
 .cline.on { background: #1f3a26; color: #fff; }
+
+/* slide-out store table (left edge) */
+.drawer {
+  position: absolute; left: 0; top: calc(env(safe-area-inset-top) + 96px);
+  display: flex; align-items: flex-start;
+  transform: translateX(calc(-100% + 44px)); transition: transform 0.22s ease;
+  max-width: 86vw; pointer-events: none;
+}
+.drawer.open { transform: none; }
+.drawer.hidden { display: none; }
+.drawer > * { pointer-events: auto; }
+.drawerbody {
+  background: var(--panel); border: 1px solid var(--line); border-left: 0; border-radius: 0 0 10px 0;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  padding: 8px 10px; max-height: 58vh; overflow-y: auto; font-size: 13px;
+}
+.drawerbody table { border-collapse: collapse; }
+.drawerbody td { padding: 3px 6px; white-space: nowrap; }
+.drawerbody th { text-align: left; padding: 6px 6px 2px; font-size: 11px; opacity: 0.6; font-weight: 600; }
+.drawerbody td.num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.drawerbody td.note { opacity: 0.6; font-size: 11px; }
+.drawertab { flex: none; width: 44px; min-height: 44px; font-size: 18px; border-radius: 0 10px 10px 0; border-left: 0; }

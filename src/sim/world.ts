@@ -936,7 +936,7 @@ export function replanWalls(world: World, prebuilt = false) {
 /** Log a finished piece; announce when the whole wall line is closed. */
 export function builtLog(world: World, kind: BuildKind, tile: number, by: string) {
   const c = tileCenter(world.map, tile);
-  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic' || kind === 'turret' || kind === 'tent' || kind === 'depot' || kind === 'nest' || kind === 'armory') {
+  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic' || kind === 'forge' || kind === 'kiln' || kind === 'turret' || kind === 'tent' || kind === 'depot' || kind === 'nest' || kind === 'armory') {
     log(world, { type: 'built', level: 'major', who: by, x: c.x, y: c.y, data: { project: kind } });
     return;
   }

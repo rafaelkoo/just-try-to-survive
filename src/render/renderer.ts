@@ -39,6 +39,15 @@ const WATER_Z = -11;
 
 // realistic (Infection Free Zone-like) palette: muted fatigues, earthy city
 const CLASS_CORE: Record<string, string> = { rifle: '#7f9152', sniper: '#5f7f96', medic: '#e9e4da', engineer: '#c9923a', warrior: '#8a4a3a' };
+/** Uniform sets (looks only): the body colour of each class. */
+export const SKIN_COST = 15;
+export const SKINS: Record<string, { label: string; desc: string; core: Record<string, string> }> = {
+  default: { label: '🪖 標準迷彩', desc: '原本嘅顏色', core: CLASS_CORE },
+  desert: { label: '🏜 沙漠', desc: '沙色軍服', core: { rifle: '#c8b07a', sniper: '#a8946a', medic: '#f2ead8', engineer: '#d99a4e', warrior: '#9c6b45' } },
+  urban: { label: '🏙 城市灰', desc: '灰藍色軍服', core: { rifle: '#8a94a0', sniper: '#5d6b7c', medic: '#e8ecf0', engineer: '#a9a37a', warrior: '#6e5a5a' } },
+  night: { label: '🌙 夜行', desc: '深色軍服，夜晚更難睇到自己人', core: { rifle: '#3f4a5c', sniper: '#2f3f55', medic: '#b9c2cf', engineer: '#6b5a3a', warrior: '#4a2f2f' } },
+  hivis: { label: '🦺 螢光', desc: '一眼就搵到你啲兵', core: { rifle: '#c8f03c', sniper: '#3cd0f0', medic: '#ffffff', engineer: '#ffa62b', warrior: '#ff5a5a' } },
+};
 /** Facade colours for ordinary buildings (picked by the building's seed). */
 const FACADES = ['#c8b89b', '#a65b48', '#b9b5ac', '#d9d3c6', '#8f9ba5', '#c49b6c', '#9e8c76', '#b07a5a'];
 /** Flat roofs: tar, gravel, concrete. */
@@ -103,6 +112,8 @@ export class Renderer {
   private dpr = 1;
   /** Highest pixel density to draw at: 2 by default, 3 = full sharpness on 3x phones (Galaxy S24: 1080 × 2340). */
   maxDpr = 2;
+  /** uniform set worn (see SKINS) */
+  skin = 'default';
   private W = 1;
   private H = 1;
   private P = new Projector();
@@ -772,7 +783,7 @@ export class Renderer {
     if (isNight || isDusk) {
       for (const s of soldierPos) {
         const head = P.project(s.x, s.y, this.gz(s.x, s.y) + s.z + 8);
-        ctx.fillStyle = CLASS_CORE[s.h.cls ?? 'rifle'];
+        ctx.fillStyle = (SKINS[this.skin] ?? SKINS.default).core[s.h.cls ?? 'rifle'];
         ctx.beginPath();
         ctx.arc(head.x, head.y, 3.2 * head.s, 0, Math.PI * 2);
         ctx.fill();
@@ -1924,7 +1935,7 @@ export class Renderer {
     }
     ctx.fillStyle = '#15170f';
     ctx.beginPath(); ctx.arc(head.x, head.y, 4.8 * head.s, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = CLASS_CORE[h.cls ?? 'rifle'];
+    ctx.fillStyle = (SKINS[this.skin] ?? SKINS.default).core[h.cls ?? 'rifle'];
     ctx.beginPath(); ctx.arc(head.x, head.y, 3.3 * head.s, 0, Math.PI * 2); ctx.fill();
     if (leader) {
       ctx.strokeStyle = '#e8c35a';

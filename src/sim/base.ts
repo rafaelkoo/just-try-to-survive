@@ -231,7 +231,7 @@ export function normaliseBase(b: Base) {
   b.trainOrders ??= 0;
 }
 
-export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')) * (hasTech(world, 'concrete') ? 1.25 : 1) * (1 + 0.1 * (world.state.base?.fort ?? 0)) * (1 + 0.1 * (world.state.buffs?.walls ?? 0)));
+export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')) * (hasTech(world, 'concrete') ? 1.25 : 1) * (1 + 0.1 * (world.state.base?.fort ?? 0)) * (1 + 0.1 * (world.state.buffs?.walls ?? 0)) * (1 + 0.01 * Math.min(30, world.state.mastery ?? 0)));
 export const hasFacility = (world: World, f: Project) => !!world.state.base?.facilities?.includes(f);
 /** The tower this person is standing on, if any. */
 export function towerAt(world: World, h: { x: number; y: number }) {

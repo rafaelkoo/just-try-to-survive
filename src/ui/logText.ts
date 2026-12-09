@@ -104,6 +104,8 @@ export function logText(e: LogEvent): string {
       return e.who ? `🏠 ${e.who} 喺${d.place}起好據點，${d.walls} 個路障` : `🏠 ${d.place} 變咗據點，${d.walls} 個路障`;
     case 'founding':
       return `🔨 ${e.who} 決定喺${d.place}起據點，開始搬嘢封路`;
+    case 'strike':
+      return `💥 空襲！（仲有 ${d.left} 次）`;
     case 'plan':
       if (d.project === 'park') return `🌳 ${d.player ? '你' : '指揮官'}收咗一個公園做地盤：可以喺上面起樓，或者擺哨塔炮台`;
       if (d.project === 'block') return `🏗 ${d.player ? '你' : '指揮官'}喺公園開工起一座 ${d.floors} 層嘅樓，建築工會去起`;

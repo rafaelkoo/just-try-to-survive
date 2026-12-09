@@ -4,7 +4,7 @@
 // they spread into empty districts, raiders strike at the player's, allies send supplies.
 // Plain data + pure functions: it lives in the saved meta, outside any one run.
 import type { Faction, FactionKind } from './events';
-import type { Carry, ModId, BuffId, Buffs } from './world';
+import type { Carry, ModId, BuffId, Buffs, Vet } from './world';
 
 export type Owner = 'dead' | 'player' | FactionKind;
 
@@ -69,6 +69,7 @@ export interface Campaign {
   won?: boolean; // all of Hong Kong is the player's
   mods?: ModId[][]; // per station: what is different about fighting there
   supplies?: number; // the war chest: stations held pay into it every turn
+  fallen?: Vet[]; // veterans lost lately: can be brought back for medals
   fort?: number[]; // per station: how well it is dug in (0–3), against being retaken
   threat?: Threat; // an attack on one of his stations, not answered yet
 }
@@ -144,11 +145,13 @@ export function afterDefence(c: Campaign, won: boolean, factions: Faction[] | un
     c.carry = carry;
     const now = new Set((carry?.vets ?? []).map((v) => v.name));
     const lost = before.filter((v) => !now.has(v.name));
+    bury(c, lost);
     say(c, `🛡 你親自守住咗${DISTRICTS[th.station].name}！${f.name}元氣大傷`);
     if (lost.length) say(c, `🕯 老兵陣亡：${lost.map((v) => v.name).join('、')}`);
     c.supplies = (c.supplies ?? 0) + 3; // what the attackers left behind
   } else {
     c.carry = undefined;
+    bury(c, before);
     c.owner[th.station] = th.by;
     if (c.fort) c.fort[th.station] = 0;
     say(c, `💥 ${DISTRICTS[th.station].name}失守${before.length ? `，${before.length} 個老兵全部陣亡` : ''}`);
@@ -173,14 +176,42 @@ function rollMods(): ModId[] {
   return out;
 }
 
+/** Medal prices in the war: dig in without supplies, draw a station's conditions again, bring a fallen veteran back. */
+export const MEDAL_FORT = 6;
+export const MEDAL_REROLL = 5;
+export const MEDAL_REVIVE = 6;
+/** Draw a station's special conditions again (only one not yet taken). */
+export function rerollMods(c: Campaign, i: number) {
+  c.mods ??= [];
+  const before = (c.mods[i] ?? []).join();
+  for (let k = 0; k < 6; k++) {
+    c.mods[i] = rollMods();
+    if (c.mods[i].join() !== before) break;
+  }
+}
+/** Bring the fallen veterans back (they rejoin the column for the next fight). */
+export function reviveVets(c: Campaign, n: number): number {
+  const back = (c.fallen ?? []).splice(0, n);
+  if (!back.length) return 0;
+  c.carry ??= { classes: [], wood: 0, metal: 0, brick: 0 };
+  c.carry.vets = [...(c.carry.vets ?? []), ...back];
+  c.carry.classes = [...c.carry.classes, ...back.map((v) => v.cls)];
+  say(c, `🎖 老兵歸隊：${back.map((v) => v.name).join('、')}`);
+  return back.length;
+}
+/** Remember who fell (the last six), so they can be brought back for medals. */
+function bury(c: Campaign, lost: Vet[]) {
+  if (lost.length) c.fallen = [...lost, ...(c.fallen ?? [])].slice(0, 6);
+}
+
 /** Dig a station of the player's in deeper. */
-export function fortify(c: Campaign, i: number): string | null {
+export function fortify(c: Campaign, i: number, withMedals = false): string | null {
   if (c.owner[i] !== 'player') return '呢個站唔係你嘅';
   c.fort ??= [];
   if ((c.fort[i] ?? 0) >= FORT_MAX) return '已經加固到頂';
   const cost = fortCost(c, i);
-  if ((c.supplies ?? 0) < cost) return `補給唔夠（要 ${cost}）`;
-  c.supplies = (c.supplies ?? 0) - cost;
+  if (!withMedals && (c.supplies ?? 0) < cost) return `補給唔夠（要 ${cost}）`;
+  if (!withMedals) c.supplies = (c.supplies ?? 0) - cost;
   c.fort[i] = (c.fort[i] ?? 0) + 1;
   return null;
 }
@@ -265,6 +296,7 @@ export function afterBattle(c: Campaign, i: number, won: boolean, factions: Fact
     c.carry = carry;
     const now = new Set((carry?.vets ?? []).map((v) => v.name));
     const lost = before.filter((v) => !now.has(v.name));
+    bury(c, lost);
     if (lost.length) say(c, `🕯 老兵陣亡：${lost.map((v) => v.name).join('、')}`);
     const f = factionOf(c, was);
     if (f) {
@@ -273,6 +305,7 @@ export function afterBattle(c: Campaign, i: number, won: boolean, factions: Fact
     } else say(c, `🏙 收復咗${DISTRICTS[i].name}`);
   } else {
     c.carry = undefined;
+    bury(c, before);
     say(c, `☠️ ${DISTRICTS[i].name}一戰失敗${before.length ? `，${before.length} 個老兵全部陣亡` : ''}`);
   }
   if (c.owner.every((o) => o === 'player')) {

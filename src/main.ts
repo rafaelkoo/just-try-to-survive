@@ -39,9 +39,13 @@ import {
   soldiers as liveSoldiers,
   Carry,
   endlessDays,
+  airstrike,
+  KIT,
+  MASTERY_MAX,
+  masteryCost,
 } from './sim/world';
 import { LogEvent } from './sim/log';
-import { Renderer } from './render/renderer';
+import { Renderer, SKINS, SKIN_COST } from './render/renderer';
 import { tileIndex } from './sim/nav';
 import { CameraController } from './ui/camera';
 import { VIEW_PRESETS, ViewMode } from './render/projection';
@@ -59,7 +63,7 @@ import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
 import { canSend } from './sim/expedition';
 import { BLOCK_TYPES, RAISE, parkLotAt, lotAt, claimCost, claimProblem, claimPark, blockProblem, orderBlock, raiseProblem, orderRaise } from './sim/parks';
-import { Campaign, DISTRICTS, LINKS, LINES, HOLD_DAYS, DEFEND_DAYS, FORT_MAX, PACK, BUFFS, buffOf, buffsNow, holdChance, autoDefend, afterDefence, fortCost, fortify, lineHeld, newCampaign, canAttack, afterBattle, startingCarry, districtLevel, held, factionOf } from './sim/campaign';
+import { Campaign, DISTRICTS, LINKS, LINES, HOLD_DAYS, DEFEND_DAYS, FORT_MAX, PACK, BUFFS, buffOf, buffsNow, holdChance, autoDefend, afterDefence, fortCost, fortify, rerollMods, reviveVets, MEDAL_FORT, MEDAL_REROLL, MEDAL_REVIVE, lineHeld, newCampaign, canAttack, afterBattle, startingCarry, districtLevel, held, factionOf } from './sim/campaign';
 import { eventText, eventChoices, chooseEvent, commanderPick, mood, FACTION_ICON } from './sim/events';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
 import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersistence, Settings, saveMeta, loadMeta, listRealMaps, deleteRealMap } from './save/save';
@@ -512,6 +516,16 @@ function openDropMenu(x: number, y: number) {
               },
             };
           })()]
+        : []),
+      ...(s.strikes
+        ? [{
+            label: `💥 空襲呢度（仲有 ${s.strikes} 次）`,
+            onClick: () => {
+              airstrike(world, x, y);
+              dirty = true;
+              resume();
+            },
+          }]
         : []),
       ...(onLand ? [{ label: world.territory[tile] ? '🔨 喺度起建築' : '🔨 喺呢塊空地起（據點外圍）', onClick: () => buildHere(resume) }] : []),
       ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace) && clearedFloors(world, basePlace) < placeFloors(world.map.places[basePlace])
@@ -1281,14 +1295,14 @@ function highlights() {
   return box;
 }
 
-type ShopTab = 'class' | 'defence' | 'base' | 'science' | 'other';
+type ShopTab = 'class' | 'defence' | 'base' | 'science' | 'kit' | 'other';
 let shopTab: ShopTab = 'class';
 /** Medal shop: one tab per kind of upgrade, each upgrade a compact row (name, level pips, one line, price button). */
 function openShop(after: () => void) {
   menuOpen = true;
   const ALL: SoldierClass[] = ['rifle', 'sniper', 'medic', 'engineer', 'warrior'];
   const box = el('div', 'shop');
-  const TABS: [ShopTab, string][] = [['class', '🪖 兵種'], ['defence', '🛡 防守'], ['base', '🏠 據點'], ['science', '🔬 科研'], ['other', '🗺 其他']];
+  const TABS: [ShopTab, string][] = [['class', '🪖 兵種'], ['defence', '🛡 防守'], ['base', '🏠 據點'], ['science', '🔬 科研'], ['kit', '🎒 出征'], ['other', '🗺 其他']];
   const pips = (lv: number, max: number) => '●'.repeat(lv) + '○'.repeat(max - lv);
   const render = () => {
     box.replaceChildren();
@@ -1337,6 +1351,51 @@ function openShop(after: () => void) {
           meta.medals -= UPGRADE_COST[lv];
           meta.upgrades[c] = lv + 1;
           hud.toast(`${CLASSES[c].label} 升到 ${lv + 1} 級（下一局生效）`);
+        });
+      }
+    } else if (shopTab === 'kit') {
+      // ── spent every run: kit for the next one ──
+      box.append(el('div', 'shopsec', '🎒 下一局嘅裝備（用完即棄，開局就扣）'));
+      for (const k of KIT) {
+        const have = meta.kit?.[k.id] ?? 0;
+        const full = have >= k.max;
+        row(k.label, have ? `已買 ${have}/${k.max}` : '', k.desc, full ? '夠數' : `🎖${k.cost}`, full || meta.medals < k.cost, () => {
+          meta.medals -= k.cost;
+          (meta.kit ??= {})[k.id] = have + 1;
+        });
+      }
+      // ── contracts: harder single runs for more medals ──
+      box.append(el('div', 'shopsec', '📜 合約（單局模式；每樣條件勳章 +25%，唔使錢）'));
+      for (const id of Object.keys(MODS) as ModId[]) {
+        if (id === 'siege') continue;
+        const on = !!meta.contracts?.includes(id);
+        row(MODS[id].label, on ? '已接' : '', MODS[id].desc, on ? '✅ 取消' : '接', false, () => {
+          meta.contracts = on ? meta.contracts!.filter((x) => x !== id) : [...(meta.contracts ?? []), id];
+        });
+      }
+      // ── mastery: never runs out ──
+      box.append(el('div', 'shopsec', '🎖 精通（升滿之後嘅出口）'));
+      {
+        const lv = meta.mastery ?? 0;
+        const maxed = lv >= MASTERY_MAX;
+        row('🎖 精通', `${lv}/${MASTERY_MAX}`, '每級：所有兵命中 +1%、路障血 +1%；價錢每級加 2', maxed ? '滿級' : `🎖${masteryCost(lv)}`, maxed || meta.medals < masteryCost(lv), () => {
+          meta.medals -= masteryCost(lv);
+          meta.mastery = lv + 1;
+        });
+      }
+      // ── looks ──
+      box.append(el('div', 'shopsec', '🎨 軍服（淨係外觀）'));
+      for (const [id, sk] of Object.entries(SKINS)) {
+        const owned = id === 'default' || !!meta.skins?.includes(id);
+        const worn = (meta.skin ?? 'default') === id;
+        row(sk.label, worn ? '著緊' : owned ? '已有' : '', sk.desc, worn ? '✅' : owned ? '著' : `🎖${SKIN_COST}`, worn || (!owned && meta.medals < SKIN_COST), () => {
+          if (!owned) {
+            meta.medals -= SKIN_COST;
+            (meta.skins ??= []).push(id);
+          }
+          meta.skin = id;
+          renderer.skin = id;
+          dirty = true;
         });
       }
     } else if (shopTab === 'other') {
@@ -1574,8 +1633,15 @@ async function startStored(key: string) {
 
 async function startRun(mapKind: MapKind, realKey?: string, campaign?: { district: number; carry: Carry }, war?: { factions: Campaign['factions']; raidHome: boolean; at: number; holdDays: number; mods: ModId[]; buffs?: Buffs; defence?: boolean; dayShift?: number }) {
   await clearRun();
+  // the kit bought with medals goes out with this run and is used up; ticked contracts only count in a single run
+  const kit = meta.kit;
+  const contracts = !war && !campaign && meta.contracts?.length ? [...meta.contracts] : undefined;
+  if (kit) {
+    meta.kit = undefined;
+    void saveMeta(meta);
+  }
   startWorld(
-    newWorld(randomSeed(), { mapKind, realKey, holdDays: war?.holdDays, dayShift: war?.dayShift, mods: war?.mods, buffs: war?.buffs, defence: war?.defence, factions: war?.factions, raidHome: war?.raidHome, campaign: war?.at, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
+    newWorld(randomSeed(), { kit, mastery: meta.mastery, contract: !!contracts, mapKind, realKey, holdDays: war?.holdDays, dayShift: war?.dayShift, mods: war?.mods ?? contracts, buffs: war?.buffs, defence: war?.defence, factions: war?.factions, raidHome: war?.raidHome, campaign: war?.at, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
   );
   menuOpen = false;
   speed = 0;
@@ -1731,6 +1797,27 @@ function openCampaign() {
     const b = buffsNow(c);
     const have = (Object.keys(b) as (keyof typeof BUFFS)[]).map((k) => `${BUFFS[k].label}×${b[k]}`);
     box.append(el('div', 'line', have.length ? `🏅 車站加成：${have.join('　')}` : '🏅 車站加成：未有。每個站佔住都有一樣好處，撳個站睇。'));
+  }
+  // medals have uses in the war too
+  {
+    const mrow = el('div', 'chips');
+    const mbtn = (label: string, cost: number, can: boolean, go: () => void) => {
+      const b = el('button', can && meta.medals >= cost ? 'btn on' : 'btn', `${label}（🎖${cost}）`);
+      b.disabled = !can || meta.medals < cost;
+      b.onclick = () => {
+        meta.medals -= cost;
+        go();
+        void saveMeta(meta);
+        campScroll = null;
+        openCampaign();
+      };
+      mrow.append(b);
+    };
+    const pickOwner = campPick >= 0 ? c.owner[campPick] : undefined;
+    if (campPick >= 0 && pickOwner === 'player' && (c.fort?.[campPick] ?? 0) < FORT_MAX) mbtn(`🛡 用勳章加固${DISTRICTS[campPick].name}`, MEDAL_FORT, !live, () => void fortify(c, campPick, true));
+    if (campPick >= 0 && pickOwner !== 'player' && c.fighting !== campPick) mbtn(`🎲 重抽${DISTRICTS[campPick].name}嘅條件`, MEDAL_REROLL, !live, () => rerollMods(c, campPick));
+    if (c.fallen?.length) mbtn(`🕯 復活${c.fallen[0].name}`, MEDAL_REVIVE, !live, () => void reviveVets(c, 1));
+    if (mrow.childElementCount) box.append(el('div', 'line', `🎖 勳章 ${meta.medals}：`), mrow);
   }
   const vets = c.carry?.vets ?? [];
   if (vets.length) box.append(el('div', 'line', `🎖 老兵：${vets.map((v) => `${CLASSES[v.cls].icon}${v.name} ${RANKS[rankOf(v.kills)]}（${v.kills}）`).join('　')}`));
@@ -1892,6 +1979,7 @@ registerSW({
   camera.setMode(settings.view, true);
   hud.setView(VIEW_PRESETS[settings.view].label);
   meta = await loadMeta();
+  renderer.skin = meta.skin ?? 'default';
   void requestPersistence();
   resize();
   let saved = await loadRun();

@@ -287,6 +287,9 @@ export interface WorldState {
   liberated?: boolean; // the base took (nearly) every building on the map
   district?: number; // campaign: districts freed before this one (each makes the dead 25% worse)
   carry?: Carry; // campaign: what came along from the last district
+  strikes?: number; // air strikes left to call in (bought kit)
+  mastery?: number; // mastery levels in force this run
+  contract?: boolean; // the special conditions were chosen: medals +25% each
   endless?: number; // tick the player chose to hold on after the vaccine
   medalsPaid?: number; // medals already handed out for this run
   alarms?: Alarm[]; // tower lookouts' sightings near the base
@@ -406,9 +409,36 @@ export interface Carry {
   wood: number;
   metal: number;
   brick: number;
+  ammo?: number; // a bought supply crate: goes into the store when the base is founded
+  food?: number;
+  med?: number;
 }
 
+/** One-run kit bought with medals before setting out: used up by the next run, whatever happens in it. */
+export interface Kit {
+  soldier?: number; // extra riflemen dropping with the first soldier
+  crate?: number; // +6 ammo, +6 food, +3 medicine in the store at founding
+  mats?: number; // +30 wood, +10 brick, +5 metal at founding
+  cash?: number; // +$200
+  strike?: number; // air strikes to call in during the run
+}
+export const KIT: { id: keyof Kit; label: string; desc: string; cost: number; max: number }[] = [
+  { id: 'soldier', label: '🪖 多一個步兵', desc: '開局同第一個兵一齊空降', cost: 4, max: 3 },
+  { id: 'crate', label: '📦 補給箱', desc: '起好據點即刻入倉：彈藥 6、糧食 6、藥 3', cost: 2, max: 3 },
+  { id: 'mats', label: '🪵 建材包', desc: '起好據點即刻入倉：木 30、磚 10、金屬 5', cost: 2, max: 3 },
+  { id: 'cash', label: '💰 軍費', desc: '開局多 $200', cost: 2, max: 3 },
+  { id: 'strike', label: '💥 空襲', desc: '局內撳地面叫一次空襲：5 格內嘅喪屍重傷（大隻佬都頂唔順兩次）', cost: 3, max: 5 },
+];
+/** Mastery: a small edge per level on top of everything else, bought again and again at a rising price. */
+export const MASTERY_MAX = 30;
+export const masteryCost = (lv: number) => 10 + 2 * lv;
+/** Air strike: radius and damage. */
+export const STRIKE = { radius: 5 * TILE, damage: 8 };
+
 export interface NewRunOptions {
+  kit?: Kit; // bought for this run with medals
+  mastery?: number; // mastery levels bought (each: +1% aim, +1% wall strength)
+  contract?: boolean; // the special conditions were taken on by choice, for a bigger medal payout
   dayShift?: number; // war for Hong Kong: days of head start for the dead
   buffs?: Buffs; // war for Hong Kong: what the stations held give
   defence?: boolean; // …and this fight is to keep a station, not to take one
@@ -433,6 +463,32 @@ function emptyFx(): Fx {
   return { says: [], shots: [], blasts: [] };
 }
 
+/** The kit rides along with whatever is carried over: extra riflemen with the first drop, stores for the founding. */
+function withKit(carry: Carry | undefined, kit: Kit | undefined): Carry | undefined {
+  if (!kit || !(kit.soldier || kit.crate || kit.mats)) return carry;
+  const c: Carry = carry ? { ...carry, classes: [...carry.classes] } : { classes: [], wood: 0, metal: 0, brick: 0 };
+  for (let i = 0; i < (kit.soldier ?? 0); i++) c.classes.push('rifle');
+  c.wood += 30 * (kit.mats ?? 0);
+  c.brick += 10 * (kit.mats ?? 0);
+  c.metal += 5 * (kit.mats ?? 0);
+  c.ammo = (c.ammo ?? 0) + 6 * (kit.crate ?? 0);
+  c.food = (c.food ?? 0) + 6 * (kit.crate ?? 0);
+  c.med = (c.med ?? 0) + 3 * (kit.crate ?? 0);
+  return c;
+}
+
+/** Call in one of the air strikes bought for this run. */
+export function airstrike(world: World, x: number, y: number): boolean {
+  const { state } = world;
+  if (!(state.strikes && state.strikes > 0) || state.phase !== 'play') return false;
+  state.strikes--;
+  for (const z of state.zombies) if (Math.hypot(z.x - x, z.y - y) <= STRIKE.radius) z.hp -= STRIKE.damage;
+  for (let i = 0; i < 5; i++) world.fx.blasts.push({ x: x + (i ? Math.cos(i * 1.6) * STRIKE.radius * 0.55 : 0), y: y + (i ? Math.sin(i * 1.6) * STRIKE.radius * 0.55 : 0), t: state.tick + i * 2 });
+  alertZombies(world, x, y, 14 * TILE, state.tick + 120); // and everything in earshot comes to look
+  log(world, { type: 'strike', level: 'major', x, y, data: { left: state.strikes } });
+  return true;
+}
+
 export function newWorld(seed: number, opts: NewRunOptions = {}): World {
   const mapKind = opts.mapKind ?? 'grid';
   const map = generateMap(seed, mapKind, 7, 9, opts.realKey);
@@ -451,12 +507,15 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     factions: opts.factions?.map((f) => ({ ...f })),
     raidHome: opts.raidHome || undefined,
     campaign: opts.campaign,
-    carry: opts.carry,
+    carry: withKit(opts.carry, opts.kit),
+    strikes: opts.kit?.strike || undefined,
+    mastery: opts.mastery || undefined,
+    contract: opts.contract || undefined,
     tick: 0,
     rng: 0,
     nextId: 1,
     phase: 'deploy',
-    money: START_MONEY + (opts.bonusMoney ?? 0) + 100 * (opts.buffs?.money ?? 0),
+    money: START_MONEY + (opts.bonusMoney ?? 0) + 100 * (opts.buffs?.money ?? 0) + 200 * (opts.kit?.cash ?? 0),
     priority: 'balanced',
     humans: [],
     zombies: [],
@@ -799,6 +858,7 @@ export const statsOf = (world: World, h: Human) => {
   st.hit += 0.02 * rank;
   if (h.kind === 'soldier' && traitOf(h) === 'marksman') st.hit += 0.05;
   if (shaken(world.state, h)) st.hit -= 0.05;
+  if (h.kind === 'soldier') st.hit += 0.01 * Math.min(MASTERY_MAX, world.state.mastery ?? 0);
   st.armor = Math.min(0.8, st.armor + 0.04 * rank);
   if (hasMod(world.state, 'fog')) st.range *= 0.75;
   if (h.militia && !world.state.base?.facilities?.includes('range')) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
@@ -979,7 +1039,11 @@ export function buildBase(world: World, placeIdx: number, by?: string, prebuilt 
     state.base.materials += state.carry.wood;
     state.base.metal += state.carry.metal;
     state.base.brick += state.carry.brick;
-    state.carry = { ...state.carry, wood: 0, metal: 0, brick: 0 };
+    const st0 = state.stock[state.base.place];
+    st0.ammo += state.carry.ammo ?? 0;
+    st0.food += state.carry.food ?? 0;
+    st0.med += state.carry.med ?? 0;
+    state.carry = { ...state.carry, wood: 0, metal: 0, brick: 0, ammo: 0, food: 0, med: 0 };
   }
   state.founding = null;
   state.barricades = [];

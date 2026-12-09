@@ -3,7 +3,7 @@ import type { Campaign } from './campaign';
 // Unlocks add variety (classes, maps) — not raw power. The only "power" one is small.
 import { CLASSES, SoldierClass, Upgrades } from './classes';
 import { MAP_DESC, MAP_LABEL, MapKind } from './map';
-import { WorldState, TICKS_PER_DAY } from './world';
+import { WorldState, TICKS_PER_DAY, Kit, ModId } from './world';
 import { Perks } from './perks';
 
 export interface Meta {
@@ -18,6 +18,11 @@ export interface Meta {
   hkWon?: number; // times all of Hong Kong was retaken
   upgrades: Upgrades; // class levels 0–3
   perks: Perks; // base perk levels 0–3
+  kit?: Kit; // one-run kit bought and waiting for the next run
+  contracts?: ModId[]; // conditions ticked for the next single run (more medals)
+  mastery?: number; // mastery levels bought
+  skins?: string[]; // uniform sets bought
+  skin?: string; // …and the one worn
 }
 
 export const EMPTY_META: Meta = { medals: 0, earned: 0, unlocked: [], bestDays: 0, runs: 0, upgrades: {}, perks: {} };
@@ -62,5 +67,7 @@ export function medalsFor(s: WorldState): { total: number; parts: [string, numbe
     ['🎲 特殊條件（每樣 +5）', s.held || s.won || s.liberated ? 5 * (s.mods?.length ?? 0) : 0],
     ['♾️ 無盡多守嘅日子（每日 +2）', s.endless === undefined ? 0 : Math.floor((s.tick - s.endless) / TICKS_PER_DAY) * 2],
   ];
+  // a contract (conditions taken on by choice in a single run): a quarter more for each, whatever the outcome
+  if (s.contract && s.mods?.length) parts.push([`📜 合約（${s.mods.length} 樣條件，每樣 +25%）`, Math.ceil(parts.reduce((a, [, n]) => a + n, 0) * 0.25 * s.mods.length)]);
   return { total: parts.reduce((a, [, n]) => a + n, 0), parts: parts.filter(([, n]) => n > 0) };
 }

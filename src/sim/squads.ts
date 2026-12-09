@@ -5,7 +5,7 @@
 // a role only adds a bonus to that member's own Utility AI scores, so in an
 // emergency a soldier can still ignore it.
 import { TILE } from './map';
-import { World, Human, WorldState, log, soldiers, isNight } from './world';
+import { World, Human, WorldState, log, soldiers, humanById, isNight } from './world';
 import { tileCenter } from './nav';
 
 export type Role = 'lead' | 'guard' | 'scavenger' | 'rescuer' | 'cover' | 'tower';
@@ -45,7 +45,7 @@ export function squadOf(s: WorldState, h: Human): Squad | undefined {
   return s.squads.find((q) => q.id === h.squadId);
 }
 
-const byId = (s: WorldState, id: number) => s.humans.find((h) => h.id === id);
+const byId = (s: WorldState, id: number) => humanById(s, id);
 
 // ── forming squads ───────────────────────────────────────────────────────
 /** Group soldiers that are near each other. Keeps squad ids and leaders when it can. */

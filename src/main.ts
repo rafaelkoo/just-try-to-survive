@@ -268,7 +268,7 @@ function frame(now: number) {
   dirty = speed > 0 && !menuOpen && world.state.phase === 'play';
   selfAnimating = renderer.draw(world, camera.cam, speed > 0 ? Math.min(acc / TICK_MS, 1) : 1, {
     selected: selectedId,
-    debug: settings.debug,
+    debug: (world.debug = settings.debug),
     now,
     dark: settings.dark,
     weather: settings.weather,

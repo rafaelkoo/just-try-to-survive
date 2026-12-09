@@ -52,6 +52,21 @@ export const REPAIR_RATE = 1.5; // wall hp per tick for one civilian
 export const REPAIR_PER_MATERIAL = 25; // hp repaired per material
 
 /** Owned blocks (map.places indices). */
+// Planning helpers (free rooms, the next tower site, how much of the wall line stands…) scan the whole base and
+// are asked for by every soldier and civilian; within one tick, and while nothing has been built or planned,
+// the answer is the same, so it is worked out once.
+interface Memo { tick: number; a: number; b: number; c: number; d: number; e: number; f: number; g: number; h: number; v: Map<string, unknown> }
+const memos = new WeakMap<World, Memo>();
+export function perTick<T>(world: World, name: string, fn: () => T): T {
+  const st = world.state;
+  const b = st.base;
+  const a1 = b?.blueprints?.length ?? -1, b1 = b?.sites?.length ?? -1, c1 = b?.towers?.length ?? -1, d1 = b?.turrets?.length ?? -1, e1 = b?.tents?.length ?? -1, f1 = b?.places?.length ?? -1, g1 = st.barricades.length, h1 = b?.armory ?? -1;
+  let m = memos.get(world);
+  if (!m || m.tick !== st.tick || m.a !== a1 || m.b !== b1 || m.c !== c1 || m.d !== d1 || m.e !== e1 || m.f !== f1 || m.g !== g1 || m.h !== h1) memos.set(world, (m = { tick: st.tick, a: a1, b: b1, c: c1, d: d1, e: e1, f: f1, g: g1, h: h1, v: new Map() }));
+  if (!m.v.has(name)) m.v.set(name, fn());
+  return m.v.get(name) as T;
+}
+
 export const ownedPlaces = (world: World): number[] => {
   const b = world.state.base;
   return b ? (b.places ?? [b.place]) : [];
@@ -176,6 +191,9 @@ export function planWalls(world: World, maxHp: number, prebuilt = false): { adde
 
 /** Walls standing vs planned: used to decide whether the compound is "closed". */
 export function wallCoverage(world: World): number {
+  return perTick(world, 'wallCoverage', () => wallCoverageNow(world));
+}
+function wallCoverageNow(world: World): number {
   const b = world.state.base;
   if (!b) return 0;
   const standing = world.state.barricades.filter((w) => w.hp > 0).length;
@@ -232,6 +250,9 @@ export function spotInTerritory(world: World): number {
 
 /** Where to put a new tower: on the land, next to a wall, spread out from other towers. */
 export function towerSite(world: World): number {
+  return perTick(world, 'towerSite', () => towerSiteNow(world));
+}
+function towerSiteNow(world: World): number {
   const { map, state } = world;
   const base = state.base!;
   const mask = world.territory;
@@ -245,7 +266,10 @@ export function towerSite(world: World): number {
     const x = t % map.w;
     const y = Math.floor(t / map.w);
     let nearWall = false;
-    for (const w of walls) if (Math.max(Math.abs((w % map.w) - x), Math.abs(Math.floor(w / map.w) - y)) <= 1) nearWall = true;
+    for (let dy = -1; dy <= 1 && !nearWall; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < map.w && wallSet.has(ny * map.w + nx)) { nearWall = true; break; }
+    }
     if (!nearWall && mask[t] !== 2) continue; // (an outlying door has no wall: its forecourt takes the tower)
     let spread = 99;
     for (const o of taken) spread = Math.min(spread, Math.max(Math.abs((o % map.w) - x), Math.abs(Math.floor(o / map.w) - y)));
@@ -265,10 +289,19 @@ export const roomTile = (map: GameMap, place: number, k: number) => {
 };
 /** The building whose footprint holds this tile, or -1. */
 export function placeOfTile(map: GameMap, tile: number): number {
-  const x = tile % map.w;
-  const y = Math.floor(tile / map.w);
-  return map.places.findIndex((p) => x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h);
+  let c = placeLookup.get(map);
+  if (!c || c.n !== map.places.length) {
+    // tile → building table (first building wins where boxes overlap, as the plain search did); rebuilt when a building is added
+    const at = new Int16Array(map.w * map.h).fill(-1);
+    for (let i = map.places.length - 1; i >= 0; i--) {
+      const p = map.places[i];
+      for (let y = Math.max(0, p.y); y < Math.min(map.h, p.y + p.h); y++) for (let x = Math.max(0, p.x); x < Math.min(map.w, p.x + p.w); x++) at[y * map.w + x] = i;
+    }
+    placeLookup.set(map, (c = { n: map.places.length, at }));
+  }
+  return tile >= 0 && tile < c.at.length ? c.at[tile] : -1;
 }
+const placeLookup = new WeakMap<GameMap, { n: number; at: Int16Array }>();
 /** Where people stand to work at / build something: a building's door for rooms inside it, else the tile. */
 export function workSpot(world: World, tile: number): number {
   const i = placeOfTile(world.map, tile);
@@ -316,29 +349,34 @@ export const openRooms = (world: World, place: number) => {
   while (n < placeRooms(world.map.places[place]) && roomOpen(world, place, n)) n++;
   return n;
 };
-export const freeRooms = (world: World) => ownedPlaces(world).reduce((n, i) => n + openRooms(world, i) - roomsUsed(world, i).length, 0);
+export const freeRooms = (world: World) => perTick(world, 'freeRooms', () => ownedPlaces(world).reduce((n, i) => n + openRooms(world, i) - roomsUsed(world, i).length, 0));
 
 /** Where to put a farm / workshop / clinic: inside the walls, near the main building, not on top of anything. */
 export function facilitySite(world: World): number {
+  return perTick(world, 'facilitySite', () => facilitySiteNow(world));
+}
+function facilitySiteNow(world: World): number {
   const { map, state } = world;
   const base = state.base!;
   const mask = world.territory;
   const border = new Set(borderTiles(world));
   const taken = [...(base.towers ?? []).map((t) => t.tile), ...(base.blueprints ?? []).map((b) => b.tile), ...(base.sites ?? []).map((t) => t.tile), ...(base.turrets ?? []).map((t) => t.tile), ...(base.tents ?? []).map((t) => t.tile), ...(base.armory !== undefined ? [base.armory] : [])];
   const doors = new Set(ownedPlaces(world).map((i) => map.places[i].door));
+  const walled = new Set(state.barricades.map((b) => b.tile));
   const home = tileCenter(map, base.door);
   let best = -1;
   let bestScore = Infinity;
   for (let t = 0; t < mask.length; t++) {
-    if (!mask[t] || border.has(t) || doors.has(t) || state.barricades.some((b) => b.tile === t)) continue;
+    if (!mask[t] || border.has(t) || doors.has(t) || walled.has(t)) continue;
     const x = t % map.w;
     const y = Math.floor(t / map.w);
+    const c = tileCenter(map, t);
+    const score = Math.hypot(c.x - home.x, c.y - home.y);
+    if (score >= bestScore) continue; // can't win: skip the costly spacing check
     let spread = 99;
     for (const o of taken) spread = Math.min(spread, Math.max(Math.abs((o % map.w) - x), Math.abs(Math.floor(o / map.w) - y)));
     if (spread < 2) continue;
-    const c = tileCenter(map, t);
-    const score = Math.hypot(c.x - home.x, c.y - home.y);
-    if (score < bestScore) {
+    {
       bestScore = score;
       best = t;
     }
@@ -358,11 +396,15 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, cl
   if (!base) return null;
   const mat = base.materials ?? 0;
   // who is already heading where (not counting this builder's own current job)
-  const hands = new Map<number, number>();
-  for (const o of state.humans) {
-    if (o.targetId < 0 || !o.recruited && o.kind !== 'soldier') continue;
-    if (o.kind === 'civilian' ? o.job === 'build' : o.action === 'repair') hands.set(o.targetId, (hands.get(o.targetId) ?? 0) + 1);
-  }
+  // (counted once a tick: every builder and soldier asks)
+  const hands = perTick(world, 'hands', () => {
+    const m = new Map<number, number>();
+    for (const o of state.humans) {
+      if (o.targetId < 0 || !o.recruited && o.kind !== 'soldier') continue;
+      if (o.kind === 'civilian' ? o.job === 'build' : o.action === 'repair') m.set(o.targetId, (m.get(o.targetId) ?? 0) + 1);
+    }
+    return m;
+  });
   const busy = (tile: number, room: number) => Math.max(0, (hands.get(tile) ?? 0) - (tile === mine ? 1 : 0) - room + 1) * 220;
   let best: { tile: number; kind: 'build' | 'repair' } | null = null;
   let bestScore = Infinity;

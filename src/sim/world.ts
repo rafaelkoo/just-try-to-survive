@@ -142,7 +142,9 @@ export interface Zombie {
   wy: number;
   lastHitBy: number;
   boom?: boolean; // bomber already exploded
-  hunting?: boolean; // heading for the living this tick (others nearby fall in behind)
+  hunting?: boolean;
+  /** id of the living person it last found nearest (looked up again every few ticks) */
+  near?: number; // heading for the living this tick (others nearby fall in behind)
   feedUntil?: number; // down on a kill until this tick
   idleUntil?: number; // standing and swaying until this tick
 }
@@ -322,6 +324,8 @@ export interface World {
   walls: Map<number, Barricade>;
   /** base land mask (1 = inside), rebuilt when the land changes (not saved) */
   territory: Uint8Array;
+  /** keep debug lines in the log and per-soldier AI scores (the debug setting); off = skipped, which is a good deal faster with a big base */
+  debug?: boolean;
 }
 
 /** Campaign: veterans and stores brought from the district just freed. */
@@ -758,7 +762,30 @@ export function randomWalkablePoint(world: World) {
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────
-export const soldiers = (s: WorldState) => s.humans.filter((h) => h.kind === 'soldier');
+// Who is a soldier, who is still wandering the streets, and who has which id get asked for by every unit every
+// tick; with hundreds of people that was the sim's biggest cost. The lists are worked out once per tick (and
+// again if anyone joins or the list is replaced). Callers must not reorder or change the returned arrays.
+interface Roll { src: Human[]; n: number; tick: number; sols: Human[]; strays: Human[]; byId: Map<number, Human>; noSite: number }
+const rolls = new WeakMap<WorldState, Roll>();
+function roll(s: WorldState): Roll {
+  let r = rolls.get(s);
+  if (r && r.src === s.humans && r.n === s.humans.length && r.tick === s.tick) return r;
+  r = { src: s.humans, n: s.humans.length, tick: s.tick, sols: [], strays: [], byId: new Map(), noSite: 0 };
+  for (const h of s.humans) {
+    r.byId.set(h.id, h);
+    if (h.kind === 'soldier') r.sols.push(h);
+    else if (!h.recruited) r.strays.push(h);
+    else if (h.job && h.job !== 'build' && h.job !== 'supply' && !(h.site !== undefined && h.site >= 0)) r.noSite++;
+  }
+  rolls.set(s, r);
+  return r;
+}
+export const soldiers = (s: WorldState) => roll(s).sols;
+/** Civilians nobody has taken in yet. */
+export const strays = (s: WorldState) => roll(s).strays;
+export const humanById = (s: WorldState, id: number | undefined) => (id === undefined ? undefined : roll(s).byId.get(id));
+/** Recruited civilians with a trade but no work room (as of the start of this tick). */
+export const noSiteCount = (s: WorldState) => roll(s).noSite;
 export const classOf = (h: Human) => CLASSES[h.cls ?? 'rifle'];
 /** Class stats with the run's medal upgrades applied. */
 export const statsOf = (world: World, h: Human) => {
@@ -800,6 +827,7 @@ export function placeNear(world: World, x: number, y: number, maxTiles = 3): str
 }
 
 export function log(world: World, e: Omit<LogEvent, 't'>) {
+  if (e.level === 'debug' && !world.debug) return;
   pushLog(world.state.log, { t: world.state.tick, where: e.x !== undefined ? placeNear(world, e.x, e.y!) : undefined, ...e });
 }
 
@@ -1576,7 +1604,16 @@ function actZombie(world: World, z: Zombie) {
   snapHumans(world);
   let target: Human | null = null;
   let td = Infinity;
-  {
+  // (with nobody within four tiles it looks round properly only every fourth tick and keeps to the one it
+  // had in between: hundreds of the dead each measuring every living soul every tick is what slows a big town)
+  if (z.near !== undefined && (state.tick + z.id) % 4 !== 0) {
+    const o = humanById(state, z.near);
+    if (o && o.hp > 0 && o.inside === undefined) {
+      const d = Math.hypot(o.x - z.x, o.y - z.y);
+      if (d >= 4 * TILE) (target = o), (td = d);
+    }
+  }
+  if (!target) {
     let bi = -1, bd = Infinity;
     for (let i = 0; i < hN; i++) {
       const dx = hx[i] - z.x, dy = hy[i] - z.y;
@@ -1584,6 +1621,7 @@ function actZombie(world: World, z: Zombie) {
       if (d < bd) (bd = d), (bi = i);
     }
     if (bi >= 0) (target = hRef[bi]), (td = Math.sqrt(bd));
+    z.near = target?.id;
   }
 
   // a turret right here and nobody closer: tear it up

@@ -27,6 +27,10 @@ import {
   log,
   pathTo,
   recruit,
+  soldiers,
+  strays,
+  humanById,
+  noSiteCount,
 } from './world';
 import { writeBoard, squadOf, knownThreatNear } from './squads';
 import { pickBaseSite, wallMax, towerBonus, towerAt, towerHit, FOUND_WORK } from './base';
@@ -209,8 +213,7 @@ export function decideSoldier(world: World, h: Human) {
   const onBoard = new Set(squad?.board.filter((b) => b.kind === 'civilian').map((b) => b.id) ?? []);
   let civ: Human | null = null;
   let cd = Infinity;
-  for (const o of state.humans) {
-    if (o.kind !== 'civilian' || o.recruited) continue;
+  for (const o of strays(state)) {
     if (o.id === h.skipId && state.tick < (h.skipUntil ?? 0)) continue;
     const d = Math.hypot(o.x - h.x, o.y - h.y);
     const limit = onBoard.has(o.id) ? 30 * TILE : 15 * TILE;
@@ -227,7 +230,7 @@ export function decideSoldier(world: World, h: Human) {
   }
 
   // support: the leader told me to cover a squad-mate in trouble
-  const mate = h.role === 'cover' ? state.humans.find((o) => o.id === h.roleTarget) : undefined;
+  const mate = h.role === 'cover' ? humanById(state, h.roleTarget) : undefined;
   if (mate && Math.hypot(mate.x - h.x, mate.y - h.y) > 2 * TILE) s.support = 0.6 * w.fight;
 
   // tower duty: go up and stay up (the leader's call)
@@ -273,12 +276,12 @@ export function decideSoldier(world: World, h: Human) {
     if (clearPlace >= 0) {
       const ordered = state.base.clearOrder === clearPlace;
       const invaded = infestedAt(world, clearPlace) > 0; // the dead broke in where people shelter: drop everything
-      const busy = state.humans.filter((o) => o !== h && o.kind === 'soldier' && o.action === 'clear').length;
+      const busy = soldiers(state).filter((o) => o !== h && o.action === 'clear').length;
       const night = isNight(state.tick) && !ordered && !invaded;
       if (invaded && busy < 3 && h.hp > 0.3 && h.ammo > 0.15 && h.role !== 'tower') s.clear = 1.15;
       // more hands when people have no workplace to go to (every 6 soldiers: one more clearer)
-      else if (!night && busy < (ordered ? 3 : 2) + Math.floor(state.humans.filter((o) => o.kind === 'soldier').length / 6) && h.hp > 0.5 && h.ammo > 0.35 && h.role !== 'tower') {
-        const noSite = state.humans.filter((o) => o.kind === 'civilian' && o.recruited && o.job && o.job !== 'build' && o.job !== 'supply' && !(o.site !== undefined && o.site >= 0)).length;
+      else if (!night && busy < (ordered ? 3 : 2) + Math.floor(soldiers(state).length / 6) && h.hp > 0.5 && h.ammo > 0.35 && h.role !== 'tower') {
+        const noSite = noSiteCount(state);
         const needRoom = freeRooms(world) === 0 ? 0.25 + Math.min(0.3, noSite * 0.03) : 0;
         const fresh = clearedFloors(world, clearPlace) < 1 ? 0.3 : 0; // a building of ours still shut: get it open
         const blade = cls.melee ? 0.25 : 0; // room to room is a blade's work: no bullets spent, nothing drawn to the noise
@@ -297,7 +300,7 @@ export function decideSoldier(world: World, h: Human) {
   for (const k of Object.keys(s) as Action[]) if (s[k] > s[best]) best = k;
 
   const prev = h.action;
-  h.scores = Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Math.round(v * 100) / 100]));
+  if (world.debug) h.scores = Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Math.round(v * 100) / 100]));
   h.action = best;
 
   switch (best) {
@@ -486,7 +489,7 @@ const KITE = 2.2 * TILE; // closer than this, a soldier in the open backs away w
 
 /** Is soldier `id` within `r` of `h`? */
 function near(state: World['state'], id: number, h: Human, r: number) {
-  const o = state.humans.find((x) => x.id === id);
+  const o = humanById(state, id);
   return !!o && Math.abs(o.x - h.x) < r && Math.abs(o.y - h.y) < r;
 }
 
@@ -604,7 +607,7 @@ export function actSoldier(world: World, h: Human) {
     case 'treat': {
       followPath(world, h, SPEED.soldier);
       snapShot();
-      const p = state.humans.find((o) => o.id === h.targetId);
+      const p = humanById(state, h.targetId);
       if (!p || h.meds <= 0) {
         h.action = 'idle';
         break;
@@ -713,7 +716,7 @@ export function actSoldier(world: World, h: Human) {
     case 'rescue': {
       followPath(world, h, SPEED.soldier);
       snapShot();
-      const civ = state.humans.find((o) => o.id === h.targetId);
+      const civ = humanById(state, h.targetId);
       if (!civ || civ.recruited) {
         h.action = 'idle';
         break;
@@ -754,7 +757,7 @@ export function actSoldier(world: World, h: Human) {
       {
         // squad members patrol around their leader; leaders around the rally marker
         const squad = squadOf(state, h);
-        const leader = squad && squad.leader !== h.id ? state.humans.find((o) => o.id === squad.leader) : undefined;
+        const leader = squad && squad.leader !== h.id ? humanById(state, squad.leader) : undefined;
         const strayed = !!leader && Math.hypot(leader.x - h.x, leader.y - h.y) > 5 * TILE;
         if (!strayed && world.rng.next() >= 0.03) break;
         const base = state.base ? tileCenter(map, state.base.door) : null;

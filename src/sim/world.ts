@@ -18,7 +18,7 @@ import { Lot, Built, applyBuilt, commanderBuilds } from './parks';
 import type { Expedition } from './expedition';
 import { initInfested, infestTick, shelterFor } from './infest';
 import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
-import { runnerStep } from './supply';
+import { runnerStep, soldierFeedTick } from './supply';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
 import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage, workSpot, freeRoom } from './territory';
 
@@ -109,6 +109,7 @@ export interface Human {
   inside?: number; // civilian sheltering inside this building (map.places index): off the street
   vet?: number; // a veteran of the campaign: kills in earlier fights
   saidAt?: number; // tick of the last thing he called out
+  refillAt?: number; // resupply perk: earliest tick of his next top-up from the stock
   shakenUntil?: number; // rattled by a death close by, until this tick
   shootCd: number;
   meleeCd?: number; // ticks until the next blow at close quarters
@@ -1173,6 +1174,7 @@ export function step(world: World): void {
     infestTick(world);
     turretsTick(world);
     tentsTick(world);
+    if (state.tick % 5 === 2) soldierFeedTick(world);
     if (state.tick % 30 === 15) assignJobs(world);
     if (state.tick % 60 === 45) fitOutRooms(world);
     if (state.tick % 240 === 100) advanceTurrets(world);

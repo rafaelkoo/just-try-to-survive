@@ -1,7 +1,7 @@
 // Ammo runners: civilians with the 'supply' job take ammo from the base's stock (at the
 // main building's door) and carry it to soldiers in and around the base and to turrets.
 // Turrets only fire from their own magazine, so without runners they run dry.
-import { perk } from './perks';
+import { perk, RESUPPLY_TICKS } from './perks';
 import { TILE } from './map';
 import { tileCenter } from './nav';
 import type { World, Human } from './world';
@@ -27,6 +27,27 @@ export interface SupplyTarget {
 /** Do the turrets reload themselves from the stock right now? */
 export const selfFed = (world: World) => perk(world.state.perks, 'autofeed') > 0 && (world.state.stock[world.state.base?.place ?? -1]?.ammo ?? 0) > 0;
 
+/** Do soldiers on the base's land re-arm themselves from the stock right now (resupply perk, ammo in stock)? */
+export const soldiersSelfFed = (world: World) => perk(world.state.perks, 'resupply') > 0 && (world.state.stock[world.state.base?.place ?? -1]?.ammo ?? 0) >= 1;
+
+/** Resupply perk: a soldier on the base's land (or inside one of its buildings) under half ammo takes one share
+ *  from the stock (the same half-load a runner brings), then waits the perk's interval before the next. */
+export function soldierFeedTick(world: World) {
+  const { state } = world;
+  const base = state.base;
+  const wait = RESUPPLY_TICKS[perk(state.perks, 'resupply')];
+  if (!base || !wait) return;
+  const stock = state.stock[base.place];
+  for (const h of state.humans) {
+    if (stock.ammo < 1) return;
+    if (h.kind !== 'soldier' || h.ammo >= SOLDIER_LOW || (h.refillAt ?? 0) > state.tick) continue;
+    if (h.inside === undefined ? !insideBase(world, h.x, h.y) : !(base.places ?? []).includes(h.inside)) continue;
+    stock.ammo -= 1;
+    h.ammo = Math.min(1, h.ammo + DELIVERY_SOLDIER * (1 + 0.1 * (perk(state.perks, 'resupply') - 1))); // each level past the first stretches a share 10% further
+    h.refillAt = state.tick + wait;
+  }
+}
+
 export function supplyTargets(world: World): SupplyTarget[] {
   const { state, map } = world;
   const base = state.base;
@@ -36,6 +57,7 @@ export function supplyTargets(world: World): SupplyTarget[] {
   // turrets on a belt (autofeed perk, ammo in stock) feed themselves: no runner needed
   const belt = selfFed(world);
   const campFed = state.stock[base.place].ammo >= 1;
+  const selfArm = soldiersSelfFed(world);
   for (const t of belt ? [] : base.turrets ?? []) {
     if (t.hp <= 0) continue;
     const mag = t.mag ?? 1;
@@ -46,6 +68,7 @@ export function supplyTargets(world: World): SupplyTarget[] {
   for (const h of state.humans) {
     if (h.kind !== 'soldier' || h.ammo >= SOLDIER_LOW) continue;
     if (campFed && nearDepot(world, h.x, h.y)) continue; // an ammo camp is already re-arming this one
+    if (selfArm && insideBase(world, h.x, h.y)) continue; // resupply perk: on the base's land he helps himself
     if (!insideBase(world, h.x, h.y) && Math.hypot(h.x - door.x, h.y - door.y) > 6 * TILE) continue;
     out.push({ kind: 'soldier', id: h.id, x: h.x, y: h.y, need: 1 - h.ammo });
   }

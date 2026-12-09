@@ -58,7 +58,12 @@ export function placeFloors(p: Place): number {
   if (k) return k;
   let h = (p.x * 73856093) ^ (p.y * 19349663) ^ (p.id * 83492791);
   h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
-  return 2 + (((h ^ (h >>> 15)) >>> 0) % 5);
+  h = (h ^ (h >>> 15)) >>> 0;
+  // ordinary blocks: 2–12 storeys; about one in twelve is a tower of 20–28.
+  // (Built up from the old 2–6 so that a building in an older save is never shorter than it was.)
+  const low = 2 + (h % 5);
+  if ((h >>> 7) % 12 === 0) return 20 + ((h >>> 11) % 9);
+  return low + ((h >>> 3) % 7);
 }
 
 /** Tiles of floor space one workplace needs (a 7×7 block → 1 per storey). */

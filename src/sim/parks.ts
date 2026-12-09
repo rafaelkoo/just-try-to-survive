@@ -3,7 +3,7 @@
 // tenement or a tower block. The new building is the zone's from the start: nothing inside to clear,
 // every storey ready for work rooms and beds. Buildings put up this way are kept in the save
 // (`state.built`) and put back on the map when it is rebuilt from its seed.
-import { GameMap, Place, T } from './map';
+import { GameMap, Place, T, placeFloors } from './map';
 import { tileCenter, nearestWalkable, walkableTile, tileIndex } from './nav';
 import type { World, WorldState } from './world';
 import { log, replanWalls } from './world';
@@ -24,7 +24,7 @@ export interface Built extends Lot {
 }
 
 export interface BlockType {
-  id: 'low' | 'mid' | 'high';
+  id: 'low' | 'mid' | 'high' | 'sky';
   label: string;
   floors: number;
   wood: number;
@@ -37,7 +37,55 @@ export const BLOCK_TYPES: BlockType[] = [
   { id: 'low', label: '🏠 平房', floors: 2, wood: 40, brick: 10, metal: 0, work: 500 },
   { id: 'mid', label: '🏢 唐樓', floors: 6, wood: 120, brick: 40, metal: 15, work: 1400 },
   { id: 'high', label: '🏙 高樓', floors: 15, wood: 300, brick: 120, metal: 60, work: 3600 },
+  { id: 'sky', label: '🌆 摩天樓', floors: 30, wood: 700, brick: 300, metal: 180, work: 9000 },
 ];
+
+/** Adding storeys to a building the zone holds: 3 at a time, up to 40. */
+export const RAISE = { floors: 3, wood: 75, brick: 30, metal: 15, work: 750, max: 40 };
+
+/** Why building `place` can't be built higher (null = it can). */
+export function raiseProblem(world: World, place: number): string | null {
+  const base = world.state.base;
+  const p = world.map.places[place];
+  if (!base || !p || !(base.places ?? []).includes(place)) return '呢座唔係你嘅';
+  const floors = placeFloors(p);
+  if (floors + RAISE.floors > RAISE.max) return `最高 ${RAISE.max} 層`;
+  if (base.cleared && (base.cleared[place] ?? 0) < floors) return '要成座清晒先加建得';
+  if ((base.blueprints ?? []).some((b) => b.tile === p.door)) return '門口有其他工程做緊';
+  const short: string[] = [];
+  if ((base.materials ?? 0) < RAISE.wood) short.push(`🪵${RAISE.wood - Math.floor(base.materials ?? 0)}`);
+  if ((base.brick ?? 0) < RAISE.brick) short.push(`🧱${RAISE.brick - (base.brick ?? 0)}`);
+  if ((base.metal ?? 0) < RAISE.metal) short.push(`🔩${RAISE.metal - (base.metal ?? 0)}`);
+  return short.length ? `仲欠 ${short.join(' ')}` : null;
+}
+
+/** Order 3 more storeys on top of a building of the zone (paid now, put up by the builders). */
+export function orderRaise(world: World, place: number, byPlayer = true): string | null {
+  const why = raiseProblem(world, place);
+  if (why) return why;
+  const base = world.state.base!;
+  const p = world.map.places[place];
+  base.materials! -= RAISE.wood;
+  base.brick = (base.brick ?? 0) - RAISE.brick;
+  base.metal = (base.metal ?? 0) - RAISE.metal;
+  (base.blueprints ??= []).push({ tile: p.door, kind: 'block', work: 0, paid: true, queued: true, need: RAISE.work, raise: place, floors: RAISE.floors });
+  const c = tileCenter(world.map, p.door);
+  log(world, { type: 'plan', level: 'major', x: c.x, y: c.y, data: { project: 'raise', name: p.name, floors: RAISE.floors, player: byPlayer ? 1 : 0 } });
+  return null;
+}
+
+/** The new storeys are on: clean, and ready for rooms and beds. */
+function finishRaise(world: World, place: number, add: number) {
+  const { state, map } = world;
+  const p = map.places[place];
+  const floors = placeFloors(p) + add;
+  p.floors = floors;
+  (state.raised ??= {})[place] = floors;
+  const base = state.base!;
+  if (base.cleared) base.cleared[place] = floors;
+  const c = tileCenter(map, p.door);
+  log(world, { type: 'plan', level: 'major', x: c.x, y: c.y, data: { project: 'raiseDone', name: p.name, floors } });
+}
 
 const LOT_MAX = 7; // a lot is at most a city block
 const LOT_MIN = 3;
@@ -162,10 +210,13 @@ function addToMap(map: GameMap, b: Built): number {
 /** Loading a save: put the buildings the player has put up back on the freshly rebuilt map. */
 export function applyBuilt(map: GameMap, state: WorldState) {
   for (const b of state.built ?? []) addToMap(map, b);
+  // …and the storeys added to buildings since
+  for (const k in state.raised ?? {}) if (map.places[+k]) map.places[+k].floors = state.raised![k];
 }
 
 /** The builders are done: the lot becomes a building of the zone, clean on every storey. */
-export function finishBlock(world: World, bp: { lot?: Lot; floors?: number; tile: number }) {
+export function finishBlock(world: World, bp: { lot?: Lot; floors?: number; tile: number; raise?: number }) {
+  if (bp.raise !== undefined) return finishRaise(world, bp.raise, bp.floors ?? RAISE.floors);
   const { state, map } = world;
   const base = state.base!;
   const lot = bp.lot!;
@@ -219,4 +270,8 @@ export function commanderBuilds(world: World, roomsFree: boolean) {
       return;
     }
   }
+  // no park to be had: build up instead — the lowest building that is clear to the top
+  if ((base.materials ?? 0) < RAISE.wood * 3) return;
+  const up = (base.places ?? []).filter((i) => !raiseProblem(world, i)).sort((a, b) => placeFloors(map.places[a]) - placeFloors(map.places[b]))[0];
+  if (up !== undefined) orderRaise(world, up, false);
 }

@@ -49,7 +49,7 @@ import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/t
 import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
 import { canSend } from './sim/expedition';
-import { BLOCK_TYPES, parkLotAt, lotAt, claimCost, claimProblem, claimPark, blockProblem, orderBlock } from './sim/parks';
+import { BLOCK_TYPES, RAISE, parkLotAt, lotAt, claimCost, claimProblem, claimPark, blockProblem, orderBlock, raiseProblem, orderRaise } from './sim/parks';
 import { Campaign, DISTRICTS, LINKS, LINES, lineHeld, newCampaign, canAttack, afterBattle, startingCarry, districtLevel, held, factionOf } from './sim/campaign';
 import { eventText, eventChoices, chooseEvent, commanderPick, mood, FACTION_ICON } from './sim/events';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
@@ -491,6 +491,23 @@ function openDropMenu(x: number, y: number) {
         : []),
       ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace)
         ? [{ label: `🏢 喺${world.map.places[basePlace].name}入面起（${floorsFree(basePlace)}/${placeRooms(world.map.places[basePlace])} 間空）`, onClick: () => buildInside(basePlace, resume) }]
+        : []),
+      // build a building of the zone higher
+      ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace)
+        ? [(() => {
+            const going = (s.base!.blueprints ?? []).find((b) => b.kind === 'block' && b.raise === basePlace);
+            const why = going ? `加建緊（${Math.round((going.work / (going.need ?? 1)) * 100)}%）` : raiseProblem(world, basePlace);
+            return {
+              label: `🏗 加建 ${RAISE.floors} 層（而家 ${placeFloors(world.map.places[basePlace])} 層）　🪵${RAISE.wood} 🧱${RAISE.brick} 🔩${RAISE.metal}${why ? `　✖ ${why}` : ''}`,
+              disabled: !!why,
+              onClick: () => {
+                const err = orderRaise(world, basePlace);
+                hud.toast(err ? `✖ ${err}` : `🏗 開工：加建 ${RAISE.floors} 層，建築工會去起`);
+                dirty = true;
+                resume();
+              },
+            };
+          })()]
         : []),
       ...(s.base && basePlace >= 0 && (s.base.places ?? [s.base.place]).includes(basePlace) && nestSpots(world).includes(world.map.places[basePlace].door)
         ? [

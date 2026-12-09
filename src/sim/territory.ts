@@ -38,6 +38,7 @@ export interface Blueprint {
   need?: number; // work it takes, when that isn't fixed by its kind (a building on a park)
   lot?: { x: number; y: number; w: number; h: number }; // a building on a park: the ground it will stand on
   floors?: number; // …and its storeys
+  raise?: number; // storeys being added on top of this building of the zone (`floors` of them)
 }
 
 export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, tent: 90, nest: 80, armory: 140, block: 1400, farm: 120, workshop: 120, clinic: 150, yard: 100, lab: 160 };

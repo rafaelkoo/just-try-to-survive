@@ -156,7 +156,8 @@ export class Renderer {
       w: p.w * TILE - 8,
       h: p.h * TILE - 8,
       // one storey per workplace floor; real cities (Hong Kong towers) are squashed a little and capped
-      height: map.kind === 'real' ? Math.min(260, 10 + 6 * placeFloors(p)) : 12 + 12 * placeFloors(p),
+      // (generated cities: a full 12 a storey up to 8, half that above, so a 28-storey tower doesn't blot out the street behind it)
+      height: map.kind === 'real' ? Math.min(260, 10 + 6 * placeFloors(p)) : Math.min(260, 12 + 12 * Math.min(8, placeFloors(p)) + 6 * Math.max(0, placeFloors(p) - 8)),
       seed: i * 13 + 7,
       kind: p.kind,
       poly: map.real?.polys?.[i],

@@ -258,6 +258,7 @@ export interface WorldState {
   campaignDone?: boolean; // …and its outcome is already on the war map
   raidHome?: boolean; // an enemy group's own ground: they raid harder
   built?: Built[]; // buildings put up on parks (re-applied to the map on load)
+  raised?: Record<number, number>; // buildings built higher: place → storeys now
   factions?: Faction[]; // the other groups out there, and how they feel about the zone
   event?: RadioEvent; // a radio call waiting for an answer
   nextEvent?: number; // tick of the next call

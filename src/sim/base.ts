@@ -181,7 +181,9 @@ export const foodPerDay = (world: World) => {
 /** The reserve the base aims to keep (it can hold more: nothing is thrown away). */
 export const stockCap = (world: World) => {
   const size = owned(world);
-  return { food: 2 + 4 * size, ammo: 2 + 4 * size, med: 2 + size };
+  // (the first building keeps the old small reserve — a new base has walls to put up before it stocks up —
+  // and every building after it adds a good deal more room)
+  return { food: 6 + 10 * (size - 1), ammo: 6 + 10 * (size - 1), med: 2 + size };
 };
 
 /** Fill in fields older saves don't have. */

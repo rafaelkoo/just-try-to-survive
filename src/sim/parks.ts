@@ -155,13 +155,26 @@ export function claimPark(world: World, tile: number, byPlayer = true): string |
 }
 
 /** Where the builders stand, and the new building's door: a walkable tile just outside the lot (below it first). */
-function doorFor(map: GameMap, lot: Lot): number {
+/**
+ * Where the building's door (and its building site) goes. It used to be the first free tile on the south side,
+ * which on a lot at the edge of the base could be on the wall line or outside it: builders walked up, met the
+ * dead and ran, over and over, and the site stood still. Now: a tile on the base's own land, off the wall
+ * line, as near the main door as there is; only if there is none, any free tile round the lot.
+ */
+function doorFor(world: World, lot: Lot): number {
+  const map = world.map;
   const ring: number[] = [];
-  for (let x = lot.x + (lot.w >> 1), k = 0; k < lot.w; k++) ring.push((lot.y + lot.h) * map.w + lot.x + ((x - lot.x + k) % lot.w));
-  for (let x = lot.x; x < lot.x + lot.w; x++) ring.push((lot.y - 1) * map.w + x);
+  for (let x = lot.x; x < lot.x + lot.w; x++) ring.push((lot.y + lot.h) * map.w + x, (lot.y - 1) * map.w + x);
   for (let y = lot.y; y < lot.y + lot.h; y++) ring.push(y * map.w + lot.x - 1, y * map.w + lot.x + lot.w);
-  for (const t of ring) if (t >= 0 && t < map.w * map.h && walkableTile(map, t)) return t;
-  return -1;
+  const free = ring.filter((t) => t >= 0 && t < map.w * map.h && walkableTile(map, t));
+  if (!free.length) return -1;
+  const base = world.state.base;
+  const home = base ? tileCenter(map, base.door) : { x: 0, y: 0 };
+  const walls = new Set([...world.state.barricades.map((b) => b.tile), ...(base?.blueprints ?? []).filter((b) => b.kind === 'wall').map((b) => b.tile)]);
+  const near = (t: number) => { const c = tileCenter(map, t); return Math.hypot(c.x - home.x, c.y - home.y); };
+  const inside = free.filter((t) => world.territory[t] === 1 && !walls.has(t));
+  const pool = inside.length ? inside : free.filter((t) => !walls.has(t)).length ? free.filter((t) => !walls.has(t)) : free;
+  return pool.reduce((a, b) => (near(b) < near(a) ? b : a));
 }
 
 /** Why this kind of building can't go up on claimed lot `li` (null = it can). */
@@ -172,7 +185,7 @@ export function blockProblem(world: World, li: number, type: BlockType): string 
   if ((base.blueprints ?? []).some((b) => b.kind === 'block' && b.lot && overlap(b.lot, lot))) return '呢度已經起緊樓';
   const on = (t: number) => inLot(lot, world.map, t);
   if ([...(base.towers ?? []), ...(base.turrets ?? []), ...(base.tents ?? [])].some((s) => on(s.tile)) || (base.blueprints ?? []).some((b) => b.kind !== 'wall' && on(b.tile))) return '塊地上面有哨塔 / 炮台 / 帳篷，要搬走先';
-  if (doorFor(world.map, lot) < 0) return '四周冇路，起咗都入唔到';
+  if (doorFor(world, lot) < 0) return '四周冇路，起咗都入唔到';
   const short: string[] = [];
   if ((base.materials ?? 0) < type.wood) short.push(`🪵${type.wood - Math.floor(base.materials ?? 0)}`);
   if ((base.brick ?? 0) < type.brick) short.push(`🧱${type.brick - (base.brick ?? 0)}`);
@@ -190,7 +203,7 @@ export function orderBlock(world: World, li: number, typeId: BlockType['id'], by
   base.materials! -= type.wood;
   base.brick = (base.brick ?? 0) - type.brick;
   base.metal = (base.metal ?? 0) - type.metal;
-  const door = doorFor(world.map, lot);
+  const door = doorFor(world, lot);
   (base.blueprints ??= []).push({ tile: door, kind: 'block', work: 0, paid: true, queued: true, need: type.work, lot: { ...lot }, floors: type.floors });
   const c = tileCenter(world.map, door);
   log(world, { type: 'plan', level: 'major', x: c.x, y: c.y, data: { project: 'block', floors: type.floors, player: byPlayer ? 1 : 0 } });

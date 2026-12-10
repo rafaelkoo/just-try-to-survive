@@ -181,7 +181,9 @@ export function decideSoldier(world: World, h: Human) {
       const c = tileCenter(world.map, workSpot(world, job.tile));
       const far = Math.hypot(c.x - h.x, c.y - h.y) > 20 * TILE ? 0.3 : 1;
       const wall = job.kind === 'repair' ? state.barricades.find((b) => b.tile === job!.tile) : undefined;
-      const urgency = job.kind === 'build' ? 0.55 : 1 - (wall?.hp ?? 0) / wallMax(world);
+      // (a building going up on a park is everyone's job: soldiers with nothing pressing join the crew)
+      const bigJob = job.kind === 'build' && state.base.blueprints?.some((b) => b.tile === job!.tile && b.kind === 'block');
+      const urgency = bigJob ? 1.1 : job.kind === 'build' ? 0.55 : 1 - (wall?.hp ?? 0) / wallMax(world);
       s.repair =
         urgency * (h.cls === 'engineer' ? 0.9 : 0.4) * (0.5 + 0.5 * t.safety) * (state.priority === 'defend' ? 1.3 : 1) * far;
     }

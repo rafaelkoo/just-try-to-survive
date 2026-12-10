@@ -372,6 +372,26 @@ export class Renderer {
       ctx.restore();
     }
 
+    // 1b. open country round the town: scrub and dirt, with the roads running on out as worn tracks
+    if (map.city) {
+      const c = map.city;
+      const X0 = c.x0 * TILE, Y0 = c.y0 * TILE, X1 = c.x1 * TILE, Y1 = c.y1 * TILE;
+      const dirt = isNight ? '#2a2c22' : '#6f7350';
+      this.rect(0, 0, MW, Y0, 0, dirt);
+      this.rect(0, Y1, MW, MH - Y1, 0, dirt);
+      this.rect(0, Y0, X0, Y1 - Y0, 0, dirt);
+      this.rect(X1, Y0, MW - X1, Y1 - Y0, 0, dirt);
+      const track = isNight ? 'rgba(20,20,18,0.55)' : 'rgba(96,90,72,0.7)';
+      for (const y of this.lanes.h) if (y >= Y0 && y <= Y1) {
+        this.rect(0, y - TILE, X0, 2 * TILE, 0, track);
+        this.rect(X1, y - TILE, MW - X1, 2 * TILE, 0, track);
+      }
+      for (const x of this.lanes.v) if (x >= X0 && x <= X1) {
+        this.rect(x - TILE, 0, 2 * TILE, Y0, 0, track);
+        this.rect(x - TILE, Y1, 2 * TILE, MH - Y1, 0, track);
+      }
+    }
+
     // 2. curbs under every block
     // concrete pavements round every block, a kerb line at the edge
     if (map.kind !== 'real') for (const b of this.blds) this.rect(b.x - 6, b.y - 6, b.w + 12, b.h + 12, 0, '#9a968d', 'rgba(60,58,54,0.5)', 1);
@@ -394,12 +414,17 @@ export class Renderer {
     ctx.strokeStyle = 'rgba(236,234,222,0.55)';
     ctx.lineWidth = Math.max(1, 1.4 * cam.zoom);
     ctx.setLineDash([10 * cam.zoom, 12 * cam.zoom]);
+    // (lane lines only inside the town)
+    const cty = map.city;
+    const lx0 = cty ? cty.x0 * TILE : 0, lx1 = cty ? cty.x1 * TILE : MW, ly0 = cty ? cty.y0 * TILE : 0, ly1 = cty ? cty.y1 * TILE : MH;
     for (const y of this.lanes.h) {
-      const a = P.project(0, y), b = P.project(MW, y);
+      if (y < ly0 || y > ly1) continue;
+      const a = P.project(lx0, y), b = P.project(lx1, y);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
     for (const x of this.lanes.v) {
-      const a = P.project(x, 0), b = P.project(x, MH);
+      if (x < lx0 || x > lx1) continue;
+      const a = P.project(x, ly0), b = P.project(x, ly1);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
     ctx.restore();

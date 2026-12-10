@@ -288,6 +288,7 @@ export interface WorldState {
   liberated?: boolean; // the base took (nearly) every building on the map
   district?: number; // campaign: districts freed before this one (each makes the dead 25% worse)
   carry?: Carry; // campaign: what came along from the last district
+  ring?: number; // blocks of open country round the town (generated maps from v0.0.58; older saves: none)
   strikes?: number; // air strikes left to call in (bought kit)
   mastery?: number; // mastery levels in force this run
   contract?: boolean; // the special conditions were chosen: medals +25% each
@@ -437,7 +438,11 @@ export const masteryCost = (lv: number) => 75 + 25 * lv;
 /** Air strike: radius and damage. */
 export const STRIKE = { radius: 5 * TILE, damage: 8 };
 
+/** Open country round a generated town, in blocks: hordes come in over it from the far edge. */
+export const COUNTRY_RING = 2;
+
 export interface NewRunOptions {
+  ring?: number; // blocks of open country round the town (default COUNTRY_RING on generated maps)
   kit?: Kit; // bought for this run with medals
   mastery?: number; // mastery levels bought (each: +1% aim, +1% wall strength)
   contract?: boolean; // the special conditions were taken on by choice, for a bigger medal payout
@@ -493,7 +498,8 @@ export function airstrike(world: World, x: number, y: number): boolean {
 
 export function newWorld(seed: number, opts: NewRunOptions = {}): World {
   const mapKind = opts.mapKind ?? 'grid';
-  const map = generateMap(seed, mapKind, 7, 9, opts.realKey);
+  const ring = opts.ring ?? (mapKind === 'real' ? 0 : COUNTRY_RING);
+  const map = generateMap(seed, mapKind, 7, 9, opts.realKey, ring);
   const rng = new Rng(seed);
   const state: WorldState = {
     version: SAVE_VERSION,
@@ -509,6 +515,7 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     factions: opts.factions?.map((f) => ({ ...f })),
     raidHome: opts.raidHome || undefined,
     campaign: opts.campaign,
+    ring: ring || undefined,
     carry: withKit(opts.carry, opts.kit),
     strikes: opts.kit?.strike || undefined,
     mastery: opts.mastery || undefined,
@@ -551,7 +558,7 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
 }
 
 export function loadWorld(state: WorldState): World {
-  const map = generateMap(state.seed, state.mapKind ?? 'grid', 7, 9, state.realKey);
+  const map = generateMap(state.seed, state.mapKind ?? 'grid', 7, 9, state.realKey, state.ring ?? 0);
   applyBuilt(map, state);
   // fields added after layer 1 — fill in so older saves keep working
   state.squads ??= [];
@@ -783,7 +790,11 @@ function spawnAtGate(world: World, kind: ZombieKind, gate: { tiles: number[] } |
   const cap = Math.round(cap0 * Math.min(1.5, threat(world)) * Math.min(1.4, endlessFactor(state)));
   if (state.zombies.length >= cap) return;
   const c = tileCenter(map, gate.tiles[rng.int(0, gate.tiles.length)]);
-  state.zombies.push(makeZombie(world, kind, c.x + rng.next() * 8 - 4, c.y + rng.next() * 8 - 4));
+  const z = makeZombie(world, kind, c.x + rng.next() * 8 - 4, c.y + rng.next() * 8 - 4);
+  // open country to cross first: the horde keeps its heading until it reaches the town's edge, and only then is
+  // on the usual short call (so a town with country round it is attacked much as one without)
+  if (map.city) z.alertUntil = Math.max(z.alertUntil, state.tick + HORDE_DRAW + Math.ceil((map.city.x0 * TILE) / Math.max(0.4, ZOMBIES[kind].speed)));
+  state.zombies.push(z);
 }
 
 /** Full days held since the player chose to carry on after the vaccine (0 when not in endless). */
@@ -820,8 +831,10 @@ export function continueEndless(world: World) {
 
 export function randomWalkablePoint(world: World) {
   const { map, rng } = world;
+  const c = map.city;
   for (;;) {
-    const i = rng.int(0, map.w * map.h);
+    // (in town: survivors, stray dead and supplies turn up in the streets, not out in the open country)
+    const i = c ? (c.y0 + rng.int(0, c.y1 - c.y0)) * map.w + c.x0 + rng.int(0, c.x1 - c.x0) : rng.int(0, map.w * map.h);
     if (walkableTile(map, i)) return tileCenter(map, i);
   }
 }

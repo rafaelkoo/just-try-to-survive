@@ -428,12 +428,14 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, cl
   const busy = (tile: number, room: number) => Math.max(0, (hands.get(tile) ?? 0) - (tile === mine ? 1 : 0) - room + 1) * 220;
   let best: { tile: number; kind: 'build' | 'repair' } | null = null;
   let bestScore = Infinity;
+  const wallsToDo = (base.blueprints ?? []).some((b) => b.kind === 'wall');
   for (const bp of base.blueprints ?? []) {
     const only = BUILDER_CLASS[bp.kind];
     if (only && only !== cls) continue; // class-only buildings: turret (engineer), tent (medic), sniper nest (sniper)
     if (!bp.paid && mat < BUILD_COST[bp.kind]) continue; // can't afford to start it
     const c = tileCenter(world.map, workSpot(world, bp.tile));
-    const score = Math.hypot(c.x - x, c.y - y) - (bp.queued ? 150 : 0) - (bp.paid ? 200 : 0) + busy(bp.tile, bp.kind === 'wall' ? 1 : 3);
+    // (a whole building takes a crowd — but the wall line comes first: while walls are still to build, it waits its turn)
+    const score = Math.hypot(c.x - x, c.y - y) - (bp.queued ? 150 : 0) - (bp.paid ? 200 : 0) + busy(bp.tile, bp.kind === 'wall' ? 1 : bp.kind === 'block' ? 14 : 3) + (bp.kind === 'block' && wallsToDo ? 400 : 0);
     if (score < bestScore) {
       bestScore = score;
       best = { tile: bp.tile, kind: 'build' };

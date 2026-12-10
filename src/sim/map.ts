@@ -117,6 +117,8 @@ export interface GameMap {
   h: number;
   tiles: Uint8Array;
   places: Place[];
+  /** generated maps with open country round the town: the town's own rectangle, in tiles (x1 / y1 exclusive) */
+  city?: { x0: number; y0: number; x1: number; y1: number };
   /** buildings the player has put up on parks, already counted in `places` (they come last) */
   extra?: number;
 }
@@ -131,7 +133,8 @@ const KIND_NAME: Record<PlaceKind, string> = {
   house: '民居',
 };
 
-export function generateMap(seed: number, kind: MapKind = 'grid', blocksX = 7, blocksY = 9, realKey?: string): GameMap {
+/** `ring`: blocks of open country added on every side of the town (the dead walk in across it). */
+export function generateMap(seed: number, kind: MapKind = 'grid', blocksX = 7, blocksY = 9, realKey?: string, ring = 0): GameMap {
   if (kind === 'real') {
     const m = realKey ? REAL.get(realKey) : undefined;
     if (!m) throw new Error(`real map ${realKey} not loaded`);
@@ -140,8 +143,10 @@ export function generateMap(seed: number, kind: MapKind = 'grid', blocksX = 7, b
   }
   // NB: keep the 'grid' path byte-for-byte as before so old saves rebuild the same city
   const rng = new Rng(seed ^ 0x9e3779b9);
-  const w = blocksX * BLOCK + ROAD;
-  const h = blocksY * BLOCK + ROAD;
+  // (the ring is whole blocks wide, so streets, kerbs and lane lines keep their rhythm)
+  const off = ring * BLOCK;
+  const w = (blocksX + 2 * ring) * BLOCK + ROAD;
+  const h = (blocksY + 2 * ring) * BLOCK + ROAD;
   const tiles = new Uint8Array(w * h).fill(T.Road);
   const places: Place[] = [];
   const riverRow = kind === 'river' ? Math.floor(blocksY / 2) : -1;
@@ -172,8 +177,8 @@ export function generateMap(seed: number, kind: MapKind = 'grid', blocksX = 7, b
   };
 
   blocks.forEach(({ bx, by }, i) => {
-    const x0 = bx * BLOCK + ROAD;
-    const y0 = by * BLOCK + ROAD;
+    const x0 = off + bx * BLOCK + ROAD;
+    const y0 = off + by * BLOCK + ROAD;
     const size = BLOCK - ROAD;
     const isPark = i >= kinds.length && rng.next() < parkChance;
     const fill = isPark ? T.Park : T.Building;
@@ -186,18 +191,18 @@ export function generateMap(seed: number, kind: MapKind = 'grid', blocksX = 7, b
 
   if (riverRow >= 0) {
     // the river fills the whole block row; every other north–south street becomes a bridge
-    const y0 = riverRow * BLOCK + ROAD;
+    const y0 = off + riverRow * BLOCK + ROAD;
     for (let y = y0; y < y0 + BLOCK - ROAD; y++) {
       for (let x = 0; x < w; x++) {
-        const streetCol = Math.floor(x / BLOCK); // which street column this x belongs to, if on a street
+        const streetCol = Math.floor(x / BLOCK) - ring; // which street column this x belongs to, if on a street
         const onStreet = x % BLOCK < ROAD;
-        const bridge = onStreet && streetCol % 2 === 1;
+        const bridge = onStreet && (((streetCol % 2) + 2) % 2 === 1 || x < off || x >= w - off);
         if (!bridge) tiles[y * w + x] = T.Water;
       }
     }
   }
 
-  return { kind, w, h, tiles, places };
+  return { kind, w, h, tiles, places, ...(ring ? { city: { x0: off, y0: off, x1: w - off, y1: h - off } } : {}) };
 }
 
 export function tileAt(map: GameMap, wx: number, wy: number): T {

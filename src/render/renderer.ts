@@ -6,7 +6,7 @@
 import { GameMap, TILE, T, placeFloors, placeRooms } from '../sim/map';
 import { tileCenter } from '../sim/nav';
 import { Rng } from '../sim/rng';
-import { World, Human, TICKS_PER_DAY, SAY_TICKS } from '../sim/world';
+import { World, Human, TICKS_PER_DAY, SAY_TICKS, CORPSE_TICKS } from '../sim/world';
 import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
 import { BUILD_WORK, BuildKind, SiteKind, INDOOR, placeOfTile, roomTile, workSpot } from '../sim/territory';
 import { turretStats, tentStats, DEPOT_RADIUS } from '../sim/turrets';
@@ -432,6 +432,18 @@ export class Renderer {
     // 5. sunken river
     this.drawWater(isNight);
 
+    // 5b. where the dead fell: dark stains that fade (the ground in front of a held wall fills with them)
+    for (const k of world.fx.corpses) {
+      const age = (state.tick - k.t) / CORPSE_TICKS;
+      if (age >= 1) continue;
+      const q = P.project(k.x, k.y, 0.3);
+      if (!this.onScreen(q)) continue;
+      ctx.fillStyle = `rgba(58,16,18,${0.55 * (1 - age)})`;
+      ctx.beginPath();
+      ctx.ellipse(q.x, q.y, (k.big ? 7 : 4.2) * q.s, (k.big ? 4.5 : 2.8) * q.s, ((k.x * 13 + k.y * 7) % 6) * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // 6. base land: faint cyan tint on owned ground
     const base = state.base;
     if (base) {
@@ -537,16 +549,26 @@ export class Renderer {
     for (const e of this.extras) push(e.poly[0], e.poly[1], () => this.polyBlock(e.poly, e.height, FACADES[e.seed % FACADES.length], ROOFS[e.seed % ROOFS.length], 'rgba(40,36,32,0.55)', 1, isNight, false, e.seed));
     for (const p of this.parks) for (const t of p.trees) push(t[0], t[1], () => this.drawTree(t, isNight, cam.pitch));
     const wallI = Math.min(3, lvl);
-    const rampart = !!base?.specials?.includes('rampart');
+    const oil = !!base?.specials?.includes('oil');
     for (const w of state.barricades) {
       if (w.hp <= 0) continue;
       const c = tileCenter(map, w.tile);
-      const f = Math.min(1, w.hp / Math.max(1, wallMax(world)));
+      const f = Math.min(1, w.hp / Math.max(1, wallMax(world) * (w.ramp ? 1.5 : 1)));
+      const rampart = !!w.ramp;
+      const burning = rampart && oil && state.tick - (w.hitAt ?? -99) < 12;
       push(c.x, c.y, () => {
         ctx.globalAlpha = 0.5 + 0.5 * f;
         // a rampart: full-width stone, half as tall again, with a parapet line
-        if (rampart) this.box(c.x - 8, c.y - 8, 16, 16, 0, WALL_H[wallI] * 1.6 + 4, '#b9b4a6', '#7d786c', 'rgba(30,26,22,0.7)');
-        else this.box(c.x - 7, c.y - 7, 14, 14, 0, WALL_H[wallI], WALL_TOP[wallI], WALL_SIDE[wallI], 'rgba(30,24,18,0.6)');
+        if (rampart) {
+          this.box(c.x - 8, c.y - 8, 16, 16, 0, WALL_H[wallI] * 1.6 + 4, '#b9b4a6', '#7d786c', 'rgba(30,26,22,0.7)');
+          if (burning) {
+            // burning oil running down the face of the wall
+            const fp = this.P.project(c.x, c.y, 2);
+            ctx.fillStyle = `rgba(255,${130 + Math.floor(60 * Math.sin(now / 60 + c.x))},40,0.75)`;
+            ctx.beginPath(); ctx.arc(fp.x, fp.y, (9 + 3 * Math.sin(now / 45 + c.y)) * fp.s, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        if (!rampart) this.box(c.x - 7, c.y - 7, 14, 14, 0, WALL_H[wallI], WALL_TOP[wallI], WALL_SIDE[wallI], 'rgba(30,24,18,0.6)');
         ctx.globalAlpha = 1;
       });
     }

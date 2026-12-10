@@ -2,15 +2,14 @@
 // earns defence points, and those buy special upgrades — the wall the army can fight from, and unique upgrades
 // for the towers, the wall line and the turrets.
 import { TILE } from './map';
-import { tileCenter } from './nav';
+import { tileCenter, nearestWalkable } from './nav';
 import type { World, WorldState, Human } from './world';
 import { log } from './world';
 import type { ZombieKind } from './classes';
 
-export type Special = 'rampart' | 'searchlight' | 'tesla' | 'mortar' | 'oil' | 'twin';
+export type Special = 'searchlight' | 'tesla' | 'mortar' | 'oil' | 'twin';
 export const SPECIALS: { id: Special; label: string; group: string; desc: string; cost: number; needs?: Special }[] = [
-  { id: 'rampart', label: '🏯 城牆', group: '圍牆', cost: 15, desc: '路障改建做城牆：血 +50%；企喺牆邊（1.6 格內）嘅兵當係守城——射程 +2 格、命中 +10%、畀咬少一半；有警報時士兵會企到牆邊' },
-  { id: 'oil', label: '🔥 火油槽', group: '圍牆', cost: 30, needs: 'rampart', desc: '喪屍每抓一下牆，自己受 1 點傷' },
+  { id: 'oil', label: '🔥 火油槽', group: '圍牆', cost: 30, desc: '要起咗城牆；喪屍每抓一下牆，自己受 1 點傷' },
   { id: 'searchlight', label: '🔦 探照燈陣', group: '哨塔', cost: 20, desc: '哨塔上嘅兵射程再 +2 格、命中再 +10%' },
   { id: 'tesla', label: '⚡ 電網', group: '哨塔', cost: 30, desc: '哨塔 3 格內嘅喪屍行慢一半' },
   { id: 'mortar', label: '💣 迫擊炮', group: '哨塔', cost: 45, needs: 'searchlight', desc: '有人守嘅哨塔每 90 tick 向 12 格內最密嗰堆喪屍開一炮：2 格內 4 點傷' },
@@ -41,6 +40,7 @@ export function specialProblem(world: World, id: Special): string | null {
   if (!fortressOn(world.state)) return '要解放咗成區、或者入咗無盡模式先有';
   if (b.specials?.includes(id)) return '已經有';
   const sp = SPECIALS.find((x) => x.id === id)!;
+  if (id === 'oil' && !hasRampart(world)) return '要先起城牆';
   if (sp.needs && !b.specials?.includes(sp.needs)) return `要先有${SPECIALS.find((x) => x.id === sp.needs)!.label}`;
   if ((b.points ?? 0) < sp.cost) return `防守點數唔夠（要 ${sp.cost}，有 ${Math.floor(b.points ?? 0)}）`;
   return null;
@@ -52,27 +52,66 @@ export function buySpecial(world: World, id: Special): string | null {
   const sp = SPECIALS.find((x) => x.id === id)!;
   b.points = (b.points ?? 0) - sp.cost;
   (b.specials ??= []).push(id);
-  if (id === 'rampart') for (const w of world.state.barricades) if (w.hp > 0) w.hp *= 1.5; // the standing line is raised as it is
   log(world, { type: 'special', level: 'major', data: { id } });
   return null;
 }
 
-/** Commander: buys what it can afford, in list order (the wall first). */
-export function commanderSpecials(world: World) {
-  if (!world.state.base || !fortressOn(world.state)) return;
-  for (const sp of SPECIALS) if (!specialProblem(world, sp.id)) return void buySpecial(world, sp.id);
+// ── the rampart: the wall line rebuilt piece by piece by the builders, in wood and brick ──
+export const hasRampart = (world: World) => world.state.barricades.some((w) => w.ramp && w.hp > 0);
+/** Wall pieces not yet rebuilt (and not already ordered). */
+export const rampartsLeft = (world: World) => {
+  const ordered = new Set((world.state.base?.blueprints ?? []).filter((b) => b.kind === 'rampart').map((b) => b.tile));
+  return world.state.barricades.filter((w) => !w.ramp && !w.old && w.hp > 0 && !ordered.has(w.tile));
+};
+export const rampartsOrdered = (world: World) => (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'rampart').length;
+/** Order wall pieces rebuilt as rampart (each is paid for as its builder starts): all that are left, or the `max`
+ *  nearest the main door. Returns how many were ordered. */
+export function orderRamparts(world: World, max = Infinity): number {
+  const b = world.state.base;
+  if (!b || !fortressOn(world.state)) return 0;
+  const home = tileCenter(world.map, b.door);
+  const far = (t: number) => { const c = tileCenter(world.map, t); return Math.hypot(c.x - home.x, c.y - home.y); };
+  const todo = rampartsLeft(world).sort((x, y) => far(x.tile) - far(y.tile)).slice(0, max);
+  for (const w of todo) (b.blueprints ??= []).push({ tile: w.tile, kind: 'rampart', work: 0, paid: false, queued: true });
+  if (todo.length && max === Infinity) log(world, { type: 'special', level: 'major', data: { id: 'rampart', n: todo.length } });
+  return todo.length;
+}
+/** Commander: in the fortress phase, with some wood and brick in hand, keeps up to two dozen pieces of the wall being rebuilt at a time. */
+export function commanderRamparts(world: World) {
+  const b = world.state.base;
+  if (!b || !fortressOn(world.state)) return;
+  const going = rampartsOrdered(world);
+  if (going < 12 && (b.materials ?? 0) >= 150 && (b.brick ?? 0) >= 30) orderRamparts(world, 24 - going);
+}
+/** Saves from the one version where the rampart was bought whole with points: every piece becomes one. */
+export function legacyRampart(state: WorldState) {
+  const sp = state.base?.specials as string[] | undefined;
+  if (!sp?.includes('rampart')) return;
+  state.base!.specials = sp.filter((x) => x !== 'rampart') as Special[];
+  for (const w of state.barricades) w.ramp = true;
 }
 
 /** Standing at the rampart: on the base's side, within 1.6 tiles of a piece of wall that is up. */
 const WALL_REACH = 1.6 * TILE;
 export function onRampart(world: World, h: { x: number; y: number }): boolean {
-  if (!hasSpecial(world, 'rampart')) return false;
   for (const w of world.state.barricades) {
-    if (w.hp <= 0) continue;
+    if (!w.ramp || w.hp <= 0) continue;
     const c = tileCenter(world.map, w.tile);
     if (Math.abs(c.x - h.x) <= WALL_REACH && Math.abs(c.y - h.y) <= WALL_REACH) return true;
   }
   return false;
+}
+
+/** A soldier's own stretch of rampart for the night watch: the garrison spreads itself along the wall, one step inside it. */
+export function wallPost(world: World, h: Human): number {
+  const posts = world.state.barricades.filter((w) => w.ramp && w.hp > 0);
+  const b = world.state.base;
+  if (!posts.length || !b) return -1;
+  const w = posts[(h.id * 7919) % posts.length];
+  const c = tileCenter(world.map, w.tile);
+  const home = tileCenter(world.map, b.door);
+  const len = Math.hypot(home.x - c.x, home.y - c.y) || 1;
+  return nearestWalkable(world.map, c.x + ((home.x - c.x) / len) * TILE, c.y + ((home.y - c.y) / len) * TILE);
 }
 
 /** Tesla coils: is this spot within 3 tiles of a tower? */

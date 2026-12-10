@@ -241,7 +241,7 @@ export function normaliseBase(b: Base) {
   b.trainOrders ??= 0;
 }
 
-export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')) * (hasTech(world, 'concrete') ? 1.25 : 1) * (1 + 0.1 * (world.state.base?.fort ?? 0)) * (1 + 0.1 * (world.state.buffs?.walls ?? 0)) * (1 + 0.01 * Math.min(30, world.state.mastery ?? 0)) * (world.state.base?.specials?.includes('rampart') ? 1.5 : 1));
+export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')) * (hasTech(world, 'concrete') ? 1.25 : 1) * (1 + 0.1 * (world.state.base?.fort ?? 0)) * (1 + 0.1 * (world.state.buffs?.walls ?? 0)) * (1 + 0.01 * Math.min(30, world.state.mastery ?? 0)));
 export const hasFacility = (world: World, f: Project) => !!world.state.base?.facilities?.includes(f);
 /** The tower this person is standing on, if any. */
 export function towerAt(world: World, h: { x: number; y: number }) {
@@ -397,7 +397,9 @@ export function assignJobs(world: World) {
   const stock = state.stock[base.place];
   const CAP = stockCap(world);
   const sols = state.humans.filter((h) => h.kind === 'soldier').length || 1;
-  const blueprints = (base.blueprints ?? []).length;
+  // (a whole wall line ordered rebuilt as rampart is a long job, not an emergency: it never calls for more than a dozen builders)
+  const ramps = (base.blueprints ?? []).filter((b) => b.kind === 'rampart').length;
+  const blueprints = (base.blueprints ?? []).length - ramps + Math.min(12, ramps);
   const wallsHurt = state.barricades.filter((b) => b.hp < wallMax(world) * 0.75).length;
   const projectCostNow = base.project ? projectCost(world, base.project) : 0;
   const count: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0, supply: 0, mats: 0, research: 0, metal: 0, brick: 0 };

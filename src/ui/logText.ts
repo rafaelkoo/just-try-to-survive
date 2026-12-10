@@ -106,6 +106,8 @@ export function logText(e: LogEvent): string {
     case 'founding':
       return `🔨 ${e.who} 決定喺${d.place}起據點，開始搬嘢封路`;
     case 'special':
+      if (d.id === 'rampartDone') return `🏯 城牆起好：${d.n} 段，士兵可以企喺牆邊守`;
+      if (d.id === 'rampart') return `🏯 落單起城牆：${d.n} 段路障改建（每段 🪵6 🧱4）`;
       return `⭐ 特殊升級：${SPECIALS.find((x) => x.id === d.id)?.label ?? d.id}`;
     case 'strike':
       return `💥 空襲！（仲有 ${d.left} 次）`;

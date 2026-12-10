@@ -34,6 +34,7 @@ import {
 } from './world';
 import { writeBoard, squadOf, knownThreatNear } from './squads';
 import { pickBaseSite, wallMax, towerBonus, towerAt, towerHit, FOUND_WORK } from './base';
+import { fortressOn, hasRampart, wallPost } from './fortress';
 import { nextJobFor, workOn, wallCoverage, workSpot } from './territory';
 import { alarmFor } from './alarm';
 import { clearTarget, clearedFloors, clearStep, atDoor } from './clearing';
@@ -295,6 +296,9 @@ export function decideSoldier(world: World, h: Human) {
   // at night everyone heads back behind the walls
   const goHome = !!state.base && isNight(state.tick) && !t.sheltered;
   if (goHome) s.order = Math.max(s.order, 0.55 * w.order);
+  // fortress phase: by night the army stands to along the rampart (each soldier has his own stretch)
+  const garrison = !!state.base && isNight(state.tick) && fortressOn(state) && hasRampart(world);
+  if (garrison) s.order = Math.max(s.order, 0.6 * w.order);
 
   if (s[h.action] > 0) s[h.action] += INERTIA;
 
@@ -355,8 +359,9 @@ export function decideSoldier(world: World, h: Human) {
       h.path = [];
       break;
     case 'order': {
-      const home = goHome && state.base ? nearestDoor(world, h) : -1;
-      h.reason = home >= 0 ? '夜晚，返據點' : '去集合點';
+      const post = garrison ? wallPost(world, h) : -1;
+      const home = post >= 0 ? post : goHome && state.base ? nearestDoor(world, h) : -1;
+      h.reason = post >= 0 ? '夜晚，上城牆守' : home >= 0 ? '夜晚，返據點' : '去集合點';
       const dest = home >= 0 ? home : tileIndex(world.map, state.marker!.x, state.marker!.y);
       if (prev !== 'order' || h.path.length === 0 || h.path[h.path.length - 1] !== dest) pathTo(world, h, dest);
       break;

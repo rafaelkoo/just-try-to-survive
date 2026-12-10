@@ -10,7 +10,7 @@ import { towerAt } from './base';
 import { borderTiles } from './territory';
 import { postThreat } from './squads';
 import { perk } from './perks';
-import { hasSpecial } from './fortress';
+import { hasRampart } from './fortress';
 
 /** How far a lookout sees: the searchlight's reach. */
 export const WATCH_RANGE = 22 * TILE;
@@ -103,7 +103,7 @@ export function towerWatch(world: World) {
         const dx = home.x - gx;
         const dy = home.y - gy;
         const len = Math.hypot(dx, dy) || 1;
-        const back = Math.min(len, (hasSpecial(world, 'rampart') ? 1.2 : 3) * TILE); // with a rampart they fight from the wall itself
+        const back = Math.min(len, (hasRampart(world) ? 1.2 : 3) * TILE); // with a rampart they fight from the wall itself
         gx += (dx / len) * back;
         gy += (dy / len) * back;
       }
@@ -159,7 +159,7 @@ export function wallWatch(world: World) {
     const dx = home.x - c.x;
     const dy = home.y - c.y;
     const len = Math.hypot(dx, dy) || 1;
-    const back = Math.min(len, (hasSpecial(world, 'rampart') ? 1.2 : 3) * TILE); // with a rampart they fight from the wall itself
+    const back = Math.min(len, (hasRampart(world) ? 1.2 : 3) * TILE); // with a rampart they fight from the wall itself
     const send = lv === 1 ? 1 : Math.max(1, Math.ceil(n / (lv >= 3 ? 3 : 4)));
     state.alarms!.push({
       x: c.x,

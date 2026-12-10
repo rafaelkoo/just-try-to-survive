@@ -13,7 +13,7 @@ import { perk } from './perks';
 import { TURRET_REPAIR, turretStats, tentStats } from './turrets';
 
 export type SiteKind = 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'forge' | 'kiln';
-export type BuildKind = 'wall' | 'tower' | 'turret' | 'tent' | 'depot' | 'nest' | 'armory' | 'block' | SiteKind;
+export type BuildKind = 'wall' | 'rampart' | 'tower' | 'turret' | 'tent' | 'depot' | 'nest' | 'armory' | 'block' | SiteKind;
 /** Who can build what: class-only buildings. */
 export const BUILDER_CLASS: Partial<Record<BuildKind, string>> = { turret: 'engineer', nest: 'sniper' }; // (tents: anyone can put one up — with few medics they sat as blueprints for days)
 
@@ -41,11 +41,11 @@ export interface Blueprint {
   raise?: number; // storeys being added on top of this building of the zone (`floors` of them)
 }
 
-export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, tent: 90, depot: 90, nest: 80, armory: 140, block: 1400, farm: 120, workshop: 120, clinic: 150, yard: 100, lab: 160 , forge: 140, kiln: 120 };
+export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, tent: 90, depot: 90, nest: 80, armory: 140, block: 1400, farm: 120, workshop: 120, clinic: 150, yard: 100, lab: 160 , forge: 140, kiln: 120 , rampart: 80 };
 /** Paid when a builder starts. Work buildings are paid for when the project is placed. */
 /** Metal a blueprint takes when work starts (besides its wood). */
 export const BUILD_METAL: Partial<Record<BuildKind, number>> = { turret: 3, tower: 1, depot: 2 };
-export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, turret: 10, tent: 10, depot: 12, nest: 8, armory: 0, block: 0, farm: 0, workshop: 0, clinic: 0, yard: 0, lab: 0 , forge: 0, kiln: 0 };
+export const BUILD_COST: Record<BuildKind, number> = { wall: 1, tower: 8, turret: 10, tent: 10, depot: 12, nest: 8, armory: 0, block: 0, farm: 0, workshop: 0, clinic: 0, yard: 0, lab: 0 , forge: 0, kiln: 0 , rampart: 6 };
 export const STREET = 2; // street width around a block
 const BIG_FOOTPRINT = 60; // tiles (16 m² each): past this a real building is walled at its door only
 export const REPAIR_RATE = 1.5; // wall hp per tick for one civilian
@@ -196,6 +196,10 @@ export function planWalls(world: World, maxHp: number, prebuilt = false): { adde
   }
   return { added, removed };
 }
+
+/** A wall piece's full strength: a rampart is half as strong again. */
+export const RAMPART = { strength: 1.5, brick: 4 };
+export const pieceMax = (maxHp: number, w: Barricade) => maxHp * (w.ramp ? RAMPART.strength : 1);
 
 /** The stretch of wall a grown base left behind comes down (wood back) once 80% of the new line stands, or when it falls. */
 export function dropOldWalls(world: World) {
@@ -432,10 +436,10 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, cl
   for (const bp of base.blueprints ?? []) {
     const only = BUILDER_CLASS[bp.kind];
     if (only && only !== cls) continue; // class-only buildings: turret (engineer), tent (medic), sniper nest (sniper)
-    if (!bp.paid && mat < BUILD_COST[bp.kind]) continue; // can't afford to start it
+    if (!bp.paid && (mat < BUILD_COST[bp.kind] || (bp.kind === 'rampart' && (base.brick ?? 0) < RAMPART.brick))) continue; // can't afford to start it
     const c = tileCenter(world.map, workSpot(world, bp.tile));
     // (a whole building takes a crowd — but the wall line comes first: while walls are still to build, it waits its turn)
-    const score = Math.hypot(c.x - x, c.y - y) - (bp.queued ? 150 : 0) - (bp.paid ? 200 : 0) + busy(bp.tile, bp.kind === 'wall' ? 1 : bp.kind === 'block' ? 14 : 3) + (bp.kind === 'block' && wallsToDo ? 400 : 0);
+    const score = Math.hypot(c.x - x, c.y - y) - (bp.queued ? 150 : 0) - (bp.paid ? 200 : 0) + busy(bp.tile, bp.kind === 'wall' || bp.kind === 'rampart' ? 1 : bp.kind === 'block' ? 14 : 3) + (bp.kind === 'block' && wallsToDo ? 400 : 0);
     if (score < bestScore) {
       bestScore = score;
       best = { tile: bp.tile, kind: 'build' };
@@ -474,7 +478,7 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, cl
     }
   }
   for (const w of state.barricades) {
-    if (w.old || w.hp >= maxHp * 0.75) continue; // (the old line is left as it is)
+    if (w.old || w.hp >= pieceMax(maxHp, w) * 0.75) continue; // (the old line is left as it is)
     const c = tileCenter(world.map, w.tile);
     const score = Math.hypot(c.x - x, c.y - y) + w.hp * 4 + busy(w.tile, 2); // most damaged first
     if (score < bestScore) {
@@ -496,17 +500,27 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
   const base = state.base!;
   const bp = base.blueprints?.find((b) => b.tile === tile);
   if (bp) {
+    if (bp.kind === 'rampart' && !state.barricades.some((w) => w.tile === tile && !w.old)) {
+      base.blueprints = base.blueprints!.filter((b) => b !== bp); // the wall piece it was for has gone (the line moved)
+      return 'stopped';
+    }
     if (!bp.paid) {
       const metal = BUILD_METAL[bp.kind] ?? 0;
-      if ((base.materials ?? 0) < BUILD_COST[bp.kind] || (base.metal ?? 0) < metal) return 'stopped'; // ran out: drop it for now
+      const brick = bp.kind === 'rampart' ? RAMPART.brick : 0;
+      if ((base.materials ?? 0) < BUILD_COST[bp.kind] || (base.metal ?? 0) < metal || (base.brick ?? 0) < brick) return 'stopped'; // ran out: drop it for now
       base.materials! -= BUILD_COST[bp.kind];
       base.metal = (base.metal ?? 0) - metal;
+      base.brick = (base.brick ?? 0) - brick;
       bp.paid = true;
     }
     bp.work += bp.kind === 'wall' ? rate * (1 + 0.3 * perk(state.perks, 'expand')) : rate; // expansion planning: new wall lines go up faster
     if (bp.work < (bp.need ?? BUILD_WORK[bp.kind])) return 'working';
     base.blueprints = base.blueprints!.filter((b) => b !== bp);
     if (bp.kind === 'wall') state.barricades.push({ tile, hp: maxHp });
+    else if (bp.kind === 'rampart') {
+      const w = state.barricades.find((x) => x.tile === tile);
+      if (w) (w.ramp = true), (w.hp = Math.max(w.hp, maxHp) * RAMPART.strength);
+    }
     else if (bp.kind === 'tower') base.towers!.push({ tile, guard: -1 });
     else if (bp.kind === 'turret') (base.turrets ??= []).push({ tile, hp: turretStats(world).hp, cd: 0, mag: 1 });
     else if (bp.kind === 'tent') (base.tents ??= []).push({ tile, hp: tentStats(world).hp });
@@ -556,7 +570,8 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
   // repairs use materials: 1 per REPAIR_PER_MATERIAL hp
   // (rapid-repair perk: each level mends 10% faster and gets 25% more out of each piece of wood)
   const rp = perk(state.perks, 'repair');
-  const gain = Math.min(maxHp - wall.hp, REPAIR_RATE * rate * (1 + 0.1 * rp));
+  const full = pieceMax(maxHp, wall);
+  const gain = Math.min(full - wall.hp, REPAIR_RATE * rate * (1 + 0.1 * rp));
   base.repairDebt = (base.repairDebt ?? 0) + gain / (REPAIR_PER_MATERIAL * (1 + 0.25 * rp));
   if (base.repairDebt >= 1) {
     if ((base.materials ?? 0) < 1) return 'stopped';
@@ -564,5 +579,5 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
     base.repairDebt -= 1;
   }
   wall.hp += gain;
-  return wall.hp >= maxHp ? 'repaired' : 'working';
+  return wall.hp >= full ? 'repaired' : 'working';
 }

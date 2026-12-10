@@ -46,7 +46,7 @@ import {
 } from './sim/world';
 import { LogEvent } from './sim/log';
 import { Renderer, SKINS, SKIN_COST } from './render/renderer';
-import { SPECIALS, fortressOn, specialProblem, buySpecial } from './sim/fortress';
+import { SPECIALS, fortressOn, specialProblem, buySpecial, rampartsLeft, rampartsOrdered, orderRamparts } from './sim/fortress';
 import { tileIndex } from './sim/nav';
 import { CameraController } from './ui/camera';
 import { VIEW_PRESETS, ViewMode } from './render/projection';
@@ -1148,8 +1148,26 @@ function openBase(back: () => void) {
   {
     const on = fortressOn(s);
     const fz = section(`⭐ 要塞　防守點數 ${Math.floor(b.points ?? 0)}`);
-    if (!on) fz.append(el('div', 'line muted', '解放咗成區、或者贏咗之後揀「繼續守落去」，打退喪屍就有防守點數（每 100 隻行屍 1 點、每 10 隻大隻佬 1 點、每朝仲守得住 +5），可以換城牆同哨塔 / 圍牆 / 炮台嘅特殊升級。'));
+    if (!on) fz.append(el('div', 'line muted', '解放咗成區、或者贏咗之後揀「繼續守落去」，打退喪屍就有防守點數（每 100 隻行屍 1 點、每 10 隻大隻佬 1 點、每朝仲守得住 +5），可以換哨塔 / 圍牆 / 炮台嘅特殊升級；仲可以用木同磚將路障改建做城牆，畀士兵上牆守。'));
     else {
+      // the rampart: built by the builders, piece by piece, in wood and brick
+      {
+        const done = s.barricades.filter((w) => w.ramp).length;
+        const left = rampartsLeft(world).length;
+        const going = rampartsOrdered(world);
+        const row = el('div', 'siterow');
+        row.append(el('span', undefined, `🏯 城牆：改建咗 ${done}/${s.barricades.filter((w) => !w.old).length} 段${going ? `，起緊 ${going} 段` : ''}。每段 🪵6 🧱4，建築工去起；血 +50%，企喺牆邊嘅兵射程 +2 格、命中 +10%、畀咬少一半；夜晚士兵會上牆守`));
+        if (left) {
+          const btn = el('button', 'btn on', `起 ${left} 段`);
+          btn.onclick = () => {
+            orderRamparts(world);
+            dirty = true;
+            openBase(back);
+          };
+          row.append(btn);
+        }
+        fz.append(row);
+      }
       for (const sp of SPECIALS) {
         const have = !!b.specials?.includes(sp.id);
         const why = have ? null : specialProblem(world, sp.id);

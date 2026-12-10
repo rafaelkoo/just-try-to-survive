@@ -19,7 +19,7 @@ import type { Expedition } from './expedition';
 import { initInfested, infestTick, shelterFor } from './infest';
 import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
 import { runnerStep, soldierFeedTick } from './supply';
-import { earnKill, earnDawn, hasSpecial, nearTower, onRampart, mortarTick } from './fortress';
+import { earnKill, earnDawn, hasSpecial, nearTower, onRampart, mortarTick, commanderRamparts, legacyRampart } from './fortress';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
 import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, dropOldWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage, workSpot, freeRoom } from './territory';
 
@@ -239,6 +239,8 @@ export interface Barricade {
   hitAt?: number; // tick it was last hit
   /** no longer on the planned line (the base grew past it): left standing until the new line is mostly up */
   old?: boolean;
+  /** rebuilt as a rampart (fortress phase): half as strong again, and soldiers beside it fight from the wall */
+  ramp?: boolean;
 }
 
 /** One line per soldier ever deployed, for the end-of-run highlights. */
@@ -324,6 +326,8 @@ export interface Fx {
   says: { id: number; text: string; t: number }[]; // what people call out (shown over their heads for a moment)
   shots: { x1: number; y1: number; x2: number; y2: number; t: number; sniper?: boolean; turret?: boolean }[];
   blasts: { x: number; y: number; t: number }[];
+  /** where the dead fell, for a while (drawn as stains: the ground before a held wall fills up) */
+  corpses: { x: number; y: number; t: number; big?: boolean }[];
 }
 
 export interface World {
@@ -443,6 +447,8 @@ export const STRIKE = { radius: 5 * TILE, damage: 8 };
 
 /** Open country round a generated town, in blocks: hordes come in over it from the far edge. */
 export const COUNTRY_RING = 2;
+/** How long a fallen zombie stays on the ground as a stain. */
+export const CORPSE_TICKS = 720;
 
 export interface NewRunOptions {
   ring?: number; // blocks of open country round the town (default COUNTRY_RING on generated maps)
@@ -470,7 +476,7 @@ export interface NewRunOptions {
 
 // ── create / load ───────────────────────────────────────────────────────
 function emptyFx(): Fx {
-  return { says: [], shots: [], blasts: [] };
+  return { says: [], shots: [], blasts: [], corpses: [] };
 }
 
 /** The kit rides along with whatever is carried over: extra riflemen with the first drop, stores for the founding. */
@@ -565,6 +571,7 @@ export function loadWorld(state: WorldState): World {
   applyBuilt(map, state);
   // fields added after layer 1 — fill in so older saves keep working
   state.squads ??= [];
+  legacyRampart(state);
   state.base ??= null;
   if (state.base) normaliseBase(state.base);
   const needsBlueprints = !!state.base && state.base.blueprints === undefined; // saves from before territories
@@ -1030,6 +1037,11 @@ export function builtLog(world: World, kind: BuildKind, tile: number, by: string
     log(world, { type: 'built', level: 'major', who: by, x: c.x, y: c.y, data: { project: kind } });
     return;
   }
+  if (kind === 'rampart') {
+    const left = (world.state.base?.blueprints ?? []).filter((b) => b.kind === 'rampart').length;
+    if (left === 0) log(world, { type: 'special', level: 'major', x: c.x, y: c.y, data: { id: 'rampartDone', n: world.state.barricades.filter((w) => w.ramp).length } });
+    return;
+  }
   if (kind === 'tower') {
     log(world, { type: 'built', level: 'major', who: by, x: c.x, y: c.y, data: { project: 'tower', n: world.state.base?.towers?.length ?? 0 } });
     return;
@@ -1274,6 +1286,7 @@ export function step(world: World): void {
     if (state.tick % 240 === 160) planDepots(world);
     if (state.tick % 60 === 30) salvageTick(world);
     mortarTick(world);
+    if (state.auto && state.tick % 240 === 200) commanderRamparts(world);
     if ((state.tick + 8 * 60) % TICKS_PER_DAY === 6 * 60) earnDawn(world);
     if (state.tick % 30 === 7) dropOldWalls(world);
     if (state.tick % 240 === 160) commanderBuilds(world, freeRoom(world) >= 0);
@@ -1344,6 +1357,7 @@ export function step(world: World): void {
   world.fx.shots = world.fx.shots.filter((s) => state.tick - s.t < 3);
   if (world.fx.says.length) world.fx.says = world.fx.says.filter((s) => state.tick - s.t < SAY_TICKS);
   world.fx.blasts = world.fx.blasts.filter((b) => state.tick - b.t < 8);
+  if (world.fx.corpses.length > 500 || state.tick % 60 === 0) world.fx.corpses = world.fx.corpses.filter((c) => state.tick - c.t < CORPSE_TICKS).slice(-500);
 
   // Lose: no soldier on the map and none on the way for 3 game hours.
   // (Followers alone can't fight, so they only buy the player time.)
@@ -1885,6 +1899,7 @@ function resolveDeaths(world: World) {
   if (deadZ.length) {
     state.zombies = state.zombies.filter((z) => z.hp > 0);
     for (const z of deadZ) {
+      world.fx.corpses.push({ x: z.x, y: z.y, t: state.tick, big: z.kind === 'brute' });
       if (z.lastHitBy === TURRET_SHOOTER) {
         state.money += ZOMBIES[z.kind].reward;
         state.stats.kills++;

@@ -5,6 +5,7 @@ export type LogLevel = 'major' | 'minor' | 'debug';
 
 export type LogType =
   | 'strike' // an air strike was called in
+  | 'special' // a fortress special was bought with defence points
   | 'landed' // soldier airdropped in
   | 'airdrop' // supply crate landed
   | 'rescued'

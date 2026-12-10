@@ -19,6 +19,7 @@ import type { Expedition } from './expedition';
 import { initInfested, infestTick, shelterFor } from './infest';
 import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
 import { runnerStep, soldierFeedTick } from './supply';
+import { earnKill, earnDawn, hasSpecial, nearTower, onRampart, mortarTick } from './fortress';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
 import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, dropOldWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage, workSpot, freeRoom } from './territory';
 
@@ -198,6 +199,8 @@ export interface Base {
   lastExpedition?: number;
   fort?: number; // 🏗 fortification works done (repeatable project): +10% wall HP each
   arms?: number; // 🔫 heavy weapons issued (repeatable project): +2% hit each
+  points?: number; // ⭐ defence points earned beating hordes off once the district is freed / in endless mode
+  specials?: import('./fortress').Special[]; // special upgrades bought with them
   plate?: number; // 🦾 armour plating added (repeatable, needs mech armour): bites hurt 5% less each time, on top of everything
   scrap?: number; // workshop scrap towards the next metal
   metal?: number; // 🔩 metal: turrets, steel walls, armory research (scavenged, cleared storeys, workshop scrap)
@@ -1270,6 +1273,8 @@ export function step(world: World): void {
     if (state.tick % 240 === 100) advanceTurrets(world);
     if (state.tick % 240 === 160) planDepots(world);
     if (state.tick % 60 === 30) salvageTick(world);
+    mortarTick(world);
+    if ((state.tick + 8 * 60) % TICKS_PER_DAY === 6 * 60) earnDawn(world);
     if (state.tick % 30 === 7) dropOldWalls(world);
     if (state.tick % 240 === 160) commanderBuilds(world, freeRoom(world) >= 0);
   }
@@ -1637,6 +1642,7 @@ function zombieMove(world: World, z: Zombie, tx: number, ty: number, speed: numb
     if (wall && wall.hp > 0 && tileIndex(world.map, z.x, z.y) !== nextTile) {
       if (z.atkCd === 0) {
         hitWall(world, wall, ZOMBIES[z.kind].wallDamage);
+        if (hasSpecial(world, 'oil')) (z.hp -= 1), (z.lastHitBy = TURRET_SHOOTER); // burning oil down the wall
         z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
         if (z.kind === 'bomber') explode(world, z);
       }
@@ -1690,7 +1696,7 @@ function actZombie(world: World, z: Zombie) {
   const { state, map, rng, flow } = world;
   if (z.hp <= 0) return;
   const stats = ZOMBIES[z.kind];
-  const speed = stats.speed;
+  const speed = stats.speed * (hasSpecial(world, 'tesla') && nearTower(world, z.x, z.y) ? 0.5 : 1);
   if (z.atkCd > 0) z.atkCd--;
 
   // nearest human
@@ -1747,7 +1753,7 @@ function actZombie(world: World, z: Zombie) {
       const armor = target.kind === 'soldier' ? statsOf(world, target).armor : 0;
       // up on a tower is harder to reach (lookout perk: even more); defenders answering a call are braced (defence perk)
       const onTower = target.kind === 'soldier' && towerAt(world, target);
-      const towerCut = onTower ? (onTower.nest ? 0 : 0.5 * (1 - 0.1 * perk(state.perks, 'lookout'))) : 1; // a rooftop nest is out of reach
+      const towerCut = onTower ? (onTower.nest ? 0 : 0.5 * (1 - 0.1 * perk(state.perks, 'lookout'))) : target.kind === 'soldier' && onRampart(world, target) ? 0.5 : 1; // a rooftop nest is out of reach; the rampart halves it
       const braced = target.kind === 'soldier' && target.action === 'alarm' ? 1 - 0.12 * perk(state.perks, 'defence') : 1;
       const plated = target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) : 1;
       target.hp -= bite * towerCut * braced * (1 - armor) * plated;
@@ -1882,12 +1888,14 @@ function resolveDeaths(world: World) {
       if (z.lastHitBy === TURRET_SHOOTER) {
         state.money += ZOMBIES[z.kind].reward;
         state.stats.kills++;
+        earnKill(world, z.kind);
         continue;
       }
       const killer = state.humans.find((h) => h.id === z.lastHitBy);
       if (!killer) continue; // blown up by its own blast with no help: no reward
       state.money += ZOMBIES[z.kind].reward;
       state.stats.kills++;
+      earnKill(world, z.kind);
       if (z.kind === 'brute') {
         state.stats.brutes = (state.stats.brutes ?? 0) + 1;
         log(world, { type: 'brute', level: 'major', who: killer.name, x: z.x, y: z.y });

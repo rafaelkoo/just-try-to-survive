@@ -135,9 +135,13 @@ html, body {
   background: rgba(8, 10, 11, 0.78);
 }
 .sheet .card {
-  width: min(340px, 90vw);
+  width: min(440px, 90vw);
   max-height: 82dvh;
   overflow-y: auto;
+  /* one scroll bar, down the side, and nothing wider than the card (its single column may not grow past it) */
+  overflow-x: hidden;
+  grid-template-columns: minmax(0, 1fr);
+  overscroll-behavior: contain;
   padding: 20px;
   border-radius: 14px;
   background: #161a1d;
@@ -179,7 +183,8 @@ html, body {
 .loglist button .t { display: block; color: var(--muted); font-size: 12px; }
 .loglist .minor { color: var(--muted); }
 .loglist .debug { color: var(--muted); font-size: 12px; font-family: ui-monospace, monospace; }
-.stats { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; font-size: 15px; margin-bottom: 6px; }
+/* (label column takes what is left and wraps; the value column is as wide as its text, up to 60% — a long label used to push the numbers off the card) */
+.stats { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%); gap: 4px 12px; font-size: 15px; margin-bottom: 6px; }
 .stats b { text-align: right; font-variant-numeric: tabular-nums; }
 .stats > * { min-width: 0; overflow-wrap: anywhere; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -326,3 +331,13 @@ html, body {
 .drawertab { flex: none; width: 44px; min-height: 44px; font-size: 18px; border-radius: 0 10px 10px 0; border-left: 0; }
 
 .shopsec { margin: 12px 0 4px; font-size: 12px; font-weight: 700; opacity: 0.75; border-top: 1px solid var(--line); padding-top: 8px; }
+
+/* scroll bars: thin and dark everywhere (the browser's default white bars looked broken on a desktop) */
+* { scrollbar-width: thin; scrollbar-color: #3a4352 transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: #3a4352; border-radius: 4px; }
+*::-webkit-scrollbar-track { background: transparent; }
+.sheet .card > * { min-width: 0; }
+/* a log shown as part of a longer sheet scrolls with the sheet, not inside its own box */
+.loglist.flat { max-height: none; overflow: visible; }
+.loglist p { overflow-wrap: anywhere; }

@@ -537,13 +537,16 @@ export class Renderer {
     for (const e of this.extras) push(e.poly[0], e.poly[1], () => this.polyBlock(e.poly, e.height, FACADES[e.seed % FACADES.length], ROOFS[e.seed % ROOFS.length], 'rgba(40,36,32,0.55)', 1, isNight, false, e.seed));
     for (const p of this.parks) for (const t of p.trees) push(t[0], t[1], () => this.drawTree(t, isNight, cam.pitch));
     const wallI = Math.min(3, lvl);
+    const rampart = !!base?.specials?.includes('rampart');
     for (const w of state.barricades) {
       if (w.hp <= 0) continue;
       const c = tileCenter(map, w.tile);
       const f = Math.min(1, w.hp / Math.max(1, wallMax(world)));
       push(c.x, c.y, () => {
         ctx.globalAlpha = 0.5 + 0.5 * f;
-        this.box(c.x - 7, c.y - 7, 14, 14, 0, WALL_H[wallI], WALL_TOP[wallI], WALL_SIDE[wallI], 'rgba(30,24,18,0.6)');
+        // a rampart: full-width stone, half as tall again, with a parapet line
+        if (rampart) this.box(c.x - 8, c.y - 8, 16, 16, 0, WALL_H[wallI] * 1.6 + 4, '#b9b4a6', '#7d786c', 'rgba(30,26,22,0.7)');
+        else this.box(c.x - 7, c.y - 7, 14, 14, 0, WALL_H[wallI], WALL_TOP[wallI], WALL_SIDE[wallI], 'rgba(30,24,18,0.6)');
         ctx.globalAlpha = 1;
       });
     }

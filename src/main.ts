@@ -46,6 +46,7 @@ import {
 } from './sim/world';
 import { LogEvent } from './sim/log';
 import { Renderer, SKINS, SKIN_COST } from './render/renderer';
+import { SPECIALS, fortressOn, specialProblem, buySpecial } from './sim/fortress';
 import { tileIndex } from './sim/nav';
 import { CameraController } from './ui/camera';
 import { VIEW_PRESETS, ViewMode } from './render/projection';
@@ -182,6 +183,7 @@ function updateTopbar() {
       ['🔩 金屬', n(b.metal ?? 0)],
       ['🧱 磚', n(b.brick ?? 0)],
       ['🧪 樣本', n(b.samples ?? 0)],
+      ...(fortressOn(s) ? [['⭐ 防守點數', n(b.points ?? 0)] as [string, string]] : []),
       ['人手'],
       ['🪖 士兵', String(sol)],
       ['👥 平民', String(civ), `🛏 ${baseCapacity(world)}`],
@@ -899,7 +901,7 @@ function showResult() {
     console.error('result: highlights failed', err);
   }
   const recent = s.log.filter((e) => e.level === 'major').slice(-6);
-  const r = el('div', 'loglist');
+  const r = el('div', 'loglist flat');
   for (const e of recent) {
     try {
       r.append(el('p', undefined, `${logTime(e)}　${logText(e)}`));
@@ -1140,6 +1142,33 @@ function openBase(back: () => void) {
       return g ? `${CLASSES[g.cls ?? 'rifle'].icon} ${g.name}` : '（冇人）';
     });
     tw.append(el('div', 'line', names.join('　')));
+  }
+
+  // fortress: defence points and the specials they buy
+  {
+    const on = fortressOn(s);
+    const fz = section(`⭐ 要塞　防守點數 ${Math.floor(b.points ?? 0)}`);
+    if (!on) fz.append(el('div', 'line muted', '解放咗成區、或者贏咗之後揀「繼續守落去」，打退喪屍就有防守點數（每 100 隻行屍 1 點、每 10 隻大隻佬 1 點、每朝仲守得住 +5），可以換城牆同哨塔 / 圍牆 / 炮台嘅特殊升級。'));
+    else {
+      for (const sp of SPECIALS) {
+        const have = !!b.specials?.includes(sp.id);
+        const why = have ? null : specialProblem(world, sp.id);
+        const row = el('div', 'siterow');
+        row.append(el('span', undefined, `${have ? '✅' : '⬜'} ${sp.label}（${sp.group}）：${sp.desc}`));
+        if (!have) {
+          const btn = el('button', why ? 'btn' : 'btn on', `⭐${sp.cost}`);
+          btn.disabled = !!why;
+          btn.onclick = () => {
+            const r = buySpecial(world, sp.id);
+            if (r) hud.toast(`✖ ${r}`);
+            dirty = true;
+            openBase(back);
+          };
+          row.append(btn);
+        }
+        fz.append(row);
+      }
+    }
   }
 
   // people

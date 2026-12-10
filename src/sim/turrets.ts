@@ -37,7 +37,7 @@ export function turretStats(world: World) {
     mk,
     hp: (mk >= 3 ? 80 : mk >= 2 ? 60 : TURRET_HP) * (1 + 0.2 * lv) * (hasTech(world, 'alloy') ? 1.25 : 1),
     range: (mk >= 2 ? 6 : 5) * TILE,
-    cooldown: Math.max(6, (mk >= 2 ? 10 : TURRET_COOLDOWN) - lv),
+    cooldown: Math.max(4, Math.round(Math.max(6, (mk >= 2 ? 10 : TURRET_COOLDOWN) - lv) * (world.state.base?.specials?.includes('twin') ? 0.6 : 1))),
     hit: (mk >= 3 ? 0.65 : TURRET_HIT) + 0.05 * lv,
     damage: mk >= 3 ? 2 : TURRET_DAMAGE,
   };

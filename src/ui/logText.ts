@@ -5,6 +5,7 @@ import { NEED_LABEL } from '../sim/ai';
 import { ROLE_LABEL, Role } from '../sim/squads';
 import { CLASSES, SoldierClass } from '../sim/classes';
 import { PROJECTS, Project, JOB_LABEL, Job } from '../sim/base';
+import { SPECIALS } from '../sim/fortress';
 import { SKILL_LABEL, Skill } from '../sim/skills';
 
 const ACTION_LABEL: Record<string, string> = {
@@ -104,6 +105,8 @@ export function logText(e: LogEvent): string {
       return e.who ? `🏠 ${e.who} 喺${d.place}起好據點，${d.walls} 個路障` : `🏠 ${d.place} 變咗據點，${d.walls} 個路障`;
     case 'founding':
       return `🔨 ${e.who} 決定喺${d.place}起據點，開始搬嘢封路`;
+    case 'special':
+      return `⭐ 特殊升級：${SPECIALS.find((x) => x.id === d.id)?.label ?? d.id}`;
     case 'strike':
       return `💥 空襲！（仲有 ${d.left} 次）`;
     case 'plan':

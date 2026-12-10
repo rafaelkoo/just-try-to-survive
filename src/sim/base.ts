@@ -17,6 +17,7 @@ import { supplyTargets, selfFed } from './supply';
 import { turretStats, tentStats } from './turrets';
 import { clearedFloors } from './clearing';
 import { hasTech, currentTech, addResearch, RESEARCH_TICKS } from './research';
+import { onRampart, hasSpecial } from './fortress';
 import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_GUARD, TRAIN_COST } from './skills';
 import { annexCandidates, towerSite, facilitySite, freeRoom, freeRooms, placeOfTile, workSpot, INDOOR, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
@@ -240,7 +241,7 @@ export function normaliseBase(b: Base) {
   b.trainOrders ??= 0;
 }
 
-export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')) * (hasTech(world, 'concrete') ? 1.25 : 1) * (1 + 0.1 * (world.state.base?.fort ?? 0)) * (1 + 0.1 * (world.state.buffs?.walls ?? 0)) * (1 + 0.01 * Math.min(30, world.state.mastery ?? 0)));
+export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')) * (hasTech(world, 'concrete') ? 1.25 : 1) * (1 + 0.1 * (world.state.base?.fort ?? 0)) * (1 + 0.1 * (world.state.buffs?.walls ?? 0)) * (1 + 0.01 * Math.min(30, world.state.mastery ?? 0)) * (world.state.base?.specials?.includes('rampart') ? 1.5 : 1));
 export const hasFacility = (world: World, f: Project) => !!world.state.base?.facilities?.includes(f);
 /** The tower this person is standing on, if any. */
 export function towerAt(world: World, h: { x: number; y: number }) {
@@ -252,17 +253,17 @@ export function towerAt(world: World, h: { x: number; y: number }) {
 /** Extra gun range for a soldier standing on a tower. */
 export const towerBonus = (world: World, h: Human) => {
   const t = towerAt(world, h);
-  if (!t) return 0;
+  if (!t) return onRampart(world, h) ? 2 * TILE : 0; // fighting from the rampart
   const optics = hasTech(world, 'optics') ? 1 : 0;
   if (t.nest) return (5 + optics + (world.state.base?.facilities?.includes('nest2') ? 2 : 0) + perk(world.state.perks, 'nest')) * TILE;
-  return (3 + optics + perk(world.state.perks, 'lookout')) * TILE;
+  return (3 + optics + perk(world.state.perks, 'lookout') + (hasSpecial(world, 'searchlight') ? 2 : 0)) * TILE;
 };
 /** Extra hit chance up on a tower / nest. */
 export const towerHit = (world: World, h: Human) => {
   const t = towerAt(world, h);
-  if (!t) return 0;
+  if (!t) return onRampart(world, h) ? 0.1 : 0;
   if (t.nest) return 0.15 + (world.state.base?.facilities?.includes('nest2') ? 0.1 : 0) + 0.05 * perk(world.state.perks, 'nest');
-  return 0.15;
+  return 0.15 + (hasSpecial(world, 'searchlight') ? 0.1 : 0);
 };
 /** Towers allowed: 2 with one block, +1 per extra block. */
 export const maxTowers = (world: World) => 1 + owned(world);

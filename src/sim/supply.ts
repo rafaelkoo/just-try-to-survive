@@ -10,6 +10,8 @@ import { nearDepot } from './turrets';
 
 /** A soldier this low on ammo, near the base, gets a delivery. */
 const SOLDIER_LOW = 0.5;
+/** Inside the base a soldier tops himself up from the store whenever he is under this. */
+const TOP_UP_BELOW = 0.9;
 /** A turret magazine this low gets a delivery. */
 const TURRET_LOW = 0.6;
 /** One stock unit: +0.5 to a soldier's ammo, or a full turret magazine (10 shots). */
@@ -27,8 +29,8 @@ export interface SupplyTarget {
 /** Do the turrets reload themselves from the stock right now? */
 export const selfFed = (world: World) => perk(world.state.perks, 'autofeed') > 0 && (world.state.stock[world.state.base?.place ?? -1]?.ammo ?? 0) > 0;
 
-/** Do soldiers on the base's land re-arm themselves from the stock right now (resupply perk, ammo in stock)? */
-export const soldiersSelfFed = (world: World) => perk(world.state.perks, 'resupply') > 0 && (world.state.stock[world.state.base?.place ?? -1]?.ammo ?? 0) >= 1;
+/** Is there ammo in the store for soldiers on the base's land to help themselves to (so runners can leave them be)? */
+export const soldiersSelfFed = (world: World) => (world.state.stock[world.state.base?.place ?? -1]?.ammo ?? 0) >= 1;
 
 /** Where the resupply perk reaches: the base's land, and from level 3 also 3 / 6 / 9 tiles out from the wall line. */
 export function selfArmHere(world: World, x: number, y: number): boolean {
@@ -42,31 +44,34 @@ export function selfArmHere(world: World, x: number, y: number): boolean {
   return false;
 }
 
-/** Resupply perk: a soldier on the base's land (or inside one of its buildings) under half ammo takes one share
+/** Every soldier on the base's land (or inside one of its buildings) tops himself up from the store; one share
  *  from the stock (the same half-load a runner brings), then waits the perk's interval before the next. */
 export function soldierFeedTick(world: World) {
   const { state } = world;
   const base = state.base;
+  if (!base) return;
   const lv = perk(state.perks, 'resupply');
   const wait = RESUPPLY_TICKS[lv];
-  if (!base || !wait) return;
+  const per = DELIVERY_SOLDIER * (1 + 0.1 * Math.max(0, lv - 1)); // what one share from the store fills (more per level past the first)
   const stock = state.stock[base.place];
-  if (stock.ammo < 1 && stock.food < 1) return;
+  if (stock.ammo <= 0 && stock.food <= 0) return;
   for (const h of state.humans) {
     if (h.kind !== 'soldier') continue;
-    const wantAmmo = stock.ammo >= 1 && h.ammo < SOLDIER_LOW && (h.refillAt ?? 0) <= state.tick;
-    // (rations the same way: under half, he takes a share from the store — the half-ration he'd get by walking in for it)
-    const wantFood = stock.food >= 1 && h.food < SOLDIER_LOW && (h.eatAt ?? 0) <= state.tick;
+    // anything short of nearly full gets topped right up (paying for exactly what he takes), not only once he is half empty
+    const wantAmmo = stock.ammo > 0 && h.ammo < TOP_UP_BELOW && (h.refillAt ?? 0) <= state.tick;
+    const wantFood = stock.food > 0 && h.food < TOP_UP_BELOW && (h.eatAt ?? 0) <= state.tick;
     if (!wantAmmo && !wantFood) continue;
     if (h.inside === undefined ? !selfArmHere(world, h.x, h.y) : !(base.places ?? []).includes(h.inside)) continue;
     if (wantAmmo) {
-      stock.ammo -= 1;
-      h.ammo = Math.min(1, h.ammo + DELIVERY_SOLDIER * (1 + 0.1 * (lv - 1))); // each level past the first stretches a share 10% further
+      const shares = Math.min(stock.ammo, (1 - h.ammo) / per);
+      stock.ammo -= shares;
+      h.ammo = Math.min(1, h.ammo + shares * per);
       h.refillAt = state.tick + wait;
     }
     if (wantFood) {
-      stock.food -= 1;
-      h.food = Math.min(1, h.food + 0.5 * (1 + 0.1 * (lv - 1)));
+      const shares = Math.min(stock.food, (1 - h.food) / per);
+      stock.food -= shares;
+      h.food = Math.min(1, h.food + shares * per);
       h.eatAt = state.tick + wait;
     }
   }

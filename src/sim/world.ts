@@ -198,6 +198,7 @@ export interface Base {
   lastExpedition?: number;
   fort?: number; // 🏗 fortification works done (repeatable project): +10% wall HP each
   arms?: number; // 🔫 heavy weapons issued (repeatable project): +2% hit each
+  plate?: number; // 🦾 armour plating added (repeatable, needs mech armour): bites hurt 5% less each time, on top of everything
   scrap?: number; // workshop scrap towards the next metal
   metal?: number; // 🔩 metal: turrets, steel walls, armory research (scavenged, cleared storeys, workshop scrap)
   brick?: number; // 🧱 bricks: reinforced walls, workplaces, new land (from rubble: cleared storeys, material makers)
@@ -1735,7 +1736,8 @@ function actZombie(world: World, z: Zombie) {
       const onTower = target.kind === 'soldier' && towerAt(world, target);
       const towerCut = onTower ? (onTower.nest ? 0 : 0.5 * (1 - 0.1 * perk(state.perks, 'lookout'))) : 1; // a rooftop nest is out of reach
       const braced = target.kind === 'soldier' && target.action === 'alarm' ? 1 - 0.12 * perk(state.perks, 'defence') : 1;
-      target.hp -= bite * towerCut * braced * (1 - armor);
+      const plated = target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) : 1;
+      target.hp -= bite * towerCut * braced * (1 - armor) * plated;
       z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
     }
     return;

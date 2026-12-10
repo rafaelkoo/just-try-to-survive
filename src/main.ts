@@ -1066,7 +1066,7 @@ function openBase(back: () => void) {
 
   // header chips
   const head = el('div', 'chips2');
-  head.append(...(s.district ? [chip(`🗺 第 ${s.district + 1} 區`)] : []), chip(liberateText()), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`), chip(`⛺ 帳篷 ${(b.tents ?? []).filter((t) => t.hp > 0).length}/${maxTents(world)}`), chip(`🎯 狙擊點 ${(b.towers ?? []).filter((t) => t.nest).length}`), chip(`🏗 工事 ${b.fort ?? 0}/10`), chip(`🔫 重武器 ${b.arms ?? 0}/10`), chip(`🧟 未清 ${(b.places ?? [b.place]).reduce((n, i) => n + Math.max(0, placeFloors(world.map.places[i]) - clearedFloors(world, i)), 0)} 層`));
+  head.append(...(s.district ? [chip(`🗺 第 ${s.district + 1} 區`)] : []), chip(liberateText()), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`), chip(`⛺ 帳篷 ${(b.tents ?? []).filter((t) => t.hp > 0).length}/${maxTents(world)}`), chip(`🎯 狙擊點 ${(b.towers ?? []).filter((t) => t.nest).length}`), chip(`🏗 工事 ${b.fort ?? 0}${s.endless === undefined ? '/10' : ''}`), chip(`🔫 重武器 ${b.arms ?? 0}${s.endless === undefined ? '/10' : ''}`), ...(b.facilities?.includes('mech') ? [chip(`🦾 裝甲強化 ${b.plate ?? 0}${s.endless === undefined ? '/10' : ''}`)] : []), chip(`🧟 未清 ${(b.places ?? [b.place]).reduce((n, i) => n + Math.max(0, placeFloors(world.map.places[i]) - clearedFloors(world, i)), 0)} 層`));
   box.append(head);
 
   // stock

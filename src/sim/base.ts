@@ -21,7 +21,7 @@ import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_
 import { annexCandidates, towerSite, facilitySite, freeRoom, freeRooms, placeOfTile, workSpot, INDOOR, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
 export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train' | 'supply' | 'mats' | 'research' | 'metal' | 'brick';
-export type Project = 'exo' | 'mech' | 'walls2' | 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'forge' | 'kiln' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3' | 'tent' | 'tent2' | 'nest' | 'nest2' | 'armory' | 'armor' | 'mags' | 'ap' | 'kitchen' | 'bunks' | 'gates' | 'range' | 'fort' | 'arms';
+export type Project = 'exo' | 'mech' | 'plate' | 'walls2' | 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'forge' | 'kiln' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3' | 'tent' | 'tent2' | 'nest' | 'nest2' | 'armory' | 'armor' | 'mags' | 'ap' | 'kitchen' | 'bunks' | 'gates' | 'range' | 'fort' | 'arms';
 
 export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫 整子彈', build: '🔨 起嘢 / 修路障', med: '⛑ 整藥', train: '🪖 受訓做民兵', supply: '🎒 送彈藥', mats: '🪵 做建材', research: '🔬 研究', metal: '🔩 煉金屬', brick: '🧱 燒磚' };
 
@@ -54,7 +54,8 @@ export const PROJECTS: Record<Project, { label: string; cost: number; desc: stri
   gates: { label: '🚪 加固大門', cost: 12, desc: '喪屍衝入據點大廈嘅機會減半' },
   range: { label: '🎯 靶場', cost: 15, desc: '民兵射得同正規兵一樣準（冇咗 −12% 命中）' },
   fort: { label: '🏗 加固工事', cost: 40, desc: '可以重複做（最多 10 次，越嚟越貴）：每次路障血 +10%' },
-  arms: { label: '🔫 重武器', cost: 30, desc: '可以重複做（最多 10 次，越嚟越貴）：每次所有兵命中 +2%' },
+  arms: { label: '🔫 重武器', cost: 30, desc: '可以重複做（最多 10 次，無盡模式冇上限，越嚟越貴）：每次所有兵命中 +2%' },
+  plate: { label: '🦾 裝甲強化', cost: 60, desc: '要有機械裝甲；可以重複做（最多 10 次，無盡模式冇上限，越嚟越貴）：每次所有兵受傷再少 5%' },
   annex: { label: '🏘 收埋隔籬街區', cost: 15, desc: '領地擴大到隔籬街區：多一座大廈（清咗嘅層有床位同工作間）、存貨上限加大、多一座哨塔；圍牆會重新規劃到新街口' },
 };
 
@@ -79,7 +80,7 @@ export const crowdFactor = (world: World, civs: number) => {
 };
 /** Each extra block costs more: 15, 25, 35… materials (walls on the new line cost extra). */
 export const projectCost = (world: World, p: Project) =>
-  p === 'annex' ? Math.round((15 + 10 * Math.min(15, owned(world) - 1)) * (1 - 0.12 * perk(world.state.perks, 'expand'))) : RESEARCH.includes(p) ? Math.round(PROJECTS[p].cost * (1 - 0.12 * perk(world.state.perks, 'armory'))) : p === 'fort' || p === 'arms' ? Math.round(PROJECTS[p].cost * (1 + 0.5 * repeatLevel(world, p))) : PROJECTS[p].cost;
+  p === 'annex' ? Math.round((15 + 10 * Math.min(15, owned(world) - 1)) * (1 - 0.12 * perk(world.state.perks, 'expand'))) : RESEARCH.includes(p) ? Math.round(PROJECTS[p].cost * (1 - 0.12 * perk(world.state.perks, 'armory'))) : p === 'fort' || p === 'arms' || p === 'plate' ? Math.round(PROJECTS[p].cost * (1 + 0.5 * repeatLevel(world, p))) : PROJECTS[p].cost;
 const RESEARCH: Project[] = ['armor', 'mags', 'ap', 'exo', 'mech'];
 
 /** Metal and bricks a project needs on top of its wood (wood is PROJECTS[p].cost). */
@@ -109,10 +110,14 @@ export const EXTRA: Partial<Record<Project, { metal?: number; brick?: number }>>
   range: { metal: 4 },
   fort: { metal: 10, brick: 10 },
   arms: { metal: 30 },
+  plate: { metal: 80 },
 };
 /** Projects that can be done again and again (late-game sinks for piled-up materials). */
 export const REPEAT_MAX = 10;
-const repeatLevel = (world: World, p: Project) => (p === 'fort' ? world.state.base?.fort ?? 0 : p === 'arms' ? world.state.base?.arms ?? 0 : 0);
+/** …but in endless mode they never run out: the horde grows every day, so must the base. */
+export const repeatCap = (world: World) => (world.state.endless !== undefined ? Infinity : REPEAT_MAX);
+const REPEATS: Project[] = ['fort', 'arms', 'plate'];
+const repeatLevel = (world: World, p: Project) => (p === 'fort' ? world.state.base?.fort ?? 0 : p === 'arms' ? world.state.base?.arms ?? 0 : p === 'plate' ? world.state.base?.plate ?? 0 : 0);
 /** The base has the metal and bricks for this project. */
 export const extraOk = (world: World, p: Project) => {
   const b = world.state.base!;
@@ -761,7 +766,7 @@ function available(world: World): Project[] {
     if (p === 'nest') return hasClass(world, 'sniper') && nestSpots(world).length > 0;
     if (p === 'nest2') return (base.towers ?? []).some((t) => t.nest) && !built.includes('nest2');
     if (p === 'armory') return !armoryPlanned(world) && freeRoom(world) >= 0;
-    if (p === 'fort' || p === 'arms') return repeatLevel(world, p) < REPEAT_MAX;
+    if (REPEATS.includes(p)) return repeatLevel(world, p) < repeatCap(world) && (p !== 'plate' || built.includes('mech'));
     if (RESEARCH.includes(p)) return built.includes('armory') && !built.includes(p) && (p !== 'ap' || built.includes('armor')) && (p !== 'mech' || built.includes('exo'));
     if (p === 'turret2') return (base.turrets?.length ?? 0) > 0 && !built.includes('turret2');
     if (p === 'turret3') return built.includes('turret2') && !built.includes('turret3');
@@ -844,6 +849,7 @@ function buildOrder(world: World) {
       // sinks for a rich zone: only once there's far more than they cost
       fort: lineDone && base.materials! > 3 * projectCost(world, 'fort') ? 0.5 : 0,
       arms: lineDone && base.metal! > 60 ? 0.5 : 0,
+      plate: lineDone && base.metal! > 200 ? 0.5 : 0,
       armor: 0.6,
       mags: 0.5,
       ap: 0.45,
@@ -980,7 +986,7 @@ function completeProject(world: World, p: Project) {
   }
   const turretHpBefore = turretStats(world).hp;
   const tentHpBefore = tentStats(world).hp;
-  if (p === 'fort' || p === 'arms') {
+  if (p === 'fort' || p === 'arms' || p === 'plate') {
     base[p] = (base[p] ?? 0) + 1;
     log(world, { type: 'built', level: 'minor', data: { project: p, level: base[p]! } });
     return;

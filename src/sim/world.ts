@@ -865,6 +865,12 @@ export const statsOf = (world: World, h: Human) => {
   if (h.militia && !world.state.base?.facilities?.includes('range')) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
   if (hasTech(world, 'powder')) st.hit += 0.05;
   st.hit += 0.02 * (world.state.base?.arms ?? 0);
+  if (h.kind === 'soldier') {
+    // heavy gear from the armoury: every soldier
+    const g = world.state.base?.facilities ?? [];
+    if (g.includes('exo')) (st.armor = Math.min(0.85, st.armor + 0.15)), (st.hit += 0.05);
+    if (g.includes('mech')) (st.armor = Math.min(0.85, st.armor + 0.25)), (st.damage += 1);
+  }
   if ((h.cls ?? 'rifle') === 'rifle') {
     // armory research and the armory perk: riflemen only
     const f = world.state.base?.facilities ?? [];
@@ -1645,7 +1651,7 @@ function explode(world: World, z: Zombie) {
   let hurt = 0;
   for (const h of state.humans) {
     if (Math.hypot(h.x - z.x, h.y - z.y) <= BLAST.radius) {
-      h.hp -= h.kind === 'soldier' ? BLAST.soldier : BLAST.civilian;
+      h.hp -= h.kind === 'soldier' ? BLAST.soldier * (state.base?.facilities?.includes('mech') ? 0.3 : 1) : BLAST.civilian; // (mech armour shrugs most of a blast off)
       hurt++;
     }
   }

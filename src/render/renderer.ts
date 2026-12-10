@@ -114,6 +114,8 @@ export class Renderer {
   maxDpr = 2;
   /** uniform set worn (see SKINS) */
   skin = 'default';
+  /** heavy gear the base has researched: 0 none, 1 exoskeleton, 2 mech armour (set each frame from the world) */
+  private gear = 0;
   private W = 1;
   private H = 1;
   private P = new Projector();
@@ -297,6 +299,8 @@ export class Renderer {
   // ── per frame ──
   /** Draws a frame. Returns true when something is animating on its own (rain, fire, lightning). */
   draw(world: World, cam: Camera, alpha: number, opt: DrawOptions): boolean {
+    const gf = world.state.base?.facilities;
+    this.gear = gf?.includes('mech') ? 2 : gf?.includes('exo') ? 1 : 0;
     if (!this.map || this.map !== world.map || this.mapPlaces !== world.map.places.length) this.buildMapLayer(world.map); // (a new building went up: redo the city layer)
     const { ctx, P, W, H } = this;
     const { state, map } = world;
@@ -1932,6 +1936,17 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(40,44,36,0.9)';
       ctx.lineWidth = Math.max(1.5, 2.2 * head.s);
       ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(head.x, head.y); ctx.stroke();
+    }
+    // heavy gear shows: a steel collar for the exoskeleton, a full plated shell (and a bigger figure) for mech armour
+    const gear = this.gear;
+    if (gear) {
+      ctx.fillStyle = gear === 2 ? '#9fb0c2' : '#6f7c8a';
+      ctx.beginPath(); ctx.arc(head.x, head.y, (gear === 2 ? 6.6 : 5.6) * head.s, 0, Math.PI * 2); ctx.fill();
+      if (gear === 2) {
+        ctx.strokeStyle = '#39d0ff';
+        ctx.lineWidth = Math.max(1, 1.1 * head.s);
+        ctx.beginPath(); ctx.arc(head.x, head.y, 6.6 * head.s, 0, Math.PI * 2); ctx.stroke();
+      }
     }
     ctx.fillStyle = '#15170f';
     ctx.beginPath(); ctx.arc(head.x, head.y, 4.8 * head.s, 0, Math.PI * 2); ctx.fill();

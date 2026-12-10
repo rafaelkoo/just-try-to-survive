@@ -1098,7 +1098,7 @@ function openBase(back: () => void) {
     pj.append(el('div', 'line', `全部起好晒　·　🪵 ${b.materials ?? 0}（每 10 份賣 $40）`));
   }
   const fac = el('div', 'chips2');
-  for (const f of ['walls2', 'walls3', 'turret2', 'turret3', 'tent2', 'nest2', 'armory', 'armor', 'mags', 'ap', 'kitchen', 'bunks', 'gates', 'range'] as const) fac.append(chip(`${(b.facilities ?? []).includes(f) ? '✅' : '⬜'} ${PROJECTS[f].label}`, (b.facilities ?? []).includes(f)));
+  for (const f of ['walls2', 'walls3', 'turret2', 'turret3', 'tent2', 'nest2', 'armory', 'armor', 'mags', 'ap', 'exo', 'mech', 'kitchen', 'bunks', 'gates', 'range'] as const) fac.append(chip(`${(b.facilities ?? []).includes(f) ? '✅' : '⬜'} ${PROJECTS[f].label}`, (b.facilities ?? []).includes(f)));
   pj.append(fac);
 
   // work buildings (AoE style): built by civilians, staffed when needed

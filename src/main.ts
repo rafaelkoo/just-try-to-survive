@@ -2041,6 +2041,18 @@ registerSW({
   onOfflineReady() {
     hud.toast('✅ 已可離線玩', 2500);
   },
+  // The browser only looks for a new version when the app is opened afresh; left in the background and brought
+  // back (how a phone app is normally used) it could sit on an old build for days. So: look whenever the app
+  // comes back to the front, and every 15 minutes while it is open. A new build then installs and reloads by
+  // itself (the run is saved as the page goes).
+  onRegisteredSW(_url, reg) {
+    if (!reg) return;
+    const look = () => void reg.update().catch(() => undefined);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') look();
+    });
+    setInterval(look, 15 * 60 * 1000);
+  },
 });
 
 // handle for debugging from the browser console / tests

@@ -92,6 +92,9 @@ let selectedId = -1;
 let follow = false;
 let lastSeenLog: LogEvent | undefined;
 let overShown = false;
+/** leaving the finished run (a map is being fetched / a new world is being made): don't pop the result back up */
+let leaving = false;
+let noSheetAt = 0;
 
 const renderer = new Renderer(canvas);
 const hud = new Hud(hudRoot, {
@@ -143,6 +146,7 @@ function startWorld(w: World) {
   selectedId = -1;
   follow = false;
   overShown = false;
+  leaving = false;
   lastSeenLog = w.state.log.at(-1);
   hud.panel.classList.add('hidden');
   hud.setPriority(w.state.priority);
@@ -243,7 +247,22 @@ function frame(now: number) {
     }
     if (now - lastSave > AUTOSAVE_MS) void save('auto');
   }
-  if (world.state.phase === 'over' && !overShown && !menuOpen) showResult();
+  // The run is over: the result sheet must be on screen. It used to be opened once and never again, so anything
+  // that closed it without bringing it back (an error while building it, a button whose action failed) left a
+  // frozen map with no way on. Now, with no sheet up for a second and a half (and no map being fetched), it reopens.
+  if (world.state.phase === 'over') {
+    if (document.querySelector('.sheet')) {
+      leaving = false;
+      noSheetAt = 0;
+    } else if (!overShown && !menuOpen) showResult();
+    else if (!leaving) {
+      noSheetAt ||= performance.now();
+      if (performance.now() - noSheetAt > 1500) {
+        noSheetAt = 0;
+        showResultAgain();
+      }
+    }
+  }
   // a radio call: stop the clock and ask (unless the commander takes the calls)
   if (world.state.phase === 'play' && !menuOpen) {
     world.state.radioAuto = !!settings.radioAuto;
@@ -873,11 +892,21 @@ function showResult() {
   for (const [k, n] of medals.parts) m.append(el('span', 'muted', `　${k}`), el('b', 'muted', `+${n}`));
   m.append(el('span', 'muted', '可用勳章'), el('b', 'muted', String(meta.medals)));
   content.append(m);
-  content.append(highlights());
-
+  // (the extras must never cost the player the sheet itself)
+  try {
+    content.append(highlights());
+  } catch (err) {
+    console.error('result: highlights failed', err);
+  }
   const recent = s.log.filter((e) => e.level === 'major').slice(-6);
   const r = el('div', 'loglist');
-  for (const e of recent) r.append(el('p', undefined, `${logTime(e)}　${logText(e)}`));
+  for (const e of recent) {
+    try {
+      r.append(el('p', undefined, `${logTime(e)}　${logText(e)}`));
+    } catch (err) {
+      console.error('result: log line failed', e.type, err);
+    }
+  }
   content.append(r);
   menuOpen = true;
   // war for Hong Kong: put the outcome on the war map (once)
@@ -905,7 +934,7 @@ function showResult() {
     ...(canMoveOn ? [{ label: `➡️ 去下一區（第 ${zone + 1} 區）`, primary: true, onClick: () => void nextDistrict() }] : []),
     ...(canGoOn ? [{ label: '♾️ 繼續守落去（無盡模式）', primary: !canMoveOn, onClick: () => goEndless() }] : []),
     { label: '📜 睇完整記錄', onClick: () => openLog(() => showResultAgain()) },
-    { label: '⬇ 匯出記錄', onClick: () => (exportLog(), showResultAgain()) },
+    { label: '⬇ 匯出記錄', onClick: () => { try { exportLog(); } catch (err) { hud.toast('✖ 匯出唔到'); console.error(err); } showResultAgain(); } },
     { label: `🎖 勳章同解鎖（${meta.medals}）`, onClick: () => openShop(() => showResultAgain()) },
     { label: '再嚟一局', primary: !canGoOn && !camp, onClick: () => newRun() },
   ], content);
@@ -925,6 +954,7 @@ async function nextDistrict() {
     label: `${name}面`,
     onClick: () => void (async () => {
       menuOpen = true;
+      leaving = true;
       hud.showTicker('🗺 準備下載下一區…');
       try {
         const lat = real.lat + la * dLat, lon = real.lon + lo * dLon;
@@ -1617,6 +1647,7 @@ async function openRealDelete() {
 
 async function downloadAndStart(q: string, label: string) {
   menuOpen = true;
+  leaving = true;
   hud.showTicker('🗺 準備下載地圖…');
   try {
     const key = await getRealMap(q, label, (s) => hud.showTicker(`🗺 ${s}`));
@@ -1632,6 +1663,7 @@ async function startStored(key: string) {
 }
 
 async function startRun(mapKind: MapKind, realKey?: string, campaign?: { district: number; carry: Carry }, war?: { factions: Campaign['factions']; raidHome: boolean; at: number; holdDays: number; mods: ModId[]; buffs?: Buffs; defence?: boolean; dayShift?: number }) {
+  leaving = true;
   await clearRun();
   // the kit bought with medals goes out with this run and is used up; ticked contracts only count in a single run
   const kit = meta.kit;
@@ -1868,6 +1900,7 @@ async function defendBattle() {
     await startRun(kind, key, { district: districtLevel(c), carry }, { factions: c.factions, raidHome: th.by === 'raiders', at: th.station, holdDays: DEFEND_DAYS, mods, buffs: buffsNow(c), defence: true, dayShift: districtLevel(c) });
   };
   menuOpen = true;
+  leaving = true;
   hud.showTicker(`🗺 準備${d.name}嘅地圖…`);
   try {
     await go('real', await getRealMapAt(d.lat, d.lon, d.name, (t) => hud.showTicker(`🗺 ${t}`)));
@@ -1895,6 +1928,7 @@ async function campaignBattle(i: number, packs = 0) {
     await startRun(kind, key, { district: districtLevel(c), carry }, { factions: c.factions, raidHome: o === 'raiders', at: i, holdDays: HOLD_DAYS, mods: c.mods?.[i] ?? [], buffs: buffsNow(c), dayShift: districtLevel(c) });
   };
   menuOpen = true;
+  leaving = true;
   hud.showTicker(`🗺 準備${d.name}嘅地圖…`);
   try {
     const key = await getRealMapAt(d.lat, d.lon, d.name, (t) => hud.showTicker(`🗺 ${t}`));

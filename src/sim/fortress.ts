@@ -149,5 +149,6 @@ export function mortarTick(world: World) {
       z.lastHitBy = guard.id;
     }
     world.fx.blasts.push({ x: best.x, y: best.y, t: state.tick });
+    world.fx.shells.push({ x1: c.x, y1: c.y, x2: best.x, y2: best.y, t: state.tick });
   }
 }

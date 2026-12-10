@@ -197,6 +197,9 @@ export function planWalls(world: World, maxHp: number, prebuilt = false): { adde
   return { added, removed };
 }
 
+/** Builders start dragging a heap away once it is this high (it can be climbed at PILE_CLIMB). */
+export const PILE_CLEAR_FROM = 12;
+
 /** A wall piece's full strength: a rampart is half as strong again. */
 export const RAMPART = { strength: 1.5, brick: 4 };
 export const pieceMax = (maxHp: number, w: Barricade) => maxHp * (w.ramp ? RAMPART.strength : 1);
@@ -445,6 +448,16 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, cl
       best = { tile: bp.tile, kind: 'build' };
     }
   }
+  // the dead heaped against a wall piece: once they are half way up it, clearing them is as urgent as a breach
+  for (const w of state.barricades) {
+    if ((w.pile ?? 0) < PILE_CLEAR_FROM || w.hp <= 0) continue;
+    const c = tileCenter(world.map, w.tile);
+    const score = Math.hypot(c.x - x, c.y - y) - 300 - 10 * w.pile! + busy(w.tile, 3);
+    if (score < bestScore) {
+      bestScore = score;
+      best = { tile: w.tile, kind: 'repair' };
+    }
+  }
   if (mat < 1) return best;
   // a wall that is down is the most urgent thing there is
   for (const w of state.barricades) {
@@ -567,6 +580,12 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
   }
   const wall = state.barricades.find((b) => b.tile === tile);
   if (!wall) return 'stopped';
+  // first the heap: dragged away a body at a time (no wood needed)
+  if ((wall.pile ?? 0) > 0 && wall.hp > 0) {
+    wall.pile = Math.max(0, wall.pile! - 0.5 * rate);
+    if (wall.pile > 0) return 'working';
+    wall.pile = undefined;
+  }
   // repairs use materials: 1 per REPAIR_PER_MATERIAL hp
   // (rapid-repair perk: each level mends 10% faster and gets 25% more out of each piece of wood)
   const rp = perk(state.perks, 'repair');

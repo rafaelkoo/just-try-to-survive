@@ -195,7 +195,9 @@ function updateTopbar() {
   const hold = b.research?.hold;
   const res = hold ? `🧬 守 ${Math.ceil(hold.left / 60)}h${hold.paused ? '（停咗！）' : ''}` : !hasLab ? '🔬 —' : cur ? `🔬 ${Math.min(b.research?.points ?? 0, cur.cost)}/${cur.cost}${(b.research?.points ?? 0) >= cur.cost && cur.samples > (b.samples ?? 0) ? '（欠🧪）' : ''}` : '🔬 ✅';
   const ex = s.expedition ? ` 🚙 ${Math.max(0, Math.ceil((s.expedition.back - s.tick) / 60))}h` : '';
-  hud.setBaseLine(`🪵 ${b.materials ?? 0} 🔩 ${b.metal ?? 0} 🧱 ${b.brick ?? 0} 🧪 ${b.samples ?? 0} ${res}${ex}`);
+  // tonight's horde, once the scouts have reported: where from, about how many, how long
+  const inc = s.incoming && s.incoming.at > s.tick ? ` 🧟 ${s.incoming.side || '四面'}~${Math.max(10, Math.round(s.incoming.n / 10) * 10)} ${Math.floor((s.incoming.at - s.tick) / 60)}h${String((s.incoming.at - s.tick) % 60).padStart(2, '0')}` : '';
+  hud.setBaseLine(`🪵 ${b.materials ?? 0} 🔩 ${b.metal ?? 0} 🧱 ${b.brick ?? 0} 🧪 ${b.samples ?? 0} ${res}${ex}${inc}`);
 }
 
 async function save(reason: string) {

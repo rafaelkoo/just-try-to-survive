@@ -487,7 +487,7 @@ export function assignJobs(world: World) {
   // No job takes more hands than it has use for: builders by the work waiting, runners by who needs ammo,
   // the trades by their work rooms (plus a few working outside, which is what makes the commander fit out
   // another room). Whoever is left over rests indoors instead of milling about in the street.
-  const down = state.barricades.filter((b) => b.hp <= 0).length;
+  const down = state.barricades.filter((b) => b.hp <= 0 || (b.pile ?? 0) >= 10).length; // fallen pieces, and pieces with a heap to clear
   const room = (j: Job) => sites.filter((x) => SITE_JOB[x.kind] === j && x.mode !== 'off').length * SITE_SLOTS + 4;
   // (runners: one serves about three soldiers, and never a crowd of them)
   const most: Record<Job, number> = { train: 0, build: 3 + blueprints + down + Math.ceil(wallsHurt / 2), supply: Math.min(Math.ceil(supplyNeed / 3) + (supplyNeed ? 1 : 0), 2 + Math.floor(sols / 10)), farm: room('farm'), ammo: room('ammo'), med: room('med'), mats: room('mats'), research: room('research'), metal: room('metal') - 4, brick: room('brick') - 4 };

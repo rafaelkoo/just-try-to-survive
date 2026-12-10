@@ -6,7 +6,7 @@
 import { GameMap, TILE, T, placeFloors, placeRooms } from '../sim/map';
 import { tileCenter } from '../sim/nav';
 import { Rng } from '../sim/rng';
-import { World, Human, TICKS_PER_DAY, SAY_TICKS, CORPSE_TICKS } from '../sim/world';
+import { World, Human, TICKS_PER_DAY, SAY_TICKS, CORPSE_TICKS, PILE_CLIMB } from '../sim/world';
 import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
 import { BUILD_WORK, BuildKind, SiteKind, INDOOR, placeOfTile, roomTile, workSpot } from '../sim/territory';
 import { turretStats, tentStats, DEPOT_RADIUS } from '../sim/turrets';
@@ -556,6 +556,7 @@ export class Renderer {
       const f = Math.min(1, w.hp / Math.max(1, wallMax(world) * (w.ramp ? 1.5 : 1)));
       const rampart = !!w.ramp;
       const burning = rampart && oil && state.tick - (w.hitAt ?? -99) < 12;
+      const pile = w.pile ?? 0;
       push(c.x, c.y, () => {
         ctx.globalAlpha = 0.5 + 0.5 * f;
         // a rampart: full-width stone, half as tall again, with a parapet line
@@ -566,6 +567,18 @@ export class Renderer {
             const fp = this.P.project(c.x, c.y, 2);
             ctx.fillStyle = `rgba(255,${130 + Math.floor(60 * Math.sin(now / 60 + c.x))},40,0.75)`;
             ctx.beginPath(); ctx.arc(fp.x, fp.y, (9 + 3 * Math.sin(now / 45 + c.y)) * fp.s, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        if (pile >= 3) {
+          // the heap against it: a dark mound that grows, ringed red once it can be climbed
+          const hp = this.P.project(c.x, c.y, 1);
+          const r = (6 + Math.min(12, pile * 0.5)) * hp.s;
+          ctx.fillStyle = 'rgba(70,22,22,0.85)';
+          ctx.beginPath(); ctx.ellipse(hp.x, hp.y, r, r * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+          if (pile >= PILE_CLIMB) {
+            ctx.strokeStyle = `rgba(255,70,70,${0.6 + 0.4 * Math.sin(now / 150)})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.ellipse(hp.x, hp.y, r + 3, r * 0.6 + 3, 0, 0, Math.PI * 2); ctx.stroke();
           }
         }
         if (!rampart) this.box(c.x - 7, c.y - 7, 14, 14, 0, WALL_H[wallI], WALL_TOP[wallI], WALL_SIDE[wallI], 'rgba(30,24,18,0.6)');
@@ -641,7 +654,7 @@ export class Renderer {
     towers.forEach((t) => {
       const c = tileCenter(map, t.tile);
       push(c.x, c.y, () => this.drawTower(c.x, c.y), 4);
-      if (t.guard >= 0) lights.push({ x: c.x, y: c.y, z: TOWER_Z, r: 65 });
+      if (t.guard >= 0) lights.push({ x: c.x, y: c.y, z: TOWER_Z, r: base?.specials?.includes('searchlight') ? 120 : 65 }); // searchlight battery: a far bigger pool of light
     });
     const tnst = tentStats(world);
     for (const tn of base?.tents ?? []) {
@@ -720,6 +733,18 @@ export class Renderer {
       if (!h || (h.inside !== undefined && h.inside >= 0)) continue;
       const p = pos(h);
       this.bubble(p.x, p.y, 20, sy.text, (state.tick - sy.t + alpha) / SAY_TICKS);
+    }
+
+    // mortar shells: a bright dot arcing from the tower to where it lands, with a short trail
+    for (const sh of world.fx.shells) {
+      const k = Math.min(1, Math.max(0, (state.tick - sh.t + alpha) / 8));
+      const at = (q: number) => P.project(sh.x1 + (sh.x2 - sh.x1) * q, sh.y1 + (sh.y2 - sh.y1) * q, TOWER_Z + Math.sin(Math.PI * q) * 70 - TOWER_Z * q);
+      const a = at(Math.max(0, k - 0.18)), b = at(k);
+      ctx.strokeStyle = 'rgba(255,200,120,0.85)';
+      ctx.lineWidth = Math.max(1.5, 2.2 * b.s);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.fillStyle = '#fff2c4';
+      ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(1.5, 2.6 * b.s), 0, Math.PI * 2); ctx.fill();
     }
 
     // 13. emissive pass

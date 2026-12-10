@@ -241,6 +241,8 @@ export interface Barricade {
   old?: boolean;
   /** rebuilt as a rampart (fortress phase): half as strong again, and soldiers beside it fight from the wall */
   ramp?: boolean;
+  /** the dead heaped against it (fortress phase): at PILE_CLIMB the next ones walk over the top until it is cleared */
+  pile?: number;
 }
 
 /** One line per soldier ever deployed, for the end-of-run highlights. */
@@ -293,6 +295,7 @@ export interface WorldState {
   liberated?: boolean; // the base took (nearly) every building on the map
   district?: number; // campaign: districts freed before this one (each makes the dead 25% worse)
   carry?: Carry; // campaign: what came along from the last district
+  incoming?: { at: number; anchor: number; side: string; n: number }; // tonight's horde, as reported two hours ahead
   ring?: number; // blocks of open country round the town (generated maps from v0.0.58; older saves: none)
   strikes?: number; // air strikes left to call in (bought kit)
   mastery?: number; // mastery levels in force this run
@@ -328,6 +331,8 @@ export interface Fx {
   blasts: { x: number; y: number; t: number }[];
   /** where the dead fell, for a while (drawn as stains: the ground before a held wall fills up) */
   corpses: { x: number; y: number; t: number; big?: boolean }[];
+  /** mortar shells in the air (drawn as an arc from the tower to where it lands) */
+  shells: { x1: number; y1: number; x2: number; y2: number; t: number }[];
 }
 
 export interface World {
@@ -449,6 +454,31 @@ export const STRIKE = { radius: 5 * TILE, damage: 8 };
 export const COUNTRY_RING = 2;
 /** How long a fallen zombie stays on the ground as a stain. */
 export const CORPSE_TICKS = 720;
+/** Bodies heaped against one wall piece before the dead can walk over it. */
+export const PILE_CLIMB = 40;
+/** Fortress phase: a zombie that falls right at the wall adds to the heap against the nearest piece. */
+function heapAgainstWall(world: World, z: Zombie) {
+  const s = world.state;
+  if (!(s.liberated || s.endless !== undefined) || !world.walls.size) return;
+  const { map } = world;
+  const tx = Math.floor(z.x / TILE), ty = Math.floor(z.y / TILE);
+  let best: Barricade | undefined, bd = 1.6 * TILE;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const nx = tx + dx, ny = ty + dy;
+    if (nx < 0 || ny < 0 || nx >= map.w || ny >= map.h) continue;
+    const w = world.walls.get(ny * map.w + nx);
+    if (!w || w.hp <= 0 || w.old) continue;
+    const d = Math.hypot((nx + 0.5) * TILE - z.x, (ny + 0.5) * TILE - z.y);
+    if (d < bd) (bd = d), (best = w);
+  }
+  if (!best) return;
+  const before = best.pile ?? 0;
+  best.pile = before + (z.kind === 'brute' ? 3 : 1);
+  if (before < PILE_CLIMB && best.pile >= PILE_CLIMB) {
+    const c = tileCenter(map, best.tile);
+    log(world, { type: 'pile', level: 'major', x: c.x, y: c.y, data: {} });
+  }
+}
 
 export interface NewRunOptions {
   ring?: number; // blocks of open country round the town (default COUNTRY_RING on generated maps)
@@ -476,7 +506,7 @@ export interface NewRunOptions {
 
 // ── create / load ───────────────────────────────────────────────────────
 function emptyFx(): Fx {
-  return { says: [], shots: [], blasts: [], corpses: [] };
+  return { says: [], shots: [], blasts: [], corpses: [], shells: [] };
 }
 
 /** The kit rides along with whatever is carried over: extra riflemen with the first drop, stores for the founding. */
@@ -766,21 +796,21 @@ function openEdge(world: World): number[] {
 
 const SIDE = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
 /** A stretch of the map's rim for a horde to come in by, and which way that is from the middle. */
-function hordeGate(world: World): { tiles: number[]; side: string } | undefined {
+function hordeGate(world: World, anchor?: number): { tiles: number[]; side: string; anchor: number } | undefined {
   const { map, rng } = world;
   const e = openEdge(world);
   if (!e.length) return;
-  const a = e[rng.int(0, e.length)];
+  const a = anchor !== undefined && anchor >= 0 ? anchor : e[rng.int(0, e.length)];
   const ax = a % map.w, ay = Math.floor(a / map.w);
   const tiles = e.filter((t) => Math.abs((t % map.w) - ax) + Math.abs(Math.floor(t / map.w) - ay) <= 24);
   const ang = Math.atan2(ax - map.w / 2, -(ay - map.h / 2));
-  return { tiles, side: SIDE[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8] };
+  return { tiles: tiles.length ? tiles : e, side: SIDE[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8], anchor: a };
 }
 
 /** The whole rim of the map as one wide gate. */
-function rimGate(world: World): { tiles: number[]; side: string } | undefined {
+function rimGate(world: World): { tiles: number[]; side: string; anchor: number } | undefined {
   const e = openEdge(world);
-  return e.length ? { tiles: e, side: '' } : undefined;
+  return e.length ? { tiles: e, side: '', anchor: -1 } : undefined;
 }
 
 /** A pack called in from outside (raids): walks in by one road, heading for the zone. Returns its size. */
@@ -1187,6 +1217,14 @@ function pickKind(world: World, day: number, wave: boolean): ZombieKind {
   return world.rng.next() < runnerChance(day) + (wave ? 0.1 : 0) + (hasMod(world.state, 'runners') ? 0.25 : 0) ? 'runner' : 'walker';
 }
 
+/** How many walk in with tonight's horde. */
+function hordeSize(world: World, day: number): number {
+  const { state } = world;
+  return Math.round((8 + day * 7) * (day >= 8 ? 0.85 : 1) * (hasMod(state, 'swarm') ? 1.3 : 1) * threat(world) * endlessFactor(state)) + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
+}
+/** How long before the nightly horde the scouts' report comes in. */
+export const HORDE_WARNING = 120;
+
 function spawning(world: World) {
   const { state } = world;
   const day = warDay(state);
@@ -1197,13 +1235,22 @@ function spawning(world: World) {
   }
   // nightly horde at 20:00 game time
   const minuteOfDay = (state.tick + 8 * 60) % TICKS_PER_DAY;
+  // two hours' warning: the scouts report where tonight's horde is gathering and roughly how many
+  // (the road it will take is fixed now, so the report is true)
+  if (minuteOfDay === 20 * 60 - HORDE_WARNING) {
+    const gate = day >= 8 ? hordeGate(world) : rimGate(world);
+    const est = hordeSize(world, day);
+    state.incoming = { at: state.tick + HORDE_WARNING, anchor: gate?.anchor ?? -1, side: gate?.side ?? '', n: est };
+    log(world, { type: 'incoming', level: 'major', data: { n: Math.max(10, Math.round(est / 10) * 10), side: gate?.side ?? '', hours: HORDE_WARNING / 60 } });
+  }
   if (minuteOfDay === 20 * 60) {
     // a crowded zone is a loud one: every 6 people sheltered draw one more
     // (a horde that walks in together by one road hits harder than one scattered over the city: 15% fewer)
-    const n = Math.round((8 + day * 7) * (day >= 8 ? 0.85 : 1) * (hasMod(state, 'swarm') ? 1.3 : 1) * threat(world) * endlessFactor(state)) + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
+    const n = hordeSize(world, day);
     // the nightly horde may go past the normal cap
     // the first week they drift in from every side (a young base can't take a column yet); after that, one road
-    const gate = day >= 8 ? hordeGate(world) : rimGate(world);
+    const gate = day >= 8 ? hordeGate(world, state.incoming?.anchor) : rimGate(world);
+    state.incoming = undefined;
     for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, day, true), gate);
     const brutes = (Math.floor(day / 2) + endlessDays(state)) * (hasMod(state, 'brutes') ? 2 : 1);
     for (let i = 0; i < brutes; i++) spawnAtGate(world, 'brute', gate);
@@ -1287,6 +1334,11 @@ export function step(world: World): void {
     if (state.tick % 60 === 30) salvageTick(world);
     mortarTick(world);
     if (state.auto && state.tick % 240 === 200) commanderRamparts(world);
+    // heaps settle and rot a little by themselves (one body an hour); burning oil on a rampart eats them away much faster
+    if (state.tick % 30 === 11) {
+      const oil = hasSpecial(world, 'oil');
+      for (const w of state.barricades) if (w.pile) w.pile = Math.max(0, w.pile - (oil && w.ramp ? 1 : state.tick % 60 === 11 ? 1 : 0));
+    }
     if ((state.tick + 8 * 60) % TICKS_PER_DAY === 6 * 60) earnDawn(world);
     if (state.tick % 30 === 7) dropOldWalls(world);
     if (state.tick % 240 === 160) commanderBuilds(world, freeRoom(world) >= 0);
@@ -1357,6 +1409,7 @@ export function step(world: World): void {
   world.fx.shots = world.fx.shots.filter((s) => state.tick - s.t < 3);
   if (world.fx.says.length) world.fx.says = world.fx.says.filter((s) => state.tick - s.t < SAY_TICKS);
   world.fx.blasts = world.fx.blasts.filter((b) => state.tick - b.t < 8);
+  if (world.fx.shells.length) world.fx.shells = world.fx.shells.filter((b) => state.tick - b.t < 10);
   if (world.fx.corpses.length > 500 || state.tick % 60 === 0) world.fx.corpses = world.fx.corpses.filter((c) => state.tick - c.t < CORPSE_TICKS).slice(-500);
 
   // Lose: no soldier on the map and none on the way for 3 game hours.
@@ -1653,7 +1706,7 @@ function zombieMove(world: World, z: Zombie, tx: number, ty: number, speed: numb
     const step = Math.min(speed, d);
     const nextTile = tileIndex(world.map, z.x + (dx / d) * (step + 4), z.y + (dy / d) * (step + 4));
     const wall = world.walls.get(nextTile);
-    if (wall && wall.hp > 0 && tileIndex(world.map, z.x, z.y) !== nextTile) {
+    if (wall && wall.hp > 0 && (wall.pile ?? 0) < PILE_CLIMB && tileIndex(world.map, z.x, z.y) !== nextTile) {
       if (z.atkCd === 0) {
         hitWall(world, wall, ZOMBIES[z.kind].wallDamage);
         if (hasSpecial(world, 'oil')) (z.hp -= 1), (z.lastHitBy = TURRET_SHOOTER); // burning oil down the wall
@@ -1900,6 +1953,7 @@ function resolveDeaths(world: World) {
     state.zombies = state.zombies.filter((z) => z.hp > 0);
     for (const z of deadZ) {
       world.fx.corpses.push({ x: z.x, y: z.y, t: state.tick, big: z.kind === 'brute' });
+      heapAgainstWall(world, z);
       if (z.lastHitBy === TURRET_SHOOTER) {
         state.money += ZOMBIES[z.kind].reward;
         state.stats.kills++;

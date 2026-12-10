@@ -76,6 +76,10 @@ export function logText(e: LogEvent): string {
         ? `🏢 ${e.who}清晒${d.place}（${d.floors} 層），全座可以用嚟起工作間${ppl}`
         : `🧟 ${e.who}清咗${d.place}第 ${d.floor} 層（${d.zombies} 隻），搵到 2 份木、1 份磚${d.metal ? '、1 份金屬' : ''}同${loot}${ppl}`;
     }
+    case 'incoming':
+      return `📡 偵察報告：${d.side ? `${d.side}面` : '四面八方'}有約 ${d.n} 隻喪屍集結緊，${d.hours} 個鐘後到`;
+    case 'pile':
+      return `🧟 屍堆疊到同牆一樣高，喪屍踩住爬入嚟！派人清走（建築工會去）`;
     case 'wave':
       if (d.dawn) return `🌘 天光前第二波！${d.n} 隻喪屍${d.side ? `由${d.side}面` : ''}殺到`;
       return `🌙 屍潮來襲！${d.n} 隻喪屍${d.side ? `由${d.side}面` : ''}湧入城市${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬）` : ''}`;

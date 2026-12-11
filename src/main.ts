@@ -194,6 +194,7 @@ function updateTopbar() {
       ['🪵 木', n(b.materials ?? 0)],
       ['🔩 金屬', n(b.metal ?? 0)],
       ['🧱 磚', n(b.brick ?? 0)],
+      ...(b.oil !== undefined || s.gear?.flame ? [['🛢 火油', n(b.oil ?? 0), s.gear?.flame ? '火焰噴射器用' : ''] as [string, string, string]] : []),
       ['🧪 樣本', n(b.samples ?? 0)],
       ...(fortressOn(s) ? [['⭐ 防守點數', n(b.points ?? 0)] as [string, string]] : []),
       ['人手'],
@@ -542,6 +543,7 @@ function openDropMenu(x: number, y: number) {
       ['yard', '🪵 建材房'],
       ['forge', '🔩 熔爐'],
       ['kiln', '🧱 磚窯'],
+      ['refinery', '🛢 煉油房'],
       ['lab', '🔬 實驗室'],
     ] as const;
     const free = floorsFree(place);
@@ -832,7 +834,7 @@ function updatePanel() {
   };
   actions.append(followBtn);
   if (h.kind === 'civilian' && h.recruited && world.state.base && h.job !== 'train') {
-    const order: (Job | undefined)[] = [undefined, 'farm', 'ammo', 'build', 'mats', 'metal', 'brick', 'med', 'research', 'supply'];
+    const order: (Job | undefined)[] = [undefined, 'farm', 'ammo', 'build', 'mats', 'metal', 'brick', 'oil', 'med', 'research', 'supply'];
     const jobBtn = el('button', h.jobLock ? 'btn on' : 'btn', h.jobLock ? `📌 ${JOB_LABEL[h.jobLock]}` : '🤖 指揮官派工');
     jobBtn.onclick = () => {
       let next = order[(order.indexOf(h.jobLock) + 1) % order.length];
@@ -856,7 +858,7 @@ function missingExtra(p: Project) {
   const k = Math.max(0, (x.brick ?? 0) - (b.brick ?? 0));
   return m || k ? `　· 仲欠${m ? ` ${m} 🔩` : ''}${k ? ` ${k} 🧱` : ''}` : '';
 }
-const SITE_NAME = { farm: '🌱 菜園', workshop: '🔧 工場', clinic: '⛑ 醫療站', yard: '🪵 建材房', lab: '🔬 實驗室', forge: '🔩 熔爐', kiln: '🧱 磚窯' } as const;
+const SITE_NAME = { farm: '🌱 菜園', workshop: '🔧 工場', clinic: '⛑ 醫療站', yard: '🪵 建材房', lab: '🔬 實驗室', forge: '🔩 熔爐', kiln: '🧱 磚窯', refinery: '🛢 煉油房' } as const;
 function siteName(tile: number) {
   const st = world.state.base?.sites?.find((x) => x.tile === tile);
   const i = placeOfTile(world.map, tile);
@@ -1396,7 +1398,7 @@ function openBase(back: () => void) {
 
   const pp = section(`平民　${civN} 人　🛏 床位 ${beds}${civN > beds ? `（${civN - beds} 人瞓走廊，做嘢慢一半）` : ''}`);
   const jobs = el('div', 'chips2');
-  for (const j of ['farm', 'ammo', 'build', 'mats', 'metal', 'brick', 'med', 'research', 'supply', 'train'] as Job[]) {
+  for (const j of ['farm', 'ammo', 'build', 'mats', 'metal', 'brick', 'oil', 'med', 'research', 'supply', 'train'] as Job[]) {
     const n = workers.filter((h) => h.job === j).length;
     if (n) jobs.append(chip(`${JOB_LABEL[j]} ×${n}`));
   }

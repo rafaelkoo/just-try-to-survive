@@ -57,7 +57,7 @@ const shade = (hex: string, k: number) => {
   const c = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
   return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`;
 };
-const JOB_COLOR: Record<string, string> = { farm: '#6fe38a', ammo: '#cfd6dd', build: '#f5b841', med: '#ff8fae', supply: '#38d6f5', mats: '#b98a55', metal: '#8fa3b5', brick: '#c8643c', research: '#b58cf5', train: '#7d8c5a' };
+const JOB_COLOR: Record<string, string> = { farm: '#6fe38a', ammo: '#cfd6dd', build: '#f5b841', med: '#ff8fae', supply: '#38d6f5', mats: '#b98a55', metal: '#8fa3b5', brick: '#c8643c', oil: '#7a66c2', research: '#b58cf5', train: '#7d8c5a' };
 const WALL_TOP = ['#8b6a45', '#8b6a45', '#b1aca2', '#7f8a93'];
 const WALL_SIDE = ['#5c4329', '#5c4329', '#7c786f', '#545d65'];
 const WALL_H = [8, 8, 12, 16];
@@ -1014,8 +1014,8 @@ export class Renderer {
       if (a <= 0) continue;
       const p1 = P.project(sh.x1, sh.y1, this.gz(sh.x1, sh.y1) + 8);
       const p2 = P.project(sh.x2, sh.y2, this.gz(sh.x2, sh.y2) + 5);
-      ctx.strokeStyle = sh.sniper ? `rgba(120,240,255,${a * 0.98})` : sh.turret ? `rgba(255,150,70,${a * 0.95})` : `rgba(255,242,196,${a * 0.95})`;
-      ctx.lineWidth = (sh.sniper ? 2.5 : 1.6) * Math.min(1.5, p1.s);
+      ctx.strokeStyle = sh.beam === 'flame' ? `rgba(255,150,40,${a * 0.9})` : sh.beam === 'laser' ? `rgba(255,70,70,${a * 0.98})` : sh.beam === 'arc' ? `rgba(150,200,255,${a * 0.98})` : sh.sniper ? `rgba(120,240,255,${a * 0.98})` : sh.turret ? `rgba(255,150,70,${a * 0.95})` : `rgba(255,242,196,${a * 0.95})`;
+      ctx.lineWidth = (sh.beam === 'flame' ? 6 : sh.sniper || sh.beam === 'laser' ? 2.5 : 1.6) * Math.min(1.5, p1.s);
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
@@ -1798,7 +1798,7 @@ export class Renderer {
     const x0 = b.x + (b.w - (cols * (sz + gap) - gap)) / 2;
     const yTop = b.y + 6;
     const z = b.height + 0.6;
-    const COL: Record<string, string> = { farm: '#5fbf5a', workshop: '#f0b443', clinic: '#ff5a7e', yard: '#c48a52', lab: '#9fd8ff', armory: '#a8c070', forge: '#9aa7b8', kiln: '#d2693c' };
+    const COL: Record<string, string> = { farm: '#5fbf5a', workshop: '#f0b443', clinic: '#ff5a7e', yard: '#c48a52', lab: '#9fd8ff', armory: '#a8c070', forge: '#9aa7b8', kiln: '#d2693c', refinery: '#5b4a8a' };
     const night = phase === 'night';
     cells.forEach((c, k) => {
       const x = x0 + (k % cols) * (sz + gap);

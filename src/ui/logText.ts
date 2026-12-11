@@ -149,7 +149,7 @@ export function logText(e: LogEvent): string {
       if (d.project === 'tent') return `⛺ ${e.who ?? '醫護兵'}起好一個野戰醫療帳篷`;
       if (d.project === 'nest') return `🎯 ${e.who ?? '狙擊手'}喺天台起好狙擊點`;
       if (d.project === 'armory') return `🛡 ${e.who ?? '平民'}起好軍械庫，可以研究步兵裝備`;
-      if (d.project === 'farm' || d.project === 'workshop' || d.project === 'clinic' || d.project === 'yard' || d.project === 'forge' || d.project === 'kiln') return `🏗 ${e.who ?? '平民'}起好${PROJECTS[d.project as Project].label}，缺嘢或者有閒人就會派人去做`;
+      if (d.project === 'farm' || d.project === 'workshop' || d.project === 'clinic' || d.project === 'yard' || d.project === 'forge' || d.project === 'kiln' || d.project === 'refinery') return `🏗 ${e.who ?? '平民'}起好${PROJECTS[d.project as Project].label}，缺嘢或者有閒人就會派人去做`;
       return `✅ 據點完成：${PROJECTS[d.project as Project].label}——${PROJECTS[d.project as Project].desc}`;
     case 'materials':
       return d.metal ? `🔩 ${e.who} 喺${d.place}執到金屬帶返據點` : `🪵 ${e.who} 喺${d.place}執到木料帶返據點`;

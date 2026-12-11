@@ -9,6 +9,9 @@ import {
   traitOf,
   shaken,
   nearestZombie as nearestZombieAt,
+  zombiesOnLine,
+  zombiesWithin,
+  lightFire,
   World,
   Human,
   Zombie,
@@ -466,8 +469,24 @@ const nearestZombie = (world: World, h: Human) => nearestZombieAt(world, h.x, h.
 
 function shoot(world: World, h: Human, z: Zombie) {
   const cls = statsOf(world, h);
-  if (h.shootCd > 0 || h.ammo < cls.ammoPerShot) return;
+  if (h.shootCd > 0) return;
   const { state, rng } = world;
+  // 🔥 flamethrower (commander's equipment): at close quarters a rifleman burns them instead — everything round the
+  // one he aims at, and the ground there keeps burning. It runs on oil from the refineries, not on bullets;
+  // with the tank dry he is back on his rifle.
+  const fl = (h.cls ?? 'rifle') === 'rifle' ? gear(state, 'flame') : 0;
+  if (fl && state.base && (state.base.oil ?? 0) >= FLAME_OIL && Math.hypot(z.x - h.x, z.y - h.y) <= FLAME_REACH) {
+    state.base.oil! -= FLAME_OIL;
+    h.shootCd = Math.max(5, cls.cooldown); // (a burst, not a stream of single shots: the same pace whatever the gun)
+    for (const o of zombiesWithin(world, z.x, z.y, (1 + 0.2 * fl) * TILE)) {
+      o.hp -= cls.damage;
+      if (o.lastHitBy < 0 || o.hp <= 0) o.lastHitBy = h.id;
+    }
+    world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, beam: 'flame' });
+    lightFire(world, z.x, z.y, 10 * (3 + fl), h.id);
+    return;
+  }
+  if (h.ammo < cls.ammoPerShot) return;
   h.shootCd = cls.cooldown;
   h.ammo -= cls.ammoPerShot;
   if (cls.melee) {
@@ -490,8 +509,49 @@ function shoot(world: World, h: Human, z: Zombie) {
     }
     return;
   }
-  world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, sniper: h.cls === 'sniper' });
+  const rifle = (h.cls ?? 'rifle') === 'rifle';
+  const lz = rifle ? gear(state, 'laser') : 0;
+  const arc = rifle ? gear(state, 'arc') : 0;
+  world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, sniper: h.cls === 'sniper', beam: lz ? 'laser' : undefined });
   if (rng.next() < cls.hit + towerHit(world, h)) {
+    // 🔴 laser rifle: the beam goes on through — up to `tier` more of the dead standing on its line take the same hit
+    if (lz) {
+      const reach = cls.range + towerBonus(world, h);
+      let more = lz, last = z;
+      for (const o of zombiesOnLine(world, h.x, h.y, z.x, z.y, reach, 0.45 * TILE)) {
+        if (!more) break;
+        if (o === z) continue;
+        o.hp -= cls.damage;
+        if (o.lastHitBy < 0 || o.hp <= 0) o.lastHitBy = h.id;
+        last = o;
+        more--;
+      }
+      const s = world.fx.shots[world.fx.shots.length - 1];
+      if (last !== z && Math.hypot(last.x - h.x, last.y - h.y) > Math.hypot(z.x - h.x, z.y - h.y)) (s.x2 = last.x), (s.y2 = last.y);
+    }
+    // ⚡ arc rifle: the charge jumps on from the one hit to the nearest other within two tiles, `tier + 1` times,
+    // and whatever it touches moves at half speed for a couple of seconds
+    if (arc) {
+      const pool = zombiesWithin(world, z.x, z.y, 2 * TILE * (arc + 1));
+      const seen = new Set<Zombie>([z]);
+      z.shockUntil = state.tick + 20;
+      let cur = z;
+      for (let hop = 0; hop < arc + 1; hop++) {
+        let best: Zombie | null = null, bd = 2 * TILE * 2 * TILE;
+        for (const o of pool) {
+          if (seen.has(o) || o.hp <= 0) continue;
+          const d = (o.x - cur.x) * (o.x - cur.x) + (o.y - cur.y) * (o.y - cur.y);
+          if (d < bd) (bd = d), (best = o);
+        }
+        if (!best) break;
+        seen.add(best);
+        best.hp -= cls.damage;
+        best.shockUntil = state.tick + 20;
+        if (best.lastHitBy < 0 || best.hp <= 0) best.lastHitBy = h.id;
+        world.fx.shots.push({ x1: cur.x, y1: cur.y, x2: best.x, y2: best.y, t: state.tick, beam: 'arc' });
+        cur = best;
+      }
+    }
     z.hp -= cls.damage + (z.kind === 'brute' || z.kind === 'titan' ? gear(state, 'focus') : 0);
     z.lastHitBy = h.id;
     const c = h.cls ?? 'rifle';
@@ -510,6 +570,10 @@ function shoot(world: World, h: Human, z: Zombie) {
   }
   if (!gear(state, 'laser')) alertZombies(world, h.x, h.y, 12 * TILE, state.tick + 100); // gunfire carries: everything within 12 tiles turns towards it
 }
+
+/** Flamethrower: how close the target must be, and the oil one burst takes. */
+const FLAME_REACH = 3.5 * TILE;
+const FLAME_OIL = 0.1;
 
 const MELEE = 1.3 * TILE; // reach at close quarters
 const MELEE_CD = 12;

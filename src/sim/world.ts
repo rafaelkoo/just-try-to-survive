@@ -1,5 +1,5 @@
 import { Rng } from './rng';
-import { gear, GearId, LASER_SAVE } from './gear';
+import { gear, GearId } from './gear';
 import { GameMap, MapKind, TILE, generateMap, mapThreat } from './map';
 import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableAt, walkableTile } from './nav';
 import { LogEvent, pushLog } from './log';
@@ -152,6 +152,7 @@ export interface Zombie {
   /** a decoy tower is calling it: where, and until when */
   lx?: number;
   ly?: number;
+  shockUntil?: number; // caught by an arc rifle: half speed until this tick
   lureUntil?: number;
   near?: number; // heading for the living this tick (others nearby fall in behind)
   feedUntil?: number; // down on a kill until this tick
@@ -212,6 +213,7 @@ export interface Base {
   plate?: number; // 🦾 armour plating added (repeatable, needs mech armour): bites hurt 5% less each time, on top of everything
   scrap?: number; // workshop scrap towards the next metal
   metal?: number; // 🔩 metal: turrets, steel walls, armory research (scavenged, cleared storeys, workshop scrap)
+  oil?: number; // 🛢 oil from the refineries: what the flamethrower burns instead of bullets
   brick?: number; // 🧱 bricks: reinforced walls, workplaces, new land (from rubble: cleared storeys, material makers)
   facilities?: Project[];
   sites?: Site[]; // farms / workshops / clinics standing on the land
@@ -325,6 +327,7 @@ export interface WorldState {
   nextSpawn: number;
   soldiersBought: number;
   noSoldierSince: number;
+  fires?: { x: number; y: number; until: number; by: number }[]; // ground set alight by flamethrowers: burns whatever walks through
   overrunSince?: number; // tick since which the zone has been overrun with one soldier or none left (a day of it ends the run) // tick the last soldier died, or -1
   squads: Squad[];
   base: Base | null;
@@ -356,7 +359,7 @@ export interface Gunship {
 
 export interface Fx {
   says: { id: number; text: string; t: number }[]; // what people call out (shown over their heads for a moment)
-  shots: { x1: number; y1: number; x2: number; y2: number; t: number; sniper?: boolean; turret?: boolean }[];
+  shots: { x1: number; y1: number; x2: number; y2: number; t: number; sniper?: boolean; turret?: boolean; beam?: 'laser' | 'arc' | 'flame' }[];
   blasts: { x: number; y: number; t: number }[];
   /** where the dead fell, for a while (drawn as stains: the ground before a held wall fills up) */
   corpses: { x: number; y: number; t: number; big?: boolean }[];
@@ -1001,7 +1004,7 @@ export const statsOf = (world: World, h: Human) => {
     if (f.includes('armor')) st.armor = Math.min(0.8, st.armor + 0.25);
     if (f.includes('mags')) st.ammoPerShot *= 0.7;
     const lz = gear(world.state, 'laser');
-    if (lz) (st.ammoPerShot *= 1 - LASER_SAVE[Math.min(5, lz)]), (st.range += 0.5 * lz * TILE);
+    if (lz) st.range += 0.5 * lz * TILE; // (what the beam does to a line of them is in ai.ts `shoot`)
     if (f.includes('ap')) st.damage += 1;
     st.hit += 0.03 * perk(world.state.perks, 'armory');
   }
@@ -1135,7 +1138,7 @@ export function replanWalls(world: World, prebuilt = false) {
 /** Log a finished piece; announce when the whole wall line is closed. */
 export function builtLog(world: World, kind: BuildKind, tile: number, by: string) {
   const c = tileCenter(world.map, tile);
-  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic' || kind === 'forge' || kind === 'kiln' || kind === 'turret' || kind === 'tent' || kind === 'depot' || kind === 'nest' || kind === 'armory') {
+  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic' || kind === 'forge' || kind === 'kiln' || kind === 'refinery' || kind === 'turret' || kind === 'tent' || kind === 'depot' || kind === 'nest' || kind === 'armory') {
     log(world, { type: 'built', level: 'major', who: by, x: c.x, y: c.y, data: { project: kind } });
     return;
   }
@@ -1468,6 +1471,7 @@ export function step(world: World): void {
     mortarTick(world);
     airTick(world);
     towerModsTick(world);
+    if (state.fires?.length && state.tick % 5 === 1) firesTick(world);
     batteryTick(world);
     if (state.auto && state.tick % 240 === 200) {
       commanderRamparts(world);
@@ -1649,6 +1653,63 @@ export function nearestZombie(world: World, x: number, y: number) {
     if (d < bestD) (bestD = d), (best = i);
   }
   return best < 0 ? { z: null as Zombie | null, d: Infinity } : { z: world.state.zombies[best] as Zombie | null, d: Math.hypot(zx[best] - x, zy[best] - y) };
+}
+/**
+ * The dead a straight shot from (x1, y1) through (x2, y2) passes on its way out to `reach`, nearest first: those
+ * within `half` of the line. One pass over the position snapshot.
+ */
+export function zombiesOnLine(world: World, x1: number, y1: number, x2: number, y2: number, reach: number, half: number): Zombie[] {
+  snapZombies(world);
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+  const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+  const out: { z: Zombie; a: number }[] = [];
+  for (let i = 0; i < zN; i++) {
+    const dx = zx[i] - x1, dy = zy[i] - y1;
+    const a = dx * ux + dy * uy;
+    if (a < 0 || a > reach) continue;
+    const off = dx * uy - dy * ux;
+    if (off > half || off < -half) continue;
+    const z = world.state.zombies[i];
+    if (z.hp > 0) out.push({ z, a });
+  }
+  return out.sort((p, q) => p.a - q.a).map((o) => o.z);
+}
+/** Set the ground alight at a point for `ticks` (a fire already burning within a tile is fed instead). At most 40 burn at once. */
+export function lightFire(world: World, x: number, y: number, ticks: number, by: number) {
+  const fires = (world.state.fires ??= []);
+  const until = world.state.tick + ticks;
+  for (const f of fires) {
+    if (Math.abs(f.x - x) < TILE && Math.abs(f.y - y) < TILE) {
+      f.until = Math.max(f.until, until);
+      return;
+    }
+  }
+  if (fires.length >= 40) fires.shift();
+  fires.push({ x, y, until, by });
+}
+/** Every 5 ticks: burning ground takes 1 off everything standing within a tile of it, and the flames show. */
+function firesTick(world: World) {
+  const { state } = world;
+  state.fires = state.fires!.filter((f) => f.until > state.tick);
+  for (const f of state.fires) {
+    for (const z of zombiesWithin(world, f.x, f.y, TILE)) {
+      z.hp -= 1;
+      if (z.lastHitBy < 0 || z.hp <= 0) z.lastHitBy = f.by;
+    }
+    world.fx.burns.push({ x: f.x, y: f.y, t: state.tick });
+  }
+  if (world.fx.burns.length > 120) world.fx.burns.splice(0, world.fx.burns.length - 120);
+}
+/** The dead within `r` of a point (one pass over the position snapshot). */
+export function zombiesWithin(world: World, x: number, y: number, r: number): Zombie[] {
+  snapZombies(world);
+  const out: Zombie[] = [];
+  const rr = r * r;
+  for (let i = 0; i < zN; i++) {
+    const dx = zx[i] - x, dy = zy[i] - y;
+    if (dx * dx + dy * dy <= rr && world.state.zombies[i].hp > 0) out.push(world.state.zombies[i]);
+  }
+  return out;
 }
 let hx = new Float64Array(512), hy = new Float64Array(512), hRef: Human[] = [], hN = 0, hSrc: Human[] | null = null, hLen = -1, hTick = -1;
 /** People out on the street (indoors ones are out of the dead's reach), as they stand when the dead start acting. */
@@ -1946,7 +2007,7 @@ function actZombie(world: World, z: Zombie) {
   const { state, map, rng, flow } = world;
   if (z.hp <= 0) return;
   const stats = ZOMBIES[z.kind];
-  const speed = stats.speed * (hasSpecial(world, 'tesla') && nearTower(world, z.x, z.y) ? 0.5 : 1);
+  const speed = stats.speed * (hasSpecial(world, 'tesla') && nearTower(world, z.x, z.y) ? 0.5 : 1) * ((z.shockUntil ?? 0) > state.tick ? 0.5 : 1);
   if (z.atkCd > 0) z.atkCd--;
 
   // nearest human

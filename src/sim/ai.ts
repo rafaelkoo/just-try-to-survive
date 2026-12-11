@@ -3,7 +3,10 @@
 import { TILE } from './map';
 import { perk } from './perks';
 import { capstone } from './classes';
-import { burstCooldown, hitBonus, afterHit, silent } from './doctrine';
+import { burstCooldown, hitBonus, afterHit, silent, docLevel } from './doctrine';
+
+/** How a doctrine's shots look. */
+const DOC_BEAM: Record<string, 'pierce' | 'chainshot' | 'acid' | 'silent' | 'burst' | undefined> = { tech: 'pierce', magic: 'chainshot', bio: 'acid', stealth: 'silent', fire: 'burst' };
 import { boon, fused } from './boons';
 import { nearestWalkable, tileCenter, tileIndex, walkableTile } from './nav';
 import {
@@ -495,8 +498,10 @@ function shoot(world: World, h: Human, z: Zombie) {
   // one he aims at, and the ground there keeps burning. It runs on oil from the refineries, not on bullets;
   // with the tank dry he is back on his rifle.
   // (riflemen, and the close-quarters men, who are in among them anyway; a sniper or a medic keeps his distance)
-  const fl = (h.cls ?? 'rifle') === 'rifle' || cls.melee ? gear(state, 'flame') : 0;
-  if (fl && state.base && (state.base.oil ?? 0) >= FLAME_OIL && Math.hypot(z.x - h.x, z.y - h.y) <= FLAME_REACH) {
+  // (the fire doctrine arms them with it too: tier 1 at doctrine level 1, one more every two levels)
+  const flDoc = state.doctrine === 'fire' ? Math.min(5, 1 + Math.floor((docLevel(state) - 1) / 2)) : 0;
+  const fl = (h.cls ?? 'rifle') === 'rifle' || cls.melee ? Math.max(gear(state, 'flame'), flDoc) : 0;
+  if (fl && state.base && (state.base.oil ?? 0) >= FLAME_OIL && Math.hypot(z.x - h.x, z.y - h.y) <= (flDoc ? FLAME_REACH_DOC : FLAME_REACH)) {
     state.base.oil! -= FLAME_OIL;
     h.shootCd = Math.max(5, cls.cooldown); // (a burst, not a stream of single shots: the same pace whatever the gun)
     for (const o of zombiesWithin(world, z.x, z.y, (1 + 0.2 * fl) * TILE)) {
@@ -556,7 +561,9 @@ function shoot(world: World, h: Human, z: Zombie) {
   // (laser and arc: every soldier who fires a gun)
   const lz = gear(state, 'laser');
   const arc = gear(state, 'arc');
-  world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, sniper: h.cls === 'sniper', beam: lz ? 'laser' : undefined });
+  // (what the shot looks like says how the army fights: the doctrine's weapon, the laser rifle over everything)
+  const look = lz ? 'laser' : DOC_BEAM[state.doctrine ?? ''];
+  world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, sniper: h.cls === 'sniper', beam: look });
   if (rng.next() < cls.hit + towerHit(world, h)) {
     // 💥 field upgrade: now and then a round bursts and catches everything within a tile of the one it hit
     const bl = boon(state, 'blast');
@@ -641,6 +648,8 @@ function shoot(world: World, h: Human, z: Zombie) {
 
 /** Flamethrower: how close the target must be, and the oil one burst takes. */
 const FLAME_REACH = 3.5 * TILE;
+/** …and for an army of the fire doctrine, whose whole kit is built round it (long-nozzle units). */
+const FLAME_REACH_DOC = 5 * TILE;
 const FLAME_OIL = 0.1;
 
 const MELEE = 1.3 * TILE; // reach at close quarters

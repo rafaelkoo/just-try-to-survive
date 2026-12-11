@@ -144,6 +144,9 @@ export function afterHit(world: World, shooter: { id: number; x: number; y: numb
       world.fx.shots.push({ x1: z.x, y1: z.y, x2: o.x, y2: o.y, t: s.tick, beam: 'arc' });
       k++;
     }
+  } else if (d === 'fire') {
+    // incendiary rounds: now and then a hit sets the ground under the target alight
+    if (world.rng.next() < 0.06) lightFire(world, z.x, z.y, 30 * (facility(s, 'fire', 2) ? 2 : 1), shooter.id);
   } else if (d === 'bio') {
     z.acidUntil = s.tick + 160;
     z.acidBy = shooter.id;

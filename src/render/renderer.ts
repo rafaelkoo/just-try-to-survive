@@ -1136,16 +1136,39 @@ export class Renderer {
       if (a <= 0) continue;
       const p1 = P.project(sh.x1, sh.y1, this.gz(sh.x1, sh.y1) + 8);
       const p2 = P.project(sh.x2, sh.y2, this.gz(sh.x2, sh.y2) + 5);
-      ctx.strokeStyle = sh.beam === 'flame' ? `rgba(255,150,40,${a * 0.9})` : sh.beam === 'laser' ? `rgba(255,70,70,${a * 0.98})` : sh.beam === 'arc' ? `rgba(150,200,255,${a * 0.98})` : sh.sniper ? `rgba(120,240,255,${a * 0.98})` : sh.turret ? `rgba(255,150,70,${a * 0.95})` : `rgba(255,242,196,${a * 0.95})`;
-      ctx.lineWidth = (sh.beam === 'flame' ? 6 : sh.sniper || sh.beam === 'laser' ? 2.5 : 1.6) * Math.min(1.5, p1.s);
+      if (sh.beam === 'flame') {
+        // a flamethrower: a cone of fire widening from the nozzle, flickering, hottest at the root
+        const dx = p2.x - p1.x, dy = p2.y - p1.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        const w = (10 + 4 * Math.sin(now / 40 + sh.x1)) * Math.min(1.5, p2.s);
+        const tip = { x: p2.x + (dx / len) * 6 * p2.s, y: p2.y + (dy / len) * 6 * p2.s };
+        const g = ctx.createLinearGradient(p1.x, p1.y, tip.x, tip.y);
+        g.addColorStop(0, `rgba(255,240,170,${a})`);
+        g.addColorStop(0.35, `rgba(255,150,40,${a * 0.9})`);
+        g.addColorStop(1, `rgba(220,60,20,${a * 0.25})`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(tip.x + nx * w, tip.y + ny * w);
+        ctx.quadraticCurveTo(tip.x + (dx / len) * 5, tip.y + (dy / len) * 5, tip.x - nx * w, tip.y - ny * w);
+        ctx.closePath();
+        ctx.fill();
+        continue;
+      }
+      ctx.strokeStyle = sh.beam === 'pierce' ? `rgba(56,214,245,${a})` : sh.beam === 'chainshot' ? `rgba(200,120,255,${a})` : sh.beam === 'acid' ? `rgba(110,255,90,${a * 0.95})` : sh.beam === 'silent' ? `rgba(165,180,252,${a * 0.6})` : sh.beam === 'burst' ? `rgba(255,170,60,${a})` : sh.beam === 'laser' ? `rgba(255,70,70,${a * 0.98})` : sh.beam === 'arc' ? `rgba(150,200,255,${a * 0.98})` : sh.sniper ? `rgba(120,240,255,${a * 0.98})` : sh.turret ? `rgba(255,150,70,${a * 0.95})` : `rgba(255,242,196,${a * 0.95})`;
+      ctx.lineWidth = (sh.beam === 'pierce' || sh.beam === 'laser' || sh.sniper ? 2.5 : sh.beam === 'silent' ? 0.9 : sh.beam === 'acid' ? 2 : 1.6) * Math.min(1.5, p1.s);
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
       ctx.stroke();
-      ctx.globalAlpha = a;
-      const sz = 22 * p1.s;
-      ctx.drawImage(SPR.amber, p1.x - sz / 2, p1.y - sz / 2, sz, sz);
-      ctx.globalAlpha = 1;
+      if (sh.beam !== 'silent') {
+        // (silenced rifles show no muzzle flash)
+        ctx.globalAlpha = a;
+        const sz = 22 * p1.s;
+        ctx.drawImage(SPR.amber, p1.x - sz / 2, p1.y - sz / 2, sz, sz);
+        ctx.globalAlpha = 1;
+      }
     }
     // ground ripples (blasts, landings)
     for (const r of this.ripples) {

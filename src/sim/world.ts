@@ -390,7 +390,7 @@ export interface Gunship {
 
 export interface Fx {
   says: { id: number; text: string; t: number }[]; // what people call out (shown over their heads for a moment)
-  shots: { x1: number; y1: number; x2: number; y2: number; t: number; sniper?: boolean; turret?: boolean; beam?: 'laser' | 'arc' | 'flame' }[];
+  shots: { x1: number; y1: number; x2: number; y2: number; t: number; sniper?: boolean; turret?: boolean; beam?: 'laser' | 'arc' | 'flame' | 'pierce' | 'chainshot' | 'acid' | 'silent' | 'burst' }[];
   blasts: { x: number; y: number; t: number }[];
   /** where the dead fell, for a while (drawn as stains: the ground before a held wall fills up) */
   corpses: { x: number; y: number; t: number; big?: boolean }[];

@@ -344,6 +344,8 @@ export interface WorldState {
   boons?: Partial<Record<import('./boons').BoonId, number>>; // field upgrades taken in this run, with levels
   fusions?: import('./boons').FusionId[]; // top-level field upgrades merged with a worn piece of equipment (this run only)
   defibAt?: number; // tick the last fallen soldier was shocked back (fusion 'defib')
+  skillAuto?: boolean; // the commander uses the doctrine's active skill (setting)
+  boonAuto?: boolean; // the commander picks the field upgrades (setting)
   boonLevel?: number; // battle levels reached (each one offered a choice)
   boonPick?: { t: number; options: string[] }; // …and the choice of three waiting
   lootTier?: number; // the tier of the equipment reward already taken for this run (the result sheet offers one by days survived)

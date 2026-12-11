@@ -362,7 +362,8 @@ export function useSkill(world: World): string | null {
 /** Commander (auto-command): uses the skill when the dead are thick at the walls. Every 30 ticks. */
 export function commanderSkill(world: World) {
   const s = world.state;
-  if (!s.auto || !s.doctrine || !s.base || skillProblem(world)) return;
+  // (the player's setting; left unset, it follows auto-command)
+  if (!(s.skillAuto ?? s.auto) || !s.doctrine || !s.base || skillProblem(world)) return;
   // the dead thick against the wall (a sample of the line), or inside it
   const line = s.barricades.filter((b) => b.hp > 0 && !b.old);
   let near = 0;

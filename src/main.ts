@@ -64,7 +64,7 @@ import { CLASSES, ELITE, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_LEVELS
 import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map';
 import { getRealMap, getRealMapAt, placeName, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
 import { DOCTRINES, DOC_LEVELS, DoctrineId, docLevelOf, chooseDoctrine, doctrine, docLevel, needsCore, skillProblem, skillCd, useSkill } from './sim/doctrine';
-import { boon, boonOf, boonKills, takeBoon, FUSIONS, fusionsFor, fused, fuseAt } from './sim/boons';
+import { commanderBoon, boon, boonOf, boonKills, takeBoon, FUSIONS, fusionsFor, fused, fuseAt } from './sim/boons';
 import { PERKS, PERK_COST, MAX_PERK, PERK_CAT, PERK_LEVELS } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
 import { foodPerDay, buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, wallMax, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, moveTurret, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
@@ -223,7 +223,7 @@ function updateTopbar() {
       sb.classList.remove('hidden');
       const why = skillProblem(world);
       const left = (s.skillAt ?? -99999) + skillCd(s) - s.tick;
-      const txt = `${d.skill.label}\n${left > 0 ? `${Math.ceil(left / 60)}h` : d.skill.cost ? `${d.res.split(' ')[0]}${d.skill.cost}` : '可以用'}`;
+      const txt = `${d.skill.label}\n${left > 0 ? `${Math.ceil(left / 60)}h` : d.skill.cost ? `${d.res.split(' ')[0]}${d.skill.cost}` : '可以用'}${s.skillAuto ?? true ? ' 🤖' : ''}`;
       if (sb.dataset.t !== txt) (sb.dataset.t = txt), (sb.textContent = txt);
       sb.classList.toggle('cool', !!why);
       sb.style.borderColor = d.color;
@@ -327,10 +327,12 @@ function frame(now: number) {
   // a radio call: stop the clock and ask (unless the commander takes the calls)
   if (world.state.phase === 'play' && !menuOpen) {
     world.state.radioAuto = !!settings.radioAuto;
+    world.state.boonAuto = !!settings.boonAuto;
+    world.state.skillAuto = settings.skillAuto ?? true;
     const ev = world.state.event;
     if (ev && !settings.radioAuto && ev.tick !== eventShown) showEvent();
     else if (world.state.base && !world.state.doctrine && !document.querySelector('.sheet')) showDoctrines();
-    else if (world.state.boonPick && !document.querySelector('.sheet')) showBoons();
+    else if (world.state.boonPick && !settings.boonAuto && !document.querySelector('.sheet')) showBoons();
   }
 
   if (selectedId >= 0 && now - lastPanel > 250) {
@@ -1197,7 +1199,17 @@ function showBoons() {
       // (what it will merge into at the top level, with the piece the commander is wearing)
       const merge = fusionsFor(s, b.id).filter((f) => !fused(s, f.id)).map((f) => (lv + 1 >= fuseAt(b) ? `\n✨ 即刻同${gearOf(f.gear)?.label ?? ''}融合：${f.label}（${f.desc}）` : `\n✨ ${b.max ? `滿 ${b.max} 級` : `揀夠 ${fuseAt(b)} 次`}會同${gearOf(f.gear)?.label ?? ''}融合成${f.label}`)).join('');
       return { label: (b.max ? `${b.label}　Lv ${lv} → ${lv + 1}：${b.stat(lv + 1)}` : `${b.label}：${b.stat(1)}`) + merge, onClick: () => done(id) };
-    }),
+    }).concat([
+      {
+        label: '🤖 以後交畀指揮官揀（設定可以改返）',
+        onClick: () => {
+          settings.boonAuto = true;
+          s.boonAuto = true;
+          void saveSettings(settings);
+          done(commanderBoon(world, pick.options));
+        },
+      } as { label: string; onClick: () => void },
+    ]),
   );
 }
 
@@ -1943,6 +1955,26 @@ function openMenu() {
         { label: '繼續', primary: true, onClick: resume },
         { label: '⭐ 指揮官裝備', onClick: () => showGear(() => openMenuAfter(resume)) },
         { label: '❔ 點樣玩', onClick: () => showHelp(() => openMenuAfter(resume)) },
+        {
+          label: `🏳 流派主動技：${settings.skillAuto ?? true ? '🤖 指揮官自動用' : '🙋 自己撳'}`,
+          onClick: () => {
+            settings.skillAuto = !(settings.skillAuto ?? true);
+            world.state.skillAuto = settings.skillAuto;
+            void saveSettings(settings);
+            hud.toast(settings.skillAuto ? '喪屍逼到城牆，指揮官會自己用主動技' : '主動技只會喺你撳掣先用');
+            openMenuAfter(resume);
+          },
+        },
+        {
+          label: `⬆ 戰場強化：${settings.boonAuto ? '🤖 指揮官揀' : '🙋 自己揀'}`,
+          onClick: () => {
+            settings.boonAuto = !settings.boonAuto;
+            world.state.boonAuto = !!settings.boonAuto;
+            void saveSettings(settings);
+            hud.toast(settings.boonAuto ? '升級時指揮官會自己揀（優先湊融合技，再睇據點缺乜）' : '升級時會彈出三揀一畀你揀');
+            openMenuAfter(resume);
+          },
+        },
         {
           label: `畫面：${settings.fps} fps`,
           onClick: () => {

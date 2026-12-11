@@ -92,6 +92,8 @@ export interface Settings {
   dark: number; // night darkness 0–1
   weather: boolean; // rain, storms and lightning
   radioAuto?: boolean; // the commander answers the radio calls
+  boonAuto?: boolean; // the commander picks the field upgrades
+  skillAuto?: boolean; // the commander uses the doctrine's skill (unset: on)
 }
 
 export const DEFAULT_SETTINGS: Settings = { fps: 30, debug: false, auto: true, view: 'drone3d', dark: 0.88, weather: true };

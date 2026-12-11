@@ -70,7 +70,8 @@ export function boonTick(world: World) {
   const { state, rng } = world;
   if (!state.base) return;
   if (state.boonPick) {
-    if (state.tick - state.boonPick.t >= BOON_WAIT) takeBoon(world, state.boonPick.options[0]);
+    // the commander picks: at once when the player has left it to him, otherwise if nobody chose in time
+    if (state.boonAuto || state.tick - state.boonPick.t >= BOON_WAIT) takeBoon(world, commanderBoon(world, state.boonPick.options));
     return;
   }
   // (a run saved before these existed, already thousands of kills in: five levels to catch up on, not sixty)
@@ -145,4 +146,34 @@ export function fusionTick(world: World) {
       world.fx.blasts.push({ x: best.x, y: best.y, t: state.tick });
     }
   }
+}
+
+/**
+ * The commander's pick among the offered field upgrades. In order: one that completes a fusion with a piece he is
+ * wearing; then what the base is short of right now (walls down → thicker walls; men hurt → mending / toughness;
+ * turrets wrecked → overclock; few soldiers → recruits); then whatever is furthest along towards a fusion or its
+ * top level (finishing one beats starting three); the firing upgrades as the default.
+ */
+export function commanderBoon(world: World, options: string[]): string {
+  const s = world.state;
+  const sol = soldiers(s);
+  const down = s.barricades.filter((b) => !b.old && b.hp <= 0).length;
+  const hurt = sol.filter((h) => h.hp < 0.5).length;
+  const score = (id: string) => {
+    const b = boonOf(id);
+    if (!b) return -1;
+    const lv = boon(s, b.id);
+    let v = 0;
+    const fus = fusionsFor(s, b.id).filter((f) => !fused(s, f.id));
+    if (fus.length) v += lv + 1 >= fuseAt(b) ? 10 : 2 + lv; // (the one that makes the fusion now, above all)
+    if (b.id === 'walls' && down >= 2) v += 3;
+    if ((b.id === 'mend' || b.id === 'hide') && hurt >= Math.max(3, sol.length / 6)) v += 3;
+    if (b.id === 'turrets' && (s.base?.turrets ?? []).some((t) => t.hp <= 0)) v += 2;
+    if (b.id === 'recruits' && sol.length < 12) v += 3;
+    if (b.id === 'harvest' && s.base && (s.stock[s.base.place]?.food ?? 99) < 10) v += 2;
+    if (b.id === 'rapid' || b.id === 'aim') v += 1;
+    v += 0.3 * lv; // (carry on with what is already going)
+    return v;
+  };
+  return options.reduce((best, id) => (score(id) > score(best) ? id : best), options[0]);
 }

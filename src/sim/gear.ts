@@ -2,7 +2,8 @@
 // Each piece does two things — a plain bonus that grows with its tier (the piece's tier rises as the commander
 // gains levels past the one that unlocked it), and a script: one way the commander or his men behave differently
 // for as long as it is carried. Slots: one at level 1, one more at levels 2, 4, 6, 8 and 10 (six). Tiers I–V are
-// bought with medals, piece by piece.
+// bought with medals, piece by piece — or won: holding out to certain days of a run brings a choice of three pieces
+// at a set tier (LOOT). The commander has to be senior enough for a tier before it counts (TIER_LEVEL).
 import type { WorldState } from './world';
 
 /** All-time medals needed for each level (index 0 = level 1). */
@@ -22,6 +23,17 @@ export const gearSlots = (level: number) => SLOT_LEVELS.filter((l) => level >= l
 export const GEAR_MAX = 5;
 export const GEAR_COST = [0, 40, 80, 150, 250];
 export const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+/** Commander level needed before a piece works at each tier (index = tier). Below it the piece works at the tier he can handle. */
+export const TIER_LEVEL = [0, 1, 3, 5, 7, 9];
+export const tierCap = (level: number) => TIER_LEVEL.filter((l) => level >= l).length - 1;
+/**
+ * Spoils for holding out: on reaching these days of a run the player is offered three pieces at the tier beside
+ * it and keeps one. After the list runs out, another tier-V choice every 50 days.
+ */
+export const LOOT: [day: number, tier: number][] = [[10, 2], [20, 3], [35, 3], [50, 4], [75, 4], [100, 5]];
+export const lootAt = (n: number): [number, number] => (n < LOOT.length ? LOOT[n] : [100 + 50 * (n - LOOT.length + 1), 5]);
+/** Medals instead, when the piece offered is already held at that tier or better. */
+export const lootMedals = (tier: number) => 30 * tier;
 
 export type GearId = 'scope' | 'plans' | 'ironwall' | 'focus' | 'radio' | 'laser' | 'arc' | 'flame';
 export interface Gear {
@@ -46,7 +58,9 @@ export const gearOf = (id: string) => GEAR.find((g) => g.id === id);
 /** The tier a piece had under the old rule (it rose with the commander's level, III at most): what a saved shop starts from. */
 export const oldTier = (level: number, g: Gear) => (level < g.level ? 0 : Math.min(3, 1 + Math.floor((level - g.level) / 2)));
 /** A piece's tier: 0 while the commander's level has not unlocked it, otherwise what has been bought (I to start with). */
-export const gearTier = (level: number, g: Gear, bought?: Partial<Record<string, number>>) => (level < g.level ? 0 : Math.max(1, Math.min(GEAR_MAX, bought?.[g.id] ?? 1)));
+export const gearTier = (level: number, g: Gear, bought?: Partial<Record<string, number>>) => (level < g.level ? 0 : Math.max(1, Math.min(GEAR_MAX, tierCap(level), bought?.[g.id] ?? 1)));
+/** The tier held (bought or won), whatever the commander's level makes of it. */
+export const heldTier = (g: Gear, bought?: Partial<Record<string, number>>) => Math.max(1, Math.min(GEAR_MAX, bought?.[g.id] ?? 1));
 /** What goes into a run: the equipped pieces (as many as there are slots) with their tiers. */
 export function loadout(earned: number, equipped: string[] | undefined, bought?: Partial<Record<string, number>>): Partial<Record<GearId, number>> {
   const lv = commanderLevel(earned);

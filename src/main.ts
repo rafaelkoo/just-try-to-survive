@@ -50,7 +50,7 @@ import {
 } from './sim/world';
 import { LogEvent } from './sim/log';
 import { Renderer, SKINS, SKIN_COST } from './render/renderer';
-import { GEAR, CMD_LEVELS, CMD_MAX, commanderLevel, toNextLevel, gearSlots, gearOf, gearTier, loadout, SLOT_LEVELS, GEAR_MAX, GEAR_COST, ROMAN } from './sim/gear';
+import { GEAR, CMD_LEVELS, CMD_MAX, commanderLevel, toNextLevel, gearSlots, gearOf, gearTier, loadout, SLOT_LEVELS, GEAR_MAX, GEAR_COST, ROMAN, TIER_LEVEL, tierCap, heldTier, lootAt, lootMedals } from './sim/gear';
 import { MAP_THUMB, EMBLEM, BANNER, art } from './ui/art';
 import { TURRET_MOD, TurretMod, turretModProblem, refitTurret } from './sim/turrets';
 import { SPECIALS, fortressOn, specialProblem, buySpecial, rampartsLeft, rampartsOrdered, orderRamparts, reinforceCost, reinforceProblem, callReinforcement, AIR, airCost, airProblem, buyAir, TOWER_MOD, TowerMod, towerModProblem, refitTower } from './sim/fortress';
@@ -300,6 +300,7 @@ function frame(now: number) {
     world.state.radioAuto = !!settings.radioAuto;
     const ev = world.state.event;
     if (ev && !settings.radioAuto && ev.tick !== eventShown) showEvent();
+    else if (world.state.loot && !document.querySelector('.sheet')) showLoot();
   }
 
   if (selectedId >= 0 && now - lastPanel > 250) {
@@ -1097,6 +1098,44 @@ function liberateText() {
 
 let eventShown = -1;
 /** A radio call from one of the other groups: the game waits while the player answers. */
+/** Spoils for holding out: three pieces at the tier that day brings; the player keeps one (it cannot be skipped). */
+function showLoot() {
+  const loot = world.state.loot!;
+  const lv = commanderLevel(meta.earned);
+  menuOpen = true;
+  const take = (id: string) => {
+    const g = gearOf(id)!;
+    const had = heldTier(g, meta.gearLv);
+    if (had >= loot.tier) {
+      meta.medals += lootMedals(loot.tier);
+      meta.earned += lootMedals(loot.tier);
+      hud.toast(`🎖 +${lootMedals(loot.tier)} 勳章`);
+    } else {
+      meta.gearLv = { ...(meta.gearLv ?? {}), [g.id]: loot.tier };
+      // worn in this run already: it works at the new tier from now (as far as the commander's level allows)
+      if (world.state.gear?.[g.id]) world.state.gear[g.id] = gearTier(lv, g, meta.gearLv);
+      hud.toast(`${g.label} 升到 ${ROMAN[loot.tier]} 階`);
+    }
+    void saveMeta(meta);
+    world.state.loot = undefined;
+    menuOpen = false;
+    dirty = true;
+    updateTopbar();
+  };
+  const [nextDay, nextTier] = lootAt(world.state.lootTaken ?? 0);
+  hud.sheet(
+    `🎁 守到第 ${loot.day} 日：戰利品`,
+    `三件 ${ROMAN[loot.tier]} 階裝備，揀一件留低（永久）。指揮官要 Lv ${TIER_LEVEL[loot.tier]} 先用得盡 ${ROMAN[loot.tier]} 階，你而家 Lv ${lv}。\n下一次：守到第 ${nextDay} 日，${ROMAN[nextTier]} 階。`,
+    loot.options.map((id) => {
+      const g = gearOf(id)!;
+      const had = heldTier(g, meta.gearLv);
+      const locked = lv < g.level;
+      const note = had >= loot.tier ? `已經有 ${ROMAN[had]} 階 → 換 🎖${lootMedals(loot.tier)}` : `${ROMAN[had]} → ${ROMAN[loot.tier]} 階：${g.stat(loot.tier)}${locked ? `（指揮官 Lv ${g.level} 先裝備得）` : lv < TIER_LEVEL[loot.tier] ? `（而家只用到 ${ROMAN[tierCap(lv)]} 階）` : ''}`;
+      return { label: `${g.label}　${note}`, onClick: () => take(id) };
+    }),
+  );
+}
+
 function showEvent() {
   const ev = world.state.event!;
   eventShown = ev.tick;
@@ -1634,24 +1673,26 @@ function openShop(after: () => void) {
       const fill = el('i');
       fill.style.width = `${lv >= CMD_MAX ? 100 : Math.round(((meta.earned - from) / Math.max(1, to - from)) * 100)}%`;
       bar.append(fill);
-      card.append(el('b', undefined, `指揮官 Lv ${lv}`), el('span', 'muted', lv >= CMD_MAX ? '已經最高級' : `再攞 ${next} 個勳章升 Lv ${lv + 1}（累積 ${meta.earned}）`), bar, el('span', 'muted', `裝備位 ${worn.length}/${slots}${slots < SLOT_LEVELS.length ? `（Lv ${SLOT_LEVELS[slots]} 多一個，最多 ${SLOT_LEVELS.length} 個）` : ''}　· 每件裝備可以用勳章升階，最高 ${ROMAN[GEAR_MAX]} 階`));
+      card.append(el('b', undefined, `指揮官 Lv ${lv}`), el('span', 'muted', lv >= CMD_MAX ? '已經最高級' : `再攞 ${next} 個勳章升 Lv ${lv + 1}（累積 ${meta.earned}）`), bar, el('span', 'muted', `裝備位 ${worn.length}/${slots}${slots < SLOT_LEVELS.length ? `（Lv ${SLOT_LEVELS[slots]} 多一個，最多 ${SLOT_LEVELS.length} 個）` : ''}　· 每件裝備可以用勳章升階或者守城攞戰利品，最高 ${ROMAN[GEAR_MAX]} 階；而家等級用到 ${ROMAN[tierCap(lv)]} 階`));
       box.append(card);
       for (const g of GEAR) {
         const tier = gearTier(lv, g, meta.gearLv);
+        const held = heldTier(g, meta.gearLv); // (may be above what the commander's level can use yet)
         const on = worn.includes(g.id);
         const full = !on && worn.length >= slots;
-        const cost = GEAR_COST[tier] ?? 0;
+        const cost = GEAR_COST[held] ?? 0;
         const desc = tier
-          ? `而家 ${ROMAN[tier]} 階：${g.stat(tier)}${tier < GEAR_MAX ? `\n➡ ${ROMAN[tier + 1]} 階：${g.stat(tier + 1)}` : ''}\n指揮方式：${g.script}`
+          ? `而家 ${ROMAN[tier]} 階：${g.stat(tier)}${held > tier ? `\n🔒 有 ${ROMAN[held]} 階，指揮官要 Lv ${TIER_LEVEL[held]} 先用得盡` : ''}${held < GEAR_MAX ? `\n➡ ${ROMAN[held + 1]} 階：${g.stat(held + 1)}（指揮官 Lv ${TIER_LEVEL[held + 1]}）` : ''}\n指揮方式：${g.script}`
           : `指揮官 Lv ${g.level} 解鎖。${g.stat(1)}。指揮方式：${g.script}`;
         row(g.label, tier ? (on ? `裝備緊 ${ROMAN[tier]}` : `${ROMAN[tier]} 階`) : '未解鎖', desc, !tier ? `Lv ${g.level}` : on ? '卸下' : full ? '冇位' : '裝備', !tier || full, () => {
           meta.equip = on ? worn.filter((x) => x !== g.id) : [...worn, g.id];
-        }, undefined, !tier ? undefined : tier >= GEAR_MAX ? { label: '✅ 滿階', disabled: true, buy: () => undefined } : { label: `⬆ ${ROMAN[tier + 1]} 階 🎖${cost}`, disabled: meta.medals < cost, buy: () => {
+        }, undefined, !tier ? undefined : held >= GEAR_MAX ? { label: '✅ 滿階', disabled: true, buy: () => undefined } : { label: `⬆ ${ROMAN[held + 1]} 階 🎖${cost}`, disabled: meta.medals < cost, buy: () => {
           meta.medals -= cost;
-          meta.gearLv = { ...(meta.gearLv ?? {}), [g.id]: tier + 1 };
-          hud.toast(`${g.label} 升到 ${ROMAN[tier + 1]} 階：${g.stat(tier + 1)}（下一局生效）`);
+          meta.gearLv = { ...(meta.gearLv ?? {}), [g.id]: held + 1 };
+          hud.toast(`${g.label} 升到 ${ROMAN[held + 1]} 階${lv < TIER_LEVEL[held + 1] ? `（指揮官 Lv ${TIER_LEVEL[held + 1]} 先用得盡）` : `：${g.stat(held + 1)}`}（下一局生效）`);
         } });
       }
+      box.append(el('div', 'muted', `🎁 戰利品：一局守到第 10 / 20 / 35 / 50 / 75 / 100 日，各有三件裝備揀一件（II / III / III / IV / IV / V 階），之後每 50 日一次 V 階。`));
     } else if (shopTab === 'class') {
       for (const c of ALL) {
         const name = `${CLASSES[c].icon} ${CLASSES[c].label}`;

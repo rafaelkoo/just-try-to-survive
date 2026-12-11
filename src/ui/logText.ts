@@ -81,6 +81,8 @@ export function logText(e: LogEvent): string {
       return `📡 ${Number(d.night) > 0 ? `攻防戰第 ${d.night} 晚：` : '偵察報告：'}${d.side ? `${d.side}面` : '四面八方'}有約 ${d.n} 隻喪屍集結緊，${d.hours} 個鐘後到`;
     case 'elite':
       return `🎖 ${e.who} 換裝做${ELITE[d.cls as SoldierClass].label}`;
+    case 'loot':
+      return `🎁 守到第 ${d.day} 日！戰利品：三件 ${['', 'I', 'II', 'III', 'IV', 'V'][Number(d.tier)]} 階裝備揀一件`;
     case 'tier':
       return d.kind === 'charger' ? '⚠️ 新品種：衝鋒屍！跑得快、血厚、打牆重手' : '⚠️ 新品種：裝甲屍！要幾槍先打得死，之後會愈嚟愈多';
     case 'siege':

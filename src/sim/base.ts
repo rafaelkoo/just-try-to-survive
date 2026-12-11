@@ -11,7 +11,8 @@ import type { Place } from './map';
 import { walkableTile } from './nav';
 import { tileCenter, tileIndex } from './nav';
 import type { World, Human, Base } from './world';
-import { log, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
+import { log, rankOfSoldier, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
+import { ELITE_COST } from './classes';
 import { perk } from './perks';
 import { supplyTargets, selfFed } from './supply';
 import { gear } from './gear';
@@ -25,7 +26,7 @@ import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_
 import { annexCandidates, towerSite, facilitySite, freeRoom, freeRooms, placeOfTile, workSpot, INDOOR, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
 export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train' | 'supply' | 'mats' | 'research' | 'metal' | 'brick';
-export type Project = 'exo' | 'mech' | 'battery' | 'plate' | 'walls2' | 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'forge' | 'kiln' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3' | 'tent' | 'tent2' | 'nest' | 'nest2' | 'armory' | 'armor' | 'mags' | 'ap' | 'kitchen' | 'bunks' | 'gates' | 'range' | 'fort' | 'arms';
+export type Project = 'elite' | 'exo' | 'mech' | 'battery' | 'plate' | 'walls2' | 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'forge' | 'kiln' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3' | 'tent' | 'tent2' | 'nest' | 'nest2' | 'armory' | 'armor' | 'mags' | 'ap' | 'kitchen' | 'bunks' | 'gates' | 'range' | 'fort' | 'arms';
 
 export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫 整子彈', build: '🔨 起嘢 / 修路障', med: '⛑ 整藥', train: '🪖 受訓做民兵', supply: '🎒 送彈藥', mats: '🪵 做建材', research: '🔬 研究', metal: '🔩 煉金屬', brick: '🧱 燒磚' };
 
@@ -49,6 +50,7 @@ export const PROJECTS: Record<Project, { label: string; cost: number; desc: stri
   nest2: { label: '🎯 狙擊點升級', cost: 20, desc: '所有狙擊點：射程再 +2 格、命中再 +10%' },
   armory: { label: '🛡 軍械庫', cost: 12, desc: '平民去起。起好之後可以研究步兵裝備（防彈衣、擴大彈匣、穿甲彈）' },
   armor: { label: '🦺 防彈衣', cost: 15, desc: '步兵受傷少 25%' },
+  elite: { label: '🎖 精銳換裝', cost: 60, desc: `有軍階（殺敵 30）嘅兵逐個換裝做重型版本，每個 🔩${ELITE_COST}：步兵 → 機槍手、狙擊手 → 重狙手、醫護兵 → 軍醫、工程兵 → 戰鬥工兵、近戰兵 → 重甲兵（要軍械庫）` },
   exo: { label: '🦿 外骨骼', cost: 40, desc: '所有兵：受傷少 15%、命中 +5%（要軍械庫）' },
   battery: { label: '🛰 重型迫擊炮陣地', cost: 150, desc: '每局一座：每 5 個鐘頭向全城最密嗰堆喪屍開一炮（3 格內 6 點傷），每炮用 2 份彈藥' },
   mech: { label: '🦾 機械裝甲', cost: 80, desc: '所有兵：受傷再少 25%、每槍傷害 +1、爆炸屍只炸到三成（要外骨骼）' },
@@ -86,7 +88,7 @@ export const crowdFactor = (world: World, civs: number) => {
 /** Each extra block costs more: 15, 25, 35… materials (walls on the new line cost extra). */
 export const projectCost = (world: World, p: Project) =>
   p === 'annex' ? Math.round((15 + 10 * Math.min(15, owned(world) - 1)) * (1 - 0.12 * perk(world.state.perks, 'expand'))) : RESEARCH.includes(p) ? Math.round(PROJECTS[p].cost * (1 - 0.12 * perk(world.state.perks, 'armory'))) : p === 'fort' || p === 'arms' || p === 'plate' ? Math.round(PROJECTS[p].cost * (1 + 0.5 * repeatLevel(world, p))) : PROJECTS[p].cost;
-const RESEARCH: Project[] = ['armor', 'mags', 'ap', 'exo', 'mech', 'battery'];
+const RESEARCH: Project[] = ['armor', 'mags', 'ap', 'elite', 'exo', 'mech', 'battery'];
 
 /** Metal and bricks a project needs on top of its wood (wood is PROJECTS[p].cost). */
 export const EXTRA: Partial<Record<Project, { metal?: number; brick?: number }>> = {
@@ -97,6 +99,7 @@ export const EXTRA: Partial<Record<Project, { metal?: number; brick?: number }>>
   nest2: { metal: 3 },
   armory: { metal: 4 },
   armor: { metal: 5 },
+  elite: { metal: 80 },
   exo: { metal: 60 },
   mech: { metal: 200, brick: 60 },
   battery: { metal: 250, brick: 80 },
@@ -952,6 +955,7 @@ function buildOrder(world: World) {
       mags: 0.5,
       ap: 0.45,
       // heavy gear: once the walls are up and there is metal well beyond what it costs
+      elite: lineDone && base.metal! > 130 ? 0.6 : 0,
       exo: lineDone && base.metal! > 90 ? 0.55 : 0,
       mech: lineDone && base.metal! > 260 ? 0.55 : 0,
       battery: lineDone && base.metal! > 320 && state.stock[base.place].ammo > 30 ? 0.5 : 0,
@@ -1332,3 +1336,20 @@ export function queueOrder(world: World, p: Project): boolean {
 }
 
 export { available as availableProjects };
+
+/**
+ * Mid-game re-equipment: with the 'elite' research done, soldiers who have earned a stripe are turned into the heavy
+ * version of their class, two at a time, for metal each. Most kills first.
+ */
+export function reequip(world: World) {
+  const { state } = world;
+  const base = state.base;
+  if (!base?.facilities?.includes('elite') || (base.metal ?? 0) < ELITE_COST) return;
+  const due = state.humans.filter((h) => h.kind === 'soldier' && !h.elite && h.hp > 0 && rankOfSoldier(h) >= 1).sort((a, b) => b.kills - a.kills);
+  for (const h of due.slice(0, 2)) {
+    if ((base.metal ?? 0) < ELITE_COST) break;
+    base.metal = (base.metal ?? 0) - ELITE_COST;
+    h.elite = true;
+    log(world, { type: 'elite', level: 'minor', who: h.name, x: h.x, y: h.y, data: { cls: h.cls ?? 'rifle' } });
+  }
+}

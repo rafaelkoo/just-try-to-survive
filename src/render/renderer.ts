@@ -2208,6 +2208,11 @@ export class Renderer {
     ctx.beginPath(); ctx.arc(head.x, head.y, 4.8 * head.s, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = (SKINS[this.skin] ?? SKINS.default).core[h.cls ?? 'rifle'];
     ctx.beginPath(); ctx.arc(head.x, head.y, 3.3 * head.s, 0, Math.PI * 2); ctx.fill();
+    if (h.elite) {
+      // re-equipped: a bright pip on the figure
+      ctx.fillStyle = '#ffd76a';
+      ctx.beginPath(); ctx.arc(head.x, head.y, 1.5 * head.s, 0, Math.PI * 2); ctx.fill();
+    }
     if (leader) {
       ctx.strokeStyle = '#e8c35a';
       ctx.lineWidth = 1.6;

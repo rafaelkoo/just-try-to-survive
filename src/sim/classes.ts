@@ -128,6 +128,20 @@ export const UPGRADE_DESC: Record<SoldierClass, string> = {
   warrior: '每級：命中 +3%、畀咬再少 5% 傷',
 };
 
+/**
+ * Mid-game re-equipment (armoury research 'elite'): a soldier who has earned his first stripe is turned into the
+ * heavy version of his class. What each one gains is in world.ts `statsOf`.
+ */
+export const ELITE: Record<SoldierClass, { label: string; icon: string; desc: string }> = {
+  rifle: { label: '機槍手', icon: '🪖', desc: '射速 2.5 倍、每發慳四成彈藥、命中 −8%' },
+  sniper: { label: '重狙手', icon: '🎯', desc: '傷害 +3、射程 +1 格' },
+  medic: { label: '軍醫', icon: '⛑', desc: '醫人多 +25%、命中 +10%' },
+  engineer: { label: '戰鬥工兵', icon: '🔧', desc: '維修快 50%、傷害 +1' },
+  warrior: { label: '重甲兵', icon: '⚔️', desc: '畀咬再少 15%、傷害 +1' },
+};
+/** Metal to re-equip one soldier. */
+export const ELITE_COST = 12;
+
 export type Upgrades = Partial<Record<SoldierClass, number>>;
 
 /** Class stats with this run's upgrades applied. */

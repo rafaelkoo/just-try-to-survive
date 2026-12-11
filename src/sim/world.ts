@@ -8,7 +8,7 @@ import { decideSoldier, actSoldier } from './ai';
 import { autoCommand } from './commander';
 import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads';
 import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedStats } from './classes';
-import { Job, Project, baseTick, assignJobs, fitOutRooms, advanceTurrets, planDepots, salvageTick, normaliseBase, wallMax, towerAt } from './base';
+import { Job, Project, reequip, baseTick, assignJobs, fitOutRooms, advanceTurrets, planDepots, salvageTick, normaliseBase, wallMax, towerAt } from './base';
 import { Skill, SKILLS, MILITIA_HIT_PENALTY } from './skills';
 import { Perks, perk } from './perks';
 import type { TechId } from './research';
@@ -124,6 +124,7 @@ export interface Human {
   job?: Job; // civilian working in the base
   skill?: Skill; // what they did before the outbreak (civilians, and militia who were civilians)
   trainDone?: number; // tick militia training finishes
+  elite?: boolean; // re-equipped as the heavy version of his class (ELITE)
   militia?: boolean; // a civilian who was trained to fight
   site?: number; // tile of the farm / workshop / clinic they work at (-1 / undefined: none)
   jobLock?: Job; // the player pinned this person to a job
@@ -979,6 +980,14 @@ export const statsOf = (world: World, h: Human) => {
   if (h.militia && !world.state.base?.facilities?.includes('range')) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
   if (hasTech(world, 'powder')) st.hit += 0.05;
   st.hit += 0.02 * (world.state.base?.arms ?? 0);
+  if (h.elite) {
+    const c = h.cls ?? 'rifle';
+    if (c === 'rifle') (st.cooldown = Math.max(2, Math.round(st.cooldown * 0.4))), (st.ammoPerShot *= 0.6), (st.hit -= 0.08);
+    else if (c === 'sniper') (st.damage += 3), (st.range += TILE);
+    else if (c === 'medic') (st.healBonus += 0.25), (st.hit += 0.1);
+    else if (c === 'engineer') (st.repair *= 1.5), (st.damage += 1);
+    else (st.armor = Math.min(0.85, st.armor + 0.15)), (st.damage += 1);
+  }
   if (h.kind === 'soldier') {
     // heavy gear from the armoury: every soldier
     const g = world.state.base?.facilities ?? [];
@@ -1473,6 +1482,7 @@ export function step(world: World): void {
     if (state.tick % 30 === 7) dropOldWalls(world);
     if (state.tick % 240 === 160) commanderBuilds(world, freeRoom(world) >= 0);
     if (state.tick % 30 === 7) fundOrders(world);
+    if (state.tick % 30 === 19) reequip(world);
   }
 
   landDrops(world);

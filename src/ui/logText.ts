@@ -3,7 +3,7 @@ import { LogEvent } from '../sim/log';
 import { gameClock } from '../sim/world';
 import { NEED_LABEL } from '../sim/ai';
 import { ROLE_LABEL, Role } from '../sim/squads';
-import { CLASSES, SoldierClass } from '../sim/classes';
+import { CLASSES, ELITE, SoldierClass } from '../sim/classes';
 import { PROJECTS, Project, JOB_LABEL, Job } from '../sim/base';
 import { SPECIALS } from '../sim/fortress';
 import { SKILL_LABEL, Skill } from '../sim/skills';
@@ -79,6 +79,8 @@ export function logText(e: LogEvent): string {
     case 'incoming':
       if (d.side2) return `📡 攻防戰第 ${d.night} 晚・大攻勢！約 ${d.n} 隻喪屍分兩路，由${d.side}面同${d.side2}面夾攻，${d.hours} 個鐘後到`;
       return `📡 ${Number(d.night) > 0 ? `攻防戰第 ${d.night} 晚：` : '偵察報告：'}${d.side ? `${d.side}面` : '四面八方'}有約 ${d.n} 隻喪屍集結緊，${d.hours} 個鐘後到`;
+    case 'elite':
+      return `🎖 ${e.who} 換裝做${ELITE[d.cls as SoldierClass].label}`;
     case 'tier':
       return d.kind === 'charger' ? '⚠️ 新品種：衝鋒屍！跑得快、血厚、打牆重手' : '⚠️ 新品種：裝甲屍！要幾槍先打得死，之後會愈嚟愈多';
     case 'siege':

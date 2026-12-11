@@ -114,6 +114,7 @@ export function logText(e: LogEvent): string {
     case 'founding':
       return `🔨 ${e.who} 決定喺${d.place}起據點，開始搬嘢封路`;
     case 'special':
+      if (d.id === 'air') return '🚁 一架武裝直升機到位：會自己飛去最多喪屍嘅地方由上面掃射';
       if (d.id === 'reinforce') return '🪖 用防守點數叫咗援軍：一個步兵空降緊去主門口';
       if (d.id === 'rampartDone') return `🏯 城牆起好：${d.n} 段，士兵可以企喺牆邊守`;
       if (d.id === 'rampart') return `🏯 落單起城牆：${d.n} 段路障改建（每段 🪵6 🧱4）`;

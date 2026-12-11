@@ -19,7 +19,7 @@ import type { Expedition } from './expedition';
 import { initInfested, infestTick, shelterFor } from './infest';
 import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
 import { runnerStep, soldierFeedTick } from './supply';
-import { earnKill, earnDawn, hasSpecial, nearTower, onRampart, mortarTick, commanderRamparts, commanderSpecials, legacyRampart } from './fortress';
+import { earnKill, earnDawn, hasSpecial, nearTower, onRampart, mortarTick, airTick, commanderRamparts, commanderSpecials, legacyRampart } from './fortress';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
 import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, dropOldWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage, workSpot, freeRoom } from './territory';
 
@@ -201,6 +201,7 @@ export interface Base {
   arms?: number; // 🔫 heavy weapons issued (repeatable project): +2% hit each
   points?: number; // ⭐ defence points earned beating hordes off once the district is freed / in endless mode
   reinforced?: number; // men called in with defence points so far (each makes the next dearer)
+  air?: Gunship[]; // helicopters bought with defence points (fortress.ts)
   specials?: import('./fortress').Special[]; // special upgrades bought with them
   plate?: number; // 🦾 armour plating added (repeatable, needs mech armour): bites hurt 5% less each time, on top of everything
   scrap?: number; // workshop scrap towards the next metal
@@ -328,6 +329,18 @@ export interface WorldState {
 }
 
 /** Things that only exist for drawing (not saved). */
+/** A gunship: flies to the thickest knot of the dead near the zone and rakes it from above. */
+export interface Gunship {
+  x: number;
+  y: number;
+  px: number; // where it was a tick ago (drawn in between)
+  py: number;
+  a: number; // heading, radians
+  cd: number; // ticks to its next burst
+  tx?: number; // where it is headed
+  ty?: number;
+}
+
 export interface Fx {
   says: { id: number; text: string; t: number }[]; // what people call out (shown over their heads for a moment)
   shots: { x1: number; y1: number; x2: number; y2: number; t: number; sniper?: boolean; turret?: boolean }[];
@@ -336,6 +349,8 @@ export interface Fx {
   corpses: { x: number; y: number; t: number; big?: boolean }[];
   /** mortar shells in the air (drawn as an arc from the tower to where it lands) */
   shells: { x1: number; y1: number; x2: number; y2: number; t: number }[];
+  /** gunship bursts: from the aircraft down to the ground */
+  strafes: { x1: number; y1: number; x2: number; y2: number; t: number }[];
 }
 
 export interface World {
@@ -509,7 +524,7 @@ export interface NewRunOptions {
 
 // ── create / load ───────────────────────────────────────────────────────
 function emptyFx(): Fx {
-  return { says: [], shots: [], blasts: [], corpses: [], shells: [] };
+  return { says: [], shots: [], blasts: [], corpses: [], shells: [], strafes: [] };
 }
 
 /** The kit rides along with whatever is carried over: extra riflemen with the first drop, stores for the founding. */
@@ -1372,6 +1387,7 @@ export function step(world: World): void {
     if (state.tick % 240 === 160) planDepots(world);
     if (state.tick % 60 === 30) salvageTick(world);
     mortarTick(world);
+    airTick(world);
     if (state.auto && state.tick % 240 === 200) {
       commanderRamparts(world);
       commanderSpecials(world);

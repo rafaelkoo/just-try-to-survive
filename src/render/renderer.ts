@@ -830,9 +830,58 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(1.5, 2.6 * b.s), 0, Math.PI * 2); ctx.fill();
     }
 
+    // gunships: a shadow on the ground, the aircraft high above it (over everything), rotor turning
+    const HELI_Z = 120;
+    for (const g of base?.air ?? []) {
+      const gx = g.px + (g.x - g.px) * alpha, gy = g.py + (g.y - g.py) * alpha;
+      const sh = P.project(gx, gy, 0);
+      const q = P.project(gx, gy, HELI_Z);
+      if (!this.onScreen(q, 120) && !this.onScreen(sh, 80)) continue;
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      this.ellipse(sh, 11);
+      ctx.fill();
+      const k = q.s * 1.35;
+      // heading as it looks on screen
+      const ahead = P.project(gx + Math.cos(g.a) * 20, gy + Math.sin(g.a) * 20, HELI_Z);
+      const ang = Math.atan2(ahead.y - q.y, ahead.x - q.x);
+      ctx.save();
+      ctx.translate(q.x, q.y);
+      ctx.rotate(ang);
+      ctx.strokeStyle = '#1b211a';
+      ctx.lineWidth = Math.max(1.5, 2.4 * k);
+      ctx.beginPath(); ctx.moveTo(-6 * k, 0); ctx.lineTo(-19 * k, 0); ctx.stroke(); // tail boom
+      ctx.beginPath(); ctx.moveTo(-19 * k, -4 * k); ctx.lineTo(-19 * k, 4 * k); ctx.stroke(); // tail rotor
+      ctx.fillStyle = isNight ? '#39432f' : '#56663f';
+      ctx.beginPath(); ctx.ellipse(0, 0, 10 * k, 5.5 * k, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(150,210,235,0.85)';
+      ctx.beginPath(); ctx.ellipse(5 * k, 0, 3.4 * k, 3.2 * k, 0, 0, Math.PI * 2); ctx.fill(); // canopy
+      ctx.restore();
+      // rotor: a faint disc and two blades going round
+      ctx.fillStyle = 'rgba(220,228,235,0.10)';
+      ctx.beginPath(); ctx.arc(q.x, q.y, 16 * k, 0, Math.PI * 2); ctx.fill();
+      const ra = now / 28;
+      ctx.strokeStyle = 'rgba(20,24,22,0.75)';
+      ctx.lineWidth = Math.max(1, 1.6 * k);
+      ctx.beginPath();
+      for (const o of [0, Math.PI / 2]) {
+        ctx.moveTo(q.x - Math.cos(ra + o) * 16 * k, q.y - Math.sin(ra + o) * 16 * k);
+        ctx.lineTo(q.x + Math.cos(ra + o) * 16 * k, q.y + Math.sin(ra + o) * 16 * k);
+      }
+      ctx.stroke();
+    }
+
     // 13. emissive pass
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    // gunship bursts: tracer from the aircraft to the ground
+    for (const st of world.fx.strafes) {
+      const age = state.tick - st.t + alpha;
+      if (age > 2.5) continue;
+      const a = P.project(st.x1, st.y1, 120), b2 = P.project(st.x2, st.y2, 4);
+      ctx.strokeStyle = `rgba(255,214,120,${0.8 * (1 - age / 2.5)})`;
+      ctx.lineWidth = Math.max(1, 1.4 * b2.s);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b2.x, b2.y); ctx.stroke();
+    }
     // tesla coils: arcs jump from each tower to the dead it is slowing (up to three at a time, flickering)
     if (base?.specials?.includes('tesla') && state.zombies.length) {
       const reach = 3 * TILE;

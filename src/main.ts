@@ -50,7 +50,7 @@ import {
 import { LogEvent } from './sim/log';
 import { Renderer, SKINS, SKIN_COST } from './render/renderer';
 import { MAP_THUMB, EMBLEM, BANNER, art } from './ui/art';
-import { SPECIALS, fortressOn, specialProblem, buySpecial, rampartsLeft, rampartsOrdered, orderRamparts, reinforceCost, reinforceProblem, callReinforcement } from './sim/fortress';
+import { SPECIALS, fortressOn, specialProblem, buySpecial, rampartsLeft, rampartsOrdered, orderRamparts, reinforceCost, reinforceProblem, callReinforcement, AIR, airCost, airProblem, buyAir } from './sim/fortress';
 import { tileIndex } from './sim/nav';
 import { CameraController } from './ui/camera';
 import { VIEW_PRESETS, ViewMode } from './render/projection';
@@ -1245,6 +1245,23 @@ function openBase(back: () => void) {
           };
           row.append(btn);
         }
+        fz.append(row);
+      }
+      // air cover: up to three gunships
+      {
+        const why = airProblem(world);
+        const have = b.air?.length ?? 0;
+        const row = el('div', 'siterow');
+        row.append(el('span', undefined, `🚁 武裝直升機 ${have}/${AIR.max}：自己飛去最多喪屍嘅地方掃射，喪屍打唔到佢`));
+        const btn = el('button', have >= AIR.max ? 'btn' : why ? 'btn' : 'btn on', have >= AIR.max ? '✅' : `⭐${airCost(world)}`);
+        btn.disabled = !!why;
+        btn.onclick = () => {
+          const r = buyAir(world);
+          if (r) hud.toast(`✖ ${r}`);
+          dirty = true;
+          openBase(back);
+        };
+        row.append(btn);
         fz.append(row);
       }
       // points keep their use once everything is bought: men

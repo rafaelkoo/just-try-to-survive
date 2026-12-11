@@ -397,3 +397,4 @@ html, body {
 /* a building ordered ahead: how much of each material is put by */
 .savebar { flex: 0 0 46%; height: 8px; border-radius: 4px; background: rgba(148,163,184,0.18); overflow: hidden; }
 .savebar i { display: block; height: 100%; background: var(--accent); }
+.btn.on .t-ico { color: #1a1405; filter: none; }

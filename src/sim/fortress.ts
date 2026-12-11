@@ -3,7 +3,8 @@
 // for the towers, the wall line and the turrets.
 import { TILE } from './map';
 import { tileCenter, nearestWalkable } from './nav';
-import type { World, WorldState, Human } from './world';
+import type { World, WorldState, Human, Gunship } from './world';
+import { TURRET_SHOOTER } from './turrets';
 import { log } from './world';
 import type { ZombieKind } from './classes';
 
@@ -83,6 +84,92 @@ export function commanderRamparts(world: World) {
   const going = rampartsOrdered(world);
   if (going < 12 && (b.materials ?? 0) >= 150 && (b.brick ?? 0) >= 30) orderRamparts(world, 24 - going);
 }
+/** 🚁 Gunships: air cover bought with defence points, up to three. Each flies to the thickest knot of the dead
+ *  near the zone and rakes it; with nothing to shoot it circles over the main door. Nothing on the ground can
+ *  reach it. */
+export const AIR = { max: 3, speed: 5, reach: 5 * TILE, every: 3, shots: 3, hit: 0.8, damage: 1, think: 10 };
+export const airCost = (world: World) => 50 + 30 * (world.state.base?.air?.length ?? 0);
+export function airProblem(world: World): string | null {
+  const b = world.state.base;
+  if (!b) return '未有據點';
+  if (!fortressOn(world.state)) return '要佔晒成區、或者入咗無盡模式先有';
+  if ((b.air?.length ?? 0) >= AIR.max) return `已經有 ${AIR.max} 架`;
+  if ((b.points ?? 0) < airCost(world)) return `防守點數唔夠（要 ${airCost(world)}，有 ${Math.floor(b.points ?? 0)}）`;
+  return null;
+}
+export function buyAir(world: World): string | null {
+  const why = airProblem(world);
+  if (why) return why;
+  const b = world.state.base!;
+  b.points = (b.points ?? 0) - airCost(world);
+  const c = tileCenter(world.map, b.door);
+  (b.air ??= []).push({ x: c.x, y: c.y, px: c.x, py: c.y, a: 0, cd: 0 });
+  log(world, { type: 'special', level: 'major', data: { id: 'air' } });
+  return null;
+}
+export function airTick(world: World) {
+  const { state } = world;
+  const b = state.base;
+  if (!b?.air?.length) return;
+  const zs = state.zombies;
+  const home = tileCenter(world.map, b.door);
+  b.air.forEach((g: Gunship, gi: number) => {
+    g.px = g.x;
+    g.py = g.y;
+    // where to: the thickest group of the dead (sampled), nearer the middle of the zone counting for more;
+    // each gunship takes a different one
+    if ((state.tick + gi * 3) % AIR.think === 0) {
+      let best = -1, bestScore = 0;
+      const n = Math.min(14, zs.length);
+      for (let k = 0; k < n; k++) {
+        const z = zs[Math.floor((k * zs.length) / n)];
+        if (z.hp <= 0) continue;
+        if (b.air!.some((o, oi) => oi < gi && o.tx !== undefined && Math.hypot(o.tx - z.x, o.ty! - z.y) < 6 * TILE)) continue;
+        let near = 0;
+        for (const o of zs) if (o.hp > 0 && Math.abs(o.x - z.x) <= 3 * TILE && Math.abs(o.y - z.y) <= 3 * TILE) near++;
+        // (out in the open country counts double: the point is to thin a horde before it reaches the wall,
+        // where the dead would only pile up against it)
+        const cty = world.map.city;
+        const out = !!cty && (z.x < cty.x0 * TILE || z.x > cty.x1 * TILE || z.y < cty.y0 * TILE || z.y > cty.y1 * TILE);
+        const score = (near * (out ? 2 : 1)) / (1 + Math.hypot(z.x - home.x, z.y - home.y) / (60 * TILE));
+        if (score > bestScore) (bestScore = score), (best = k);
+      }
+      if (best >= 0) {
+        const z = zs[Math.floor((best * zs.length) / n)];
+        (g.tx = z.x), (g.ty = z.y);
+      } else {
+        // nothing about: a slow circle over the main door
+        const t = state.tick / 90 + gi * 2.1;
+        (g.tx = home.x + Math.cos(t) * 4 * TILE), (g.ty = home.y + Math.sin(t) * 4 * TILE);
+      }
+    }
+    if (g.tx !== undefined) {
+      const dx = g.tx - g.x, dy = g.ty! - g.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 2 * TILE) {
+        g.x += (dx / d) * AIR.speed;
+        g.y += (dy / d) * AIR.speed;
+        g.a = Math.atan2(dy, dx);
+      }
+    }
+    // a burst at whatever is under it
+    if (g.cd > 0) return void g.cd--;
+    let fired = 0;
+    for (const z of zs) {
+      if (z.hp <= 0 || Math.abs(z.x - g.x) > AIR.reach || Math.abs(z.y - g.y) > AIR.reach) continue;
+      if (Math.hypot(z.x - g.x, z.y - g.y) > AIR.reach) continue;
+      world.fx.strafes.push({ x1: g.x, y1: g.y, x2: z.x, y2: z.y, t: state.tick });
+      if (world.rng.next() < AIR.hit) {
+        z.hp -= AIR.damage;
+        if (z.lastHitBy < 0) z.lastHitBy = TURRET_SHOOTER;
+      }
+      if (++fired >= AIR.shots) break;
+    }
+    if (fired) g.cd = AIR.every;
+  });
+  if (world.fx.strafes.length > 60) world.fx.strafes.splice(0, world.fx.strafes.length - 60);
+}
+
 /** Reinforcements: once the specials are in, points keep buying men. A veteran rifleman is flown in to the main door. */
 // (each one called makes the next dearer: at a flat price a big late base bought six men a day)
 export const reinforceCost = (world: World) => 25 + 5 * (world.state.base?.reinforced ?? 0);
@@ -117,7 +204,9 @@ export function commanderSpecials(world: World) {
     buySpecial(world, id); // (not enough yet: it waits for this one instead of skipping ahead)
     return;
   }
-  // everything bought (or not applicable): men, keeping a little in hand
+  // then air cover, then men (keeping a little in hand)
+  if (!airProblem(world)) return void buyAir(world);
+  if ((b.air?.length ?? 0) < AIR.max) return; // saving up for the next gunship
   if ((b.points ?? 0) >= reinforceCost(world) + 10) callReinforcement(world);
 }
 /** Saves from the one version where the rampart was bought whole with points: every piece becomes one. */

@@ -38,6 +38,8 @@ const BRIDGE_Z = 5;
 const WATER_Z = -11;
 
 // realistic (Infection Free Zone-like) palette: muted fatigues, earthy city
+/** How high the helicopters fly (gunships and airdrop transports). */
+const HELI_Z = 120;
 /** This many of the ordinary dead within the same two tiles are drawn as one crowd with a number. */
 const CROWD_MIN = 6;
 const CLASS_CORE: Record<string, string> = { rifle: '#7f9152', sniper: '#5f7f96', medic: '#e9e4da', engineer: '#c9923a', warrior: '#8a4a3a' };
@@ -328,6 +330,8 @@ export class Renderer {
   }
   /** This frame's dead, as drawn: the ones shown singly, and the packed crowds shown as one mass with a number. */
   private looseNow: World['state']['zombies'] = [];
+  /** Transport helicopters bringing this frame's airdrops in. */
+  private transports: { x: number; y: number; dx: number; dy: number; seed: number }[] = [];
   private crowdsNow: { x: number; y: number; n: number }[] = [];
 
   private onScreen(pt: Pt, pad = 60) {
@@ -771,8 +775,19 @@ export class Renderer {
       push(cr.x, cr.y, () => this.drawCrate(cr.x, cr.y, 0, cr.need));
       lights.push({ x: cr.x, y: cr.y, z: 6, r: 32 });
     }
+    this.transports = [];
     for (const d of state.drops) {
       const left = Math.max(0, d.at - state.tick + (1 - alpha));
+      // the transport passes over the drop point at the moment the load leaves it (at the aircraft's height)
+      const rel = left - HELI_Z / 8; // ticks until release (negative: already released)
+      if (rel > -50 && rel < 50) {
+        const h = ((d.x * 7 + d.y * 13) | 0) % 628 / 100; // a heading of its own for each drop
+        const dx = Math.cos(h), dy = Math.sin(h);
+        const tx = d.x - dx * rel * 7, ty = d.y - dy * rel * 7;
+        this.transports.push({ x: tx, y: ty, dx, dy, seed: d.at % 97 });
+        if (isNight) lights.push({ x: tx, y: ty, z: 0, r: 46 });
+      }
+      if (left * 8 > HELI_Z) continue; // still aboard
       const z = left * 8;
       push(d.x, d.y, () => (d.what === 'soldier' ? this.drawParaSoldier(d.x, d.y, z) : this.drawCrate(d.x, d.y, z, typeof d.what === 'string' && d.what !== 'base' ? d.what : 'food')));
     }
@@ -883,9 +898,28 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(1.5, 2.6 * b.s), 0, Math.PI * 2); ctx.fill();
     }
 
+    // transport helicopters: each airdrop is flown in — the aircraft passes over the drop point as the load leaves it
+    for (const f of this.transports) {
+      const sh = P.project(f.x, f.y, 0);
+      const q = P.project(f.x, f.y, HELI_Z);
+      if (!this.onScreen(q, 120) && !this.onScreen(sh, 80)) continue;
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      this.ellipse(sh, 12);
+      ctx.fill();
+      if (isNight) {
+        // its searchlight on the ground below
+        const grad = ctx.createLinearGradient(q.x, q.y, sh.x, sh.y);
+        grad.addColorStop(0, 'rgba(255,240,190,0.32)');
+        grad.addColorStop(1, 'rgba(255,240,190,0.04)');
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(sh.x - 22 * sh.s, sh.y + 7 * sh.s); ctx.lineTo(sh.x + 22 * sh.s, sh.y + 7 * sh.s); ctx.closePath(); ctx.fill();
+      }
+      const ahead = P.project(f.x + f.dx * 20, f.y + f.dy * 20, HELI_Z);
+      this.drawHeli(q, Math.atan2(ahead.y - q.y, ahead.x - q.x), q.s * 1.5, isNight, now, f.seed, true);
+    }
+
     // gunships: a shadow on the ground, the aircraft high above it (over everything), rotor turning
-    const HELI_Z = 120;
-    for (const g of base?.air ?? []) {
+    for (const [gi, g] of (base?.air ?? []).entries()) {
       const gx = g.px + (g.x - g.px) * alpha, gy = g.py + (g.y - g.py) * alpha;
       const sh = P.project(gx, gy, 0);
       const q = P.project(gx, gy, HELI_Z);
@@ -897,30 +931,7 @@ export class Renderer {
       // heading as it looks on screen
       const ahead = P.project(gx + Math.cos(g.a) * 20, gy + Math.sin(g.a) * 20, HELI_Z);
       const ang = Math.atan2(ahead.y - q.y, ahead.x - q.x);
-      ctx.save();
-      ctx.translate(q.x, q.y);
-      ctx.rotate(ang);
-      ctx.strokeStyle = '#1b211a';
-      ctx.lineWidth = Math.max(1.5, 2.4 * k);
-      ctx.beginPath(); ctx.moveTo(-6 * k, 0); ctx.lineTo(-19 * k, 0); ctx.stroke(); // tail boom
-      ctx.beginPath(); ctx.moveTo(-19 * k, -4 * k); ctx.lineTo(-19 * k, 4 * k); ctx.stroke(); // tail rotor
-      ctx.fillStyle = isNight ? '#39432f' : '#56663f';
-      ctx.beginPath(); ctx.ellipse(0, 0, 10 * k, 5.5 * k, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = 'rgba(150,210,235,0.85)';
-      ctx.beginPath(); ctx.ellipse(5 * k, 0, 3.4 * k, 3.2 * k, 0, 0, Math.PI * 2); ctx.fill(); // canopy
-      ctx.restore();
-      // rotor: a faint disc and two blades going round
-      ctx.fillStyle = 'rgba(220,228,235,0.10)';
-      ctx.beginPath(); ctx.arc(q.x, q.y, 16 * k, 0, Math.PI * 2); ctx.fill();
-      const ra = now / 28;
-      ctx.strokeStyle = 'rgba(20,24,22,0.75)';
-      ctx.lineWidth = Math.max(1, 1.6 * k);
-      ctx.beginPath();
-      for (const o of [0, Math.PI / 2]) {
-        ctx.moveTo(q.x - Math.cos(ra + o) * 16 * k, q.y - Math.sin(ra + o) * 16 * k);
-        ctx.lineTo(q.x + Math.cos(ra + o) * 16 * k, q.y + Math.sin(ra + o) * 16 * k);
-      }
-      ctx.stroke();
+      this.drawHeli(q, ang, k, isNight, now, gi * 1.7);
     }
 
     // 13. emissive pass
@@ -2307,6 +2318,80 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(q.x, q.y, (5 + 16 * k) * q.s, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = 1;
     }
+  }
+
+  /**
+   * A helicopter seen from above (Rafael's art folder, section 9 "after"): landing skids, a tapered tail boom with
+   * tailplane and tail rotor, a streamlined olive body with a spine highlight, a glass cockpit with a glint, and a
+   * rotor shown as a faint disc with two sweeping arcs, pale blades and a metal hub; a red strobe on the tail.
+   * `k` is the scale, `ang` the heading on screen. A transport is drawn a little larger and lighter.
+   */
+  private drawHeli(q: Pt, ang: number, k: number, night: boolean, now: number, seed: number, transport = false) {
+    const { ctx } = this;
+    const sc = k * (transport ? 0.75 : 0.62);
+    const spin = now * 0.032 + seed;
+    ctx.save();
+    ctx.translate(q.x, q.y);
+    ctx.rotate(ang);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#1e242b';
+    ctx.lineWidth = 1.6 * sc;
+    ctx.beginPath();
+    ctx.moveTo(-7 * sc, -9.5 * sc); ctx.lineTo(10 * sc, -9.5 * sc);
+    ctx.moveTo(-7 * sc, 9.5 * sc); ctx.lineTo(10 * sc, 9.5 * sc);
+    ctx.stroke();
+    const body = transport ? (night ? '#3b4650' : '#5d6b77') : night ? '#3a4632' : '#566647';
+    ctx.fillStyle = transport ? (night ? '#323c45' : '#4f5c67') : night ? '#2f3a29' : '#3f4c36';
+    ctx.strokeStyle = '#1a2018';
+    ctx.lineWidth = 1.2 * sc;
+    ctx.beginPath();
+    ctx.moveTo(-8 * sc, -3.5 * sc); ctx.lineTo(-29 * sc, -1.2 * sc); ctx.lineTo(-29 * sc, 1.2 * sc); ctx.lineTo(-8 * sc, 3.5 * sc);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = body;
+    ctx.fillRect(-26 * sc, -5.5 * sc, 3 * sc, 11 * sc);
+    ctx.strokeStyle = 'rgba(226,232,240,0.5)';
+    ctx.lineWidth = 1.4 * sc;
+    ctx.beginPath(); ctx.moveTo(-29 * sc, -4.5 * sc); ctx.lineTo(-29 * sc, 4.5 * sc); ctx.stroke();
+    ctx.fillStyle = body;
+    ctx.strokeStyle = '#1c2219';
+    ctx.lineWidth = 1.6 * sc;
+    ctx.beginPath();
+    ctx.moveTo(18 * sc, 0);
+    ctx.quadraticCurveTo(16 * sc, -8.5 * sc, 0, -8 * sc);
+    ctx.lineTo(-10 * sc, -4.5 * sc); ctx.lineTo(-10 * sc, 4.5 * sc); ctx.lineTo(0, 8 * sc);
+    ctx.quadraticCurveTo(16 * sc, 8.5 * sc, 18 * sc, 0);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(220,232,200,0.25)';
+    ctx.lineWidth = 1.4 * sc;
+    ctx.beginPath(); ctx.moveTo(-8 * sc, 0); ctx.lineTo(6 * sc, 0); ctx.stroke();
+    ctx.fillStyle = '#5ec4e8';
+    ctx.beginPath(); ctx.ellipse(10.5 * sc, 0, 5.5 * sc, 4.6 * sc, 0, -Math.PI * 0.55, Math.PI * 0.55); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+    ctx.lineWidth = 1.1 * sc;
+    ctx.beginPath(); ctx.arc(10 * sc, -1 * sc, 3.6 * sc, -Math.PI * 0.45, 0.1); ctx.stroke();
+    // rotor: faint disc, two sweeping arcs, pale blades, metal hub
+    ctx.fillStyle = 'rgba(226,232,240,0.12)';
+    ctx.beginPath(); ctx.arc(0, 0, 27 * sc, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(226,232,240,0.22)';
+    ctx.lineWidth = 3.5 * sc;
+    ctx.beginPath(); ctx.arc(0, 0, 24 * sc, spin, spin + 0.7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 24 * sc, spin + Math.PI, spin + Math.PI + 0.7); ctx.stroke();
+    ctx.strokeStyle = 'rgba(210,222,230,0.55)';
+    ctx.lineWidth = 1.6 * sc;
+    ctx.beginPath();
+    for (const o of [0, Math.PI / 2]) {
+      ctx.moveTo(Math.cos(spin + o) * 26 * sc, Math.sin(spin + o) * 26 * sc);
+      ctx.lineTo(-Math.cos(spin + o) * 26 * sc, -Math.sin(spin + o) * 26 * sc);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath(); ctx.arc(0, 0, 2.3 * sc, 0, Math.PI * 2); ctx.fill();
+    if ((now + seed * 97) % 800 < 160) {
+      ctx.fillStyle = '#ff4f6d';
+      ctx.beginPath(); ctx.arc(-29 * sc, 0, 2.4 * sc, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.lineCap = 'butt';
+    ctx.restore();
   }
 
   /** A packed crowd of the dead: one dark-red mass, bigger the more there are, with the number on it. */

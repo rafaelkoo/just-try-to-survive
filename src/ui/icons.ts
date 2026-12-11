@@ -201,8 +201,8 @@ const ICONS: Icon[] = [
       svg: '<path d="M4 11a8 8 0 0 1 16 0c-2.5-1.5-5-1.5-8-1.5S6.5 9.5 4 11z"/><path d="M6.5 11L12 18l5.5-7M12 18v3"/>'
     },
     {
-      key: 'plane', emoji: '✈️', label: '戰術運輸機空投', cat: 'supply', tone: 'c-cyan', count: 2,
-      svg: '<path d="M12 3l2.2 6.5 6.8 3.5v2l-6.8-1.5V18l2.3 1.8V21L12 19.8 7.5 21v-1.2L9.8 18v-4.5L3 15v-2l6.8-3.5L12 3z"/>'
+      key: 'plane', emoji: '✈️', label: '戰術運輸直升機空投', cat: 'supply', tone: 'c-cyan', count: 2,
+      svg: '<path d="M3 6h18M12 6v4"/><path d="M7 10h7l3 3v3H6l-1-3 2-3z" fill="currentColor" fill-opacity="0.18"/><path d="M17 13h5v-2.5M7 16l-1.5 3M15 16l1.5 3M4 19h14"/>'
     },
     {
       key: 'rally', emoji: '🚩', label: '戰術集合點', cat: 'supply', tone: 'c-coral', count: 2,
@@ -526,7 +526,7 @@ const ICONS: Icon[] = [
     },
     {
       key: 'heli', emoji: '🚁', label: '武裝直升機', cat: 'base', tone: 'c-cyan', count: 1,
-      svg: '<path d="M3 6h14M10 6v3"/><path d="M5 12c0-1.7 1.5-3 3.5-3h3c3 0 5.5 2 5.5 4.5V15H8c-1.7 0-3-1.3-3-3z" fill="currentColor" fill-opacity="0.16"/><path d="M17 12.5h4M21 10.5v4M8 15v3m5-3v3M6 18.5h10"/>'
+      svg: '<path d="M3 6h18M12 6v4"/><path d="M7 10h7l3 3v3H6l-1-3 2-3z" fill="currentColor" fill-opacity="0.18"/><path d="M17 13h5v-2.5M7 16l-1.5 3M15 16l1.5 3M4 19h14"/>'
     },
     {
       key: 'battery', emoji: '🛰', label: '重型迫擊炮陣地', cat: 'base', tone: 'c-amber', count: 1,

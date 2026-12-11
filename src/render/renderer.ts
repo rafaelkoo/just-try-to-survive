@@ -564,9 +564,12 @@ export class Renderer {
           this.box(c.x - 8, c.y - 8, 16, 16, 0, WALL_H[wallI] * 1.6 + 4, '#b9b4a6', '#7d786c', 'rgba(30,26,22,0.7)');
           if (burning) {
             // burning oil running down the face of the wall
-            const fp = this.P.project(c.x, c.y, 2);
-            ctx.fillStyle = `rgba(255,${130 + Math.floor(60 * Math.sin(now / 60 + c.x))},40,0.75)`;
-            ctx.beginPath(); ctx.arc(fp.x, fp.y, (9 + 3 * Math.sin(now / 45 + c.y)) * fp.s, 0, Math.PI * 2); ctx.fill();
+            // (small tongues of flame along the foot of the piece, not one big disc over it)
+            for (let i = -1; i <= 1; i++) {
+              const q = this.P.project(c.x + i * 5, c.y + 7, 1 + 5 * Math.abs(Math.sin(now / 70 + c.x + i)));
+              ctx.fillStyle = `rgba(255,${120 + Math.floor(70 * Math.abs(Math.sin(now / 55 + c.y + i * 2)))},30,0.8)`;
+              ctx.beginPath(); ctx.ellipse(q.x, q.y, 2.4 * q.s, (3.5 + 1.5 * Math.sin(now / 40 + i)) * q.s, 0, 0, Math.PI * 2); ctx.fill();
+            }
           }
         }
         if (pile >= 3) {

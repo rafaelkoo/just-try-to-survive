@@ -447,6 +447,18 @@ export function assignJobs(world: World) {
     free.set(pick.tile, free.get(pick.tile)! - 1);
     return pick.tile;
   };
+  // People stay at the job and the work room they already have while the base still wants that many there.
+  // (Handing every job out afresh each time sent the whole zone walking from building to building all day:
+  // with a few hundred people nobody ever reached their bench, and the streets were full.)
+  const prevSite = new Map(workers.map((w) => [w.id, w.site ?? -1]));
+  const siteByTile = new Map(sites.map((x) => [x.tile, x]));
+  const keepSite = (job: Job, who: Human): number => {
+    const t = prevSite.get(who.id) ?? -1;
+    const x = t >= 0 ? siteByTile.get(t) : undefined;
+    if (!x || SITE_JOB[x.kind] !== job || x.mode === 'off' || (free.get(t) ?? 0) <= 0) return -1;
+    free.set(t, free.get(t)! - 1);
+    return t;
+  };
   for (const w of workers) w.site = -1;
   const putBack = (h: Human) => {
     if (h.carry) stock.ammo += h.carry;
@@ -464,7 +476,8 @@ export function assignJobs(world: World) {
     }
     if (w.jobLock && w.jobLock !== 'train' && want[w.jobLock] >= 0) {
       w.job = w.jobLock;
-      w.site = takeSite(w.jobLock, false, w);
+      w.site = keepSite(w.jobLock, w);
+      if (w.site < 0) w.site = takeSite(w.jobLock, false, w);
       count[w.job]++;
     } else rest.push(w);
   }
@@ -491,20 +504,83 @@ export function assignJobs(world: World) {
   const room = (j: Job) => sites.filter((x) => SITE_JOB[x.kind] === j && x.mode !== 'off').length * SITE_SLOTS + 4;
   // (runners: one serves about three soldiers, and never a crowd of them)
   const most: Record<Job, number> = { train: 0, build: 3 + blueprints + down + Math.ceil(wallsHurt / 2), supply: Math.min(Math.ceil(supplyNeed / 3) + (supplyNeed ? 1 : 0), 2 + Math.floor(sols / 10)), farm: room('farm'), ammo: room('ammo'), med: room('med'), mats: room('mats'), research: room('research'), metal: room('metal') - 4, brick: room('brick') - 4 };
+  // first how many hands each job gets (handed out one by one to whatever the base needs most just then)…
+  const jobs = Object.keys(want) as Job[];
+  const slots: Record<string, number> = {};
+  for (const x of sites) if (x.mode === 'auto') slots[SITE_JOB[x.kind]] = (slots[SITE_JOB[x.kind]] ?? 0) + (free.get(x.tile) ?? 0);
+  const quota: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0, supply: 0, mats: 0, research: 0, metal: 0, brick: 0 };
+  // Food and bullets: once the store reaches its reserve the job shuts until it is down to nine tenths, and
+  // meanwhile only hands nothing else wants keep stocking up. (Shutting at the mark and opening again a bite
+  // later swung hundreds of people between jobs every half hour.)
+  const full = (base.full ??= {});
+  for (const j of ['farm', 'ammo'] as const) {
+    if (stock[j === 'farm' ? 'food' : 'ammo'] >= CAP[j === 'farm' ? 'food' : 'ammo']) full[j] = true;
+    else if (stock[j === 'farm' ? 'food' : 'ammo'] < CAP[j === 'farm' ? 'food' : 'ammo'] * 0.9) full[j] = false;
+  }
+  let handed = 0;
   for (const w of rest) {
     const own = SKILL_JOB[skillOf(w)];
-    const siteFree = (j: Job) => sites.some((x) => SITE_JOB[x.kind] === j && x.mode === 'auto' && (free.get(x.tile) ?? 0) > 0);
-    const score = (j: Job) => want[j] - count[j] * 0.35 + (j === own ? 0.25 : 0) + (want[j] > 0.05 && siteFree(j) ? 0.15 : 0);
+    const score = (j: Job) => want[j] - (count[j] + quota[j]) * 0.35 + (j === own ? 0.25 : 0) + (want[j] > 0.05 && (slots[j] ?? 0) > 0 ? 0.15 : 0);
     let job: Job | undefined;
-    for (const j of Object.keys(want) as Job[]) {
-      if (want[j] < 0 || count[j] >= most[j]) continue; // not available (medicine needs a clinic), or it has all the hands it can use
+    for (const j of jobs) {
+      // not available (medicine needs a clinic), or it has all the hands it can use
+      if (want[j] < 0 || ((j === 'farm' || j === 'ammo') && full[j]) || count[j] + quota[j] >= most[j]) continue;
       if (job === undefined || score(j) > score(job)) job = j;
     }
-    w.job = job;
-    if (job === undefined) continue;
-    if (job !== 'build') w.site = takeSite(job, false, w);
-    count[job]++;
+    if (job === undefined) break;
+    quota[job]++;
+    handed++;
+    if (job !== 'build' && slots[job]) slots[job]--;
   }
+  // whoever is left over stocks up past the reserve, as far as there are work rooms for it
+  for (let k = handed; k < rest.length; k++) {
+    let job: 'farm' | 'ammo' | undefined;
+    for (const j of ['farm', 'ammo'] as const) {
+      if (!full[j] || count[j] + quota[j] >= most[j]) continue;
+      if (job === undefined || want[j] - (count[j] + quota[j]) * 0.35 > want[job] - (count[job] + quota[job]) * 0.35) job = j;
+    }
+    if (job === undefined) break;
+    quota[job]++;
+  }
+  // …then who: whoever already does that job carries on (in the same room), and only the gaps are filled
+  const give = (w: Human, job: Job) => {
+    w.job = job;
+    quota[job]--;
+    count[job]++;
+  };
+  const moved: Human[] = [];
+  for (const w of rest) {
+    const was = prev.get(w.id);
+    if (was && was !== 'train' && quota[was] > 0) {
+      give(w, was);
+      if (was !== 'build') w.site = keepSite(was, w);
+    } else moved.push(w);
+  }
+  for (const w of moved) {
+    const own = SKILL_JOB[skillOf(w)];
+    let job: Job | undefined = quota[own] > 0 ? own : undefined;
+    if (job === undefined) for (const j of jobs) if (quota[j] > 0 && (job === undefined || quota[j] > quota[job])) job = j;
+    w.job = job;
+    if (job !== undefined) give(w, job);
+  }
+  // someone working outside their trade changes places with whoever holds a job in it without having the trade
+  // (staying put must not keep a farmer on the lathe while a stranger to farming hoes the beans)
+  const lay = new Map<Job, Human[]>();
+  for (const w of rest) if (w.job && SKILL_JOB[skillOf(w)] !== w.job) lay.set(w.job, [...(lay.get(w.job) ?? []), w]);
+  for (const w of rest) {
+    const own = SKILL_JOB[skillOf(w)];
+    if (!w.job || w.job === own) continue;
+    const other = lay.get(own)?.pop();
+    if (!other) continue;
+    const mine = lay.get(w.job)!;
+    mine.splice(mine.indexOf(w), 1);
+    const j = w.job;
+    (w.job = own), (other.job = j);
+    (w.site = -1), (other.site = -1);
+    if (SKILL_JOB[skillOf(other)] !== j) mine.push(other);
+  }
+  // (work rooms last, so nobody takes the bench someone else is already standing at)
+  for (const w of rest) if (w.job && w.job !== 'build' && (w.site ?? -1) < 0) w.site = takeSite(w.job, false, w);
   for (const w of workers) if (w.job !== 'supply' && w.carry) putBack(w);
   for (const w of workers) {
     if (prev.get(w.id) && prev.get(w.id) !== w.job) {

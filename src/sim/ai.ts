@@ -163,8 +163,8 @@ export function decideSoldier(world: World, h: Human) {
   let patient: Human | undefined;
   if (h.cls === 'medic' && h.meds > 0) {
     let worst = 0.55;
-    for (const o of state.humans) {
-      if (o === h || o.kind !== 'soldier' || o.hp >= worst) continue;
+    for (const o of soldiers(state)) {
+      if (o === h || o.hp >= worst) continue;
       const near = Math.hypot(o.x - h.x, o.y - h.y) < 12 * TILE;
       if (near || (squad && squad.members.includes(o.id))) {
         worst = o.hp;

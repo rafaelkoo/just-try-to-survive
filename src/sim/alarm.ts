@@ -5,7 +5,7 @@
 import { TILE, T } from './map';
 import { tileCenter, tileIndex } from './nav';
 import type { World, Human } from './world';
-import { log, insideBase } from './world';
+import { log, insideBase, soldiers } from './world';
 import { towerAt } from './base';
 import { borderTiles } from './territory';
 import { postThreat } from './squads';
@@ -203,20 +203,19 @@ export function alarmFor(world: World, h: Human): Alarm | undefined {
     if (a.send <= 0) continue;
     const d = Math.hypot(a.gx - h.x, a.gy - h.y);
     if (d > bd) continue;
-    const there = state.humans.filter((o) => o.kind === 'soldier' && o.id !== h.id && Math.hypot(o.x - a.gx, o.y - a.gy) < 5 * TILE).length;
+    // (counted in one pass over the soldiers; with a hundred and more of them asking, two filters over everybody
+    // in the zone per alarm was one of the sim's hot spots)
+    let there = 0;
+    let closer = 0;
+    for (const o of soldiers(state)) {
+      if (o.id === h.id) continue;
+      const od = Math.hypot(o.x - a.gx, o.y - a.gy);
+      if (od < 5 * TILE) there++;
+      // only the `need` nearest soldiers who could go (not on a tower, not hurt or dry) answer
+      else if (od < d && o.role !== 'tower' && o.hp > 0.4 && o.ammo > 0.2) closer++;
+    }
     const need = a.send - there;
     if (need <= 0) continue;
-    // only the `need` nearest soldiers who could go (not on a tower, not hurt or dry) answer
-    const closer = state.humans.filter(
-      (o) =>
-        o.kind === 'soldier' &&
-        o.id !== h.id &&
-        o.role !== 'tower' &&
-        o.hp > 0.4 &&
-        o.ammo > 0.2 &&
-        Math.hypot(o.x - a.gx, o.y - a.gy) >= 5 * TILE &&
-        Math.hypot(o.x - a.gx, o.y - a.gy) < d,
-    ).length;
     if (closer >= need) continue;
     bd = d;
     best = a;

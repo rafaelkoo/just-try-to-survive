@@ -231,6 +231,7 @@ export interface Base {
   turretAmmo?: number; // shots' worth of ammo loaded (1 = 10 shots)
   hunger?: number; // meals owed by the civilians
   fed?: boolean; // false when the last meal found an empty larder
+  full?: { farm?: boolean; ammo?: boolean }; // the food / bullet store reached its reserve and has not dropped to nine tenths of it since
 }
 
 export interface Barricade {

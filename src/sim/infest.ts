@@ -129,9 +129,10 @@ export function infestTick(world: World) {
   const base = state.base;
   if (base && state.tick % 5 === 0) {
     for (const i of ownedPlaces(world)) {
-      const inside = peopleInside(world, i);
-      if (!inside.length) continue;
+      const people = crowding(world).get(i) ?? 0;
+      if (!people) continue;
       const door = tileCenter(map, map.places[i].door);
+      if (!state.zombies.some((z) => z.hp > 0 && Math.hypot(z.x - door.x, z.y - door.y) <= TILE * 1.1)) continue; // nothing at this door
       // break-ins (reinforced doors: perk and the in-game project)
       const chance = 0.15 * (1 - 0.15 * perk(state.perks, 'doors')) * (base.facilities?.includes('gates') ? 0.5 : 1);
       let broke = 0;
@@ -142,7 +143,7 @@ export function infestTick(world: World) {
       });
       if (broke) {
         state.infested[i] += broke;
-        log(world, { type: 'breakin', level: 'major', x: door.x, y: door.y, data: { place: map.places[i].name, n: broke, people: inside.length } });
+        log(world, { type: 'breakin', level: 'major', x: door.x, y: door.y, data: { place: map.places[i].name, n: broke, people } });
       }
     }
   }

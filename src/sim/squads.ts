@@ -5,7 +5,7 @@
 // a role only adds a bonus to that member's own Utility AI scores, so in an
 // emergency a soldier can still ignore it.
 import { TILE } from './map';
-import { World, Human, WorldState, log, soldiers, humanById, isNight } from './world';
+import { World, Human, WorldState, log, soldiers, strays, humanById, isNight } from './world';
 import { tileCenter } from './nav';
 
 export type Role = 'lead' | 'guard' | 'scavenger' | 'rescuer' | 'cover' | 'tower';
@@ -145,8 +145,7 @@ export function writeBoard(world: World, h: Human, nearZombies: number) {
   const squad = squadOf(state, h);
   if (!squad) return;
   const t = state.tick;
-  for (const o of state.humans) {
-    if (o.kind !== 'civilian' || o.recruited) continue;
+  for (const o of strays(state)) {
     if (Math.hypot(o.x - h.x, o.y - h.y) <= SIGHT) upsert(squad.board, { kind: 'civilian', x: o.x, y: o.y, id: o.id, n: 0, by: h.name, t });
   }
   if (nearZombies >= 4) upsert(squad.board, { kind: 'threat', x: h.x, y: h.y, id: -1, n: nearZombies, by: h.name, t });

@@ -57,7 +57,7 @@ const shade = (hex: string, k: number) => {
   const c = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
   return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`;
 };
-const JOB_COLOR: Record<string, string> = { farm: '#6fe38a', ammo: '#cfd6dd', build: '#f5b841', med: '#ff8fae', supply: '#38d6f5' };
+const JOB_COLOR: Record<string, string> = { farm: '#6fe38a', ammo: '#cfd6dd', build: '#f5b841', med: '#ff8fae', supply: '#38d6f5', mats: '#b98a55', metal: '#8fa3b5', brick: '#c8643c', research: '#b58cf5', train: '#7d8c5a' };
 const WALL_TOP = ['#8b6a45', '#8b6a45', '#b1aca2', '#7f8a93'];
 const WALL_SIDE = ['#5c4329', '#5c4329', '#7c786f', '#545d65'];
 const WALL_H = [8, 8, 12, 16];

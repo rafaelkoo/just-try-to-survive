@@ -238,12 +238,22 @@ function frame(now: number) {
   if (speed > 0 && !menuOpen && world.state.phase === 'play') {
     acc += dt * speed;
     let n = 0;
+    // A big late zone can cost a phone more per tick than a frame has to spare. The sim gets a share of each
+    // frame and no more: past that the clock runs slower than asked, but the map still scrolls and taps still
+    // land. (Before, up to twenty slow ticks ran back to back and the screen froze for half a second at a time.)
+    const t0 = performance.now();
+    const spare = Math.max(8, (1000 / settings.fps) * 0.6);
+    let late = false;
     while (acc >= TICK_MS && n < MAX_TICKS_PER_FRAME && world.state.phase === 'play') {
       step(world);
       acc -= TICK_MS;
       n++;
+      if (performance.now() - t0 > spare) {
+        late = true;
+        break;
+      }
     }
-    if (n === MAX_TICKS_PER_FRAME) acc = 0; // fell behind: drop the backlog
+    if (n === MAX_TICKS_PER_FRAME || (late && acc > TICK_MS)) acc = Math.min(acc, TICK_MS); // fell behind: drop the backlog
     if (n > 0) {
       dirty = true;
       updateTopbar();

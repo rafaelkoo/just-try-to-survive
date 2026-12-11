@@ -50,7 +50,7 @@ import {
 } from './sim/world';
 import { LogEvent } from './sim/log';
 import { Renderer, SKINS, SKIN_COST } from './render/renderer';
-import { GEAR, CMD_LEVELS, CMD_MAX, commanderLevel, toNextLevel, gearSlots, gearOf, gearTier, loadout } from './sim/gear';
+import { GEAR, CMD_LEVELS, CMD_MAX, commanderLevel, toNextLevel, gearSlots, gearOf, gearTier, loadout, SLOT_LEVELS, GEAR_MAX, GEAR_COST, ROMAN } from './sim/gear';
 import { MAP_THUMB, EMBLEM, BANNER, art } from './ui/art';
 import { TURRET_MOD, TurretMod, turretModProblem, refitTurret } from './sim/turrets';
 import { SPECIALS, fortressOn, specialProblem, buySpecial, rampartsLeft, rampartsOrdered, orderRamparts, reinforceCost, reinforceProblem, callReinforcement, AIR, airCost, airProblem, buyAir, TOWER_MOD, TowerMod, towerModProblem, refitTower } from './sim/fortress';
@@ -202,7 +202,7 @@ function updateTopbar() {
       ...(mags.length ? [['🔫 炮台', String(mags.length), `冇彈 ${mags.filter((t) => (t.mag ?? 1) <= 0).length}`] as [string, string, string]] : []),
       // what the commander is wearing this run (fixed when the run started)
       ['⭐ 指揮官裝備'],
-      ...(wornGear().length ? wornGear().map(([g, tier]) => [g.label, 'I'.repeat(tier), g.stat(tier)] as [string, string, string]) : [['冇裝備', '—', '勳章頁 → 指揮'] as [string, string, string]]),
+      ...(wornGear().length ? wornGear().map(([g, tier]) => [g.label, ROMAN[tier], g.stat(tier)] as [string, string, string]) : [['冇裝備', '—', '勳章頁 → 指揮'] as [string, string, string]]),
     ]);
   }
   const cur = currentTech(world);
@@ -1171,7 +1171,7 @@ function openBase(back: () => void) {
   // header chips
   const head = el('div', 'chips2');
   head.append(...(s.district ? [chip(`🗺 第 ${s.district + 1} 區`)] : []), chip(liberateText()), chip(`🧱 路障 ${'★'.repeat(b.level ?? 1)}`), chip(`🗼 哨塔 ${b.towers?.length ?? 0}/${maxTowers(world)}`), chip(`🔫 炮台 ${(b.turrets ?? []).filter((t) => t.hp > 0).length}/${maxTurrets(world)}${(b.turrets ?? []).some((t) => t.hp <= 0) ? '（有爛）' : ''}`), chip(`⛺ 帳篷 ${(b.tents ?? []).filter((t) => t.hp > 0).length}/${maxTents(world)}`), chip(`🎯 狙擊點 ${(b.towers ?? []).filter((t) => t.nest).length}`), chip(`🏗 工事 ${b.fort ?? 0}${s.endless === undefined ? '/10' : ''}`), chip(`🔫 重武器 ${b.arms ?? 0}${s.endless === undefined ? '/10' : ''}`), ...(b.facilities?.includes('mech') ? [chip(`🦾 裝甲強化 ${b.plate ?? 0}${s.endless === undefined ? '/10' : ''}`)] : []), chip(`🧟 未清 ${(b.places ?? [b.place]).reduce((n, i) => n + Math.max(0, placeFloors(world.map.places[i]) - clearedFloors(world, i)), 0)} 層`));
-  for (const [id, tier] of Object.entries(s.gear ?? {})) head.append(chip(`${gearOf(id)?.label ?? id} ${'I'.repeat(tier ?? 1)}`));
+  for (const [id, tier] of Object.entries(s.gear ?? {})) head.append(chip(`${gearOf(id)?.label ?? id} ${ROMAN[tier ?? 1]}`));
   box.append(head);
 
   // stock
@@ -1564,7 +1564,7 @@ function openShop(after: () => void) {
     box.append(tabs);
     // tiles, two across: big icon, level, name, a bar of levels, the price. Tap a tile to read what it does.
     let grid: HTMLElement | null = null;
-    const row = (title: string, level: string, desc: string, price: string, disabled: boolean, buy: () => void, lv?: [number, number]) => {
+    const row = (title: string, level: string, desc: string, price: string, disabled: boolean, buy: () => void, lv?: [number, number], extra?: { label: string; disabled: boolean; buy: () => void }) => {
       if (!grid || grid.parentElement !== box || box.lastElementChild !== grid) box.append((grid = el('div', 'shopgrid')));
       const locked = level === '未解鎖';
       const done = !!lv && lv[0] >= lv[1];
@@ -1591,6 +1591,18 @@ function openShop(after: () => void) {
         render();
       };
       r.append(btn);
+      if (extra) {
+        // a second thing to do with the same tile (equipment: wear it / take it up a tier)
+        const b2 = el('button', extra.disabled ? 'btn' : 'btn on', extra.label);
+        b2.disabled = extra.disabled;
+        b2.onclick = (e) => {
+          e.stopPropagation();
+          extra.buy();
+          void saveMeta(meta);
+          render();
+        };
+        r.append(b2);
+      }
       r.onclick = () => {
         shopOpen = open ? '' : title;
         render();
@@ -1601,7 +1613,7 @@ function openShop(after: () => void) {
       // the commander: level (from every medal ever earned), slots, and the equipment to fill them with
       const lv = commanderLevel(meta.earned);
       const slots = gearSlots(lv);
-      const worn = (meta.equip ?? []).filter((id) => { const g = gearOf(id); return !!g && gearTier(lv, g) > 0; }).slice(0, slots);
+      const worn = (meta.equip ?? []).filter((id) => { const g = gearOf(id); return !!g && gearTier(lv, g, meta.gearLv) > 0; }).slice(0, slots);
       meta.equip = worn;
       const card = el('div', 'cmdcard');
       const next = toNextLevel(meta.earned);
@@ -1610,15 +1622,23 @@ function openShop(after: () => void) {
       const fill = el('i');
       fill.style.width = `${lv >= CMD_MAX ? 100 : Math.round(((meta.earned - from) / Math.max(1, to - from)) * 100)}%`;
       bar.append(fill);
-      card.append(el('b', undefined, `指揮官 Lv ${lv}`), el('span', 'muted', lv >= CMD_MAX ? '已經最高級' : `再攞 ${next} 個勳章升 Lv ${lv + 1}（累積 ${meta.earned}）`), bar, el('span', 'muted', `裝備位 ${worn.length}/${slots}${slots < 3 ? `（Lv ${slots === 1 ? 4 : 8} 多一個）` : ''}　· 裝備會跟指揮官等級升階，最高 III 階`));
+      card.append(el('b', undefined, `指揮官 Lv ${lv}`), el('span', 'muted', lv >= CMD_MAX ? '已經最高級' : `再攞 ${next} 個勳章升 Lv ${lv + 1}（累積 ${meta.earned}）`), bar, el('span', 'muted', `裝備位 ${worn.length}/${slots}${slots < SLOT_LEVELS.length ? `（Lv ${SLOT_LEVELS[slots]} 多一個，最多 ${SLOT_LEVELS.length} 個）` : ''}　· 每件裝備可以用勳章升階，最高 ${ROMAN[GEAR_MAX]} 階`));
       box.append(card);
       for (const g of GEAR) {
-        const tier = gearTier(lv, g);
+        const tier = gearTier(lv, g, meta.gearLv);
         const on = worn.includes(g.id);
         const full = !on && worn.length >= slots;
-        row(g.label, tier ? (on ? `裝備緊 ${'I'.repeat(tier)}` : `${'I'.repeat(tier)} 階`) : '未解鎖', tier ? `${g.stat(tier)}。指揮方式：${g.script}` : `指揮官 Lv ${g.level} 解鎖。${g.stat(1)}。指揮方式：${g.script}`, !tier ? `Lv ${g.level}` : on ? '卸下' : full ? '冇位' : '裝備', !tier || full, () => {
+        const cost = GEAR_COST[tier] ?? 0;
+        const desc = tier
+          ? `而家 ${ROMAN[tier]} 階：${g.stat(tier)}${tier < GEAR_MAX ? `\n➡ ${ROMAN[tier + 1]} 階：${g.stat(tier + 1)}` : ''}\n指揮方式：${g.script}`
+          : `指揮官 Lv ${g.level} 解鎖。${g.stat(1)}。指揮方式：${g.script}`;
+        row(g.label, tier ? (on ? `裝備緊 ${ROMAN[tier]}` : `${ROMAN[tier]} 階`) : '未解鎖', desc, !tier ? `Lv ${g.level}` : on ? '卸下' : full ? '冇位' : '裝備', !tier || full, () => {
           meta.equip = on ? worn.filter((x) => x !== g.id) : [...worn, g.id];
-        });
+        }, undefined, !tier ? undefined : tier >= GEAR_MAX ? { label: '✅ 滿階', disabled: true, buy: () => undefined } : { label: `⬆ ${ROMAN[tier + 1]} 階 🎖${cost}`, disabled: meta.medals < cost, buy: () => {
+          meta.medals -= cost;
+          meta.gearLv = { ...(meta.gearLv ?? {}), [g.id]: tier + 1 };
+          hud.toast(`${g.label} 升到 ${ROMAN[tier + 1]} 階：${g.stat(tier + 1)}（下一局生效）`);
+        } });
       }
     } else if (shopTab === 'class') {
       for (const c of ALL) {
@@ -1727,7 +1747,7 @@ function showGear(after: () => void) {
     for (const [g, tier] of worn) {
       const tr = table.insertRow();
       tr.insertCell().textContent = g.label;
-      tr.insertCell().textContent = 'I'.repeat(tier);
+      tr.insertCell().textContent = ROMAN[tier];
       tr.insertCell().textContent = g.stat(tier);
       tr.insertCell().textContent = g.script;
     }
@@ -1965,7 +1985,7 @@ async function startRun(mapKind: MapKind, realKey?: string, campaign?: { distric
     void saveMeta(meta);
   }
   startWorld(
-    newWorld(randomSeed(), { kit, mastery: meta.mastery, gear: loadout(meta.earned, meta.equip), contract: !!contracts, mapKind, realKey, holdDays: war?.holdDays, dayShift: war?.dayShift, mods: war?.mods ?? contracts, buffs: war?.buffs, defence: war?.defence, factions: war?.factions, raidHome: war?.raidHome, campaign: war?.at, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
+    newWorld(randomSeed(), { kit, mastery: meta.mastery, gear: loadout(meta.earned, meta.equip, meta.gearLv), contract: !!contracts, mapKind, realKey, holdDays: war?.holdDays, dayShift: war?.dayShift, mods: war?.mods ?? contracts, buffs: war?.buffs, defence: war?.defence, factions: war?.factions, raidHome: war?.raidHome, campaign: war?.at, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
   );
   menuOpen = false;
   speed = 0;

@@ -23,6 +23,7 @@ export interface Meta {
   mastery?: number; // mastery levels bought
   skins?: string[]; // uniform sets bought
   skin?: string; // …and the one worn
+  gearLv?: Partial<Record<string, number>>; // tiers bought for the commander's equipment (1–5)
   ladder?: number; // 3 once the upgrade levels have been converted from the five-level ladder
   equip?: string[]; // commander's equipment carried into runs (gear.ts), in slot order
 }

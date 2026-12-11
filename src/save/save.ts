@@ -4,6 +4,7 @@ import { SAVE_VERSION, WorldState } from '../sim/world';
 import type { GameMap } from '../sim/map';
 import { Meta, EMPTY_META } from '../sim/meta';
 import { FROM_FIVE } from '../sim/perks';
+import { GEAR, commanderLevel, oldTier } from '../sim/gear';
 
 const DB_NAME = 'just-try-to-survive';
 const STORE = 'kv';
@@ -126,6 +127,13 @@ export const loadMeta = async (): Promise<Meta> => {
     conv(m.perks as Record<string, number | undefined>);
     m.ladder = 3;
     await put('meta', m); // (at once: converting twice would take levels away)
+  }
+  if (!m.gearLv) {
+    // equipment tiers used to rise with the commander's level; they are bought now. Start from what each piece had.
+    const lv = commanderLevel(m.earned);
+    m.gearLv = {};
+    for (const g of GEAR) if (oldTier(lv, g) > 0) m.gearLv[g.id] = oldTier(lv, g);
+    await put('meta', m);
   }
   return m;
 };

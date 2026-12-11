@@ -1,5 +1,5 @@
 import { Rng } from './rng';
-import { gear, GearId } from './gear';
+import { gear, GearId, LASER_SAVE } from './gear';
 import { GameMap, MapKind, TILE, generateMap, mapThreat } from './map';
 import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableAt, walkableTile } from './nav';
 import { LogEvent, pushLog } from './log';
@@ -1001,7 +1001,7 @@ export const statsOf = (world: World, h: Human) => {
     if (f.includes('armor')) st.armor = Math.min(0.8, st.armor + 0.25);
     if (f.includes('mags')) st.ammoPerShot *= 0.7;
     const lz = gear(world.state, 'laser');
-    if (lz) (st.ammoPerShot *= 1 - (0.2 + 0.2 * lz)), (st.range += 0.5 * lz * TILE);
+    if (lz) (st.ammoPerShot *= 1 - LASER_SAVE[Math.min(5, lz)]), (st.range += 0.5 * lz * TILE);
     if (f.includes('ap')) st.damage += 1;
     st.hit += 0.03 * perk(world.state.perks, 'armory');
   }

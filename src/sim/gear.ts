@@ -1,7 +1,8 @@
 // The commander: a level that grows with every medal ever earned, and equipment he carries into a run.
 // Each piece does two things — a plain bonus that grows with its tier (the piece's tier rises as the commander
 // gains levels past the one that unlocked it), and a script: one way the commander or his men behave differently
-// for as long as it is carried. Slots: one, two from level 4, three from level 8.
+// for as long as it is carried. Slots: one at level 1, one more at levels 2, 4, 6, 8 and 10 (six). Tiers I–V are
+// bought with medals, piece by piece.
 import type { WorldState } from './world';
 
 /** All-time medals needed for each level (index 0 = level 1). */
@@ -14,7 +15,15 @@ export function commanderLevel(earned: number): number {
 }
 /** Medals still to earn for the next level (0 at the top). */
 export const toNextLevel = (earned: number) => (commanderLevel(earned) >= CMD_MAX ? 0 : CMD_LEVELS[commanderLevel(earned)] - earned);
-export const gearSlots = (level: number) => (level >= 8 ? 3 : level >= 4 ? 2 : 1);
+/** Commander levels at which a slot opens (the first is there from the start). */
+export const SLOT_LEVELS = [1, 2, 4, 6, 8, 10];
+export const gearSlots = (level: number) => SLOT_LEVELS.filter((l) => level >= l).length;
+/** Tiers a piece can be taken to, and the medals for the next one (index = the tier it has now). */
+export const GEAR_MAX = 5;
+export const GEAR_COST = [0, 40, 80, 150, 250];
+export const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+/** Share of a shot's ammo the laser saves, by tier. */
+export const LASER_SAVE = [0, 0.4, 0.6, 0.8, 0.85, 0.9];
 
 export type GearId = 'scope' | 'plans' | 'ironwall' | 'focus' | 'radio' | 'laser';
 export interface Gear {
@@ -30,18 +39,20 @@ export const GEAR: Gear[] = [
   { id: 'ironwall', label: '🛡 鐵壁陣', level: 3, stat: (t) => `路障血 +${8 * t}%`, script: '夜晚全軍上牆：唔使等佔晒成區，一有路障夜晚就守牆' },
   { id: 'focus', label: '🎯 集火令', level: 5, stat: (t) => `打大隻佬、攻城巨屍每槍 +${t} 傷害`, script: '集火：射程內有大隻佬或者攻城巨屍，所有兵先打佢' },
   { id: 'radio', label: '📡 戰術電台', level: 6, stat: (t) => `防守點數 +${20 * t}%`, script: '空中優先：指揮官先買直升機，之後先買其他要塞升級' },
-  { id: 'laser', label: '🔴 雷射步槍', level: 8, stat: (t) => `每槍用少 ${20 + 20 * t}% 彈藥、射程 +${0.5 * t} 格`, script: '無聲：開槍唔會引喪屍過嚟' },
+  { id: 'laser', label: '🔴 雷射步槍', level: 8, stat: (t) => `每槍用少 ${Math.round(100 * LASER_SAVE[t])}% 彈藥、射程 +${0.5 * t} 格`, script: '無聲：開槍唔會引喪屍過嚟' },
 ];
 export const gearOf = (id: string) => GEAR.find((g) => g.id === id);
-/** A piece's tier at this commander level: 1 when unlocked, +1 every two levels after, 3 at most (0 = locked). */
-export const gearTier = (level: number, g: Gear) => (level < g.level ? 0 : Math.min(3, 1 + Math.floor((level - g.level) / 2)));
+/** The tier a piece had under the old rule (it rose with the commander's level, III at most): what a saved shop starts from. */
+export const oldTier = (level: number, g: Gear) => (level < g.level ? 0 : Math.min(3, 1 + Math.floor((level - g.level) / 2)));
+/** A piece's tier: 0 while the commander's level has not unlocked it, otherwise what has been bought (I to start with). */
+export const gearTier = (level: number, g: Gear, bought?: Partial<Record<string, number>>) => (level < g.level ? 0 : Math.max(1, Math.min(GEAR_MAX, bought?.[g.id] ?? 1)));
 /** What goes into a run: the equipped pieces (as many as there are slots) with their tiers. */
-export function loadout(earned: number, equipped: string[] | undefined): Partial<Record<GearId, number>> {
+export function loadout(earned: number, equipped: string[] | undefined, bought?: Partial<Record<string, number>>): Partial<Record<GearId, number>> {
   const lv = commanderLevel(earned);
   const out: Partial<Record<GearId, number>> = {};
   for (const id of (equipped ?? []).slice(0, gearSlots(lv))) {
     const g = gearOf(id);
-    if (g && gearTier(lv, g) > 0) out[g.id] = gearTier(lv, g);
+    if (g && gearTier(lv, g, bought) > 0) out[g.id] = gearTier(lv, g, bought);
   }
   return out;
 }

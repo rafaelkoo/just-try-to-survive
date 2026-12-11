@@ -3,8 +3,11 @@
 // from the commander's equipment: equipment is owned between runs and changes how weapons and orders work; these are
 // plain strengths of this one garrison, taken a level at a time.
 import type { World, WorldState } from './world';
-import { log } from './world';
+import { log, insideBase, zombiesWithin } from './world';
+import { wallMax as wallMaxOf } from './base';
+import { TILE } from './map';
 import { tileCenter } from './nav';
+import type { GearId } from './gear';
 
 export type BoonId = 'rapid' | 'aim' | 'hide' | 'walls' | 'turrets' | 'harvest' | 'blast' | 'reach' | 'mend' | 'recruits';
 export interface Boon {
@@ -26,6 +29,26 @@ export const BOONS: Boon[] = [
   { id: 'recruits', label: '🪖 徵兵', max: 0, stat: () => '即刻空降 2 個步兵（可以重複揀）' },
 ];
 export const boonOf = (id: string) => BOONS.find((b) => b.id === id);
+
+/**
+ * Fusions: a field upgrade taken to its top level merges with the piece of equipment the commander is wearing that
+ * suits it, into a skill found nowhere else. Like the upgrades themselves it lasts for this run only.
+ */
+export type FusionId = 'beam' | 'napalm' | 'execute' | 'mountain' | 'selfheal' | 'airstrike' | 'eagle' | 'defib';
+export const FUSIONS: { id: FusionId; boon: BoonId; gear: GearId; label: string; desc: string }[] = [
+  { id: 'beam', boon: 'rapid', gear: 'laser', label: '🔴 光束機槍', desc: '雷射貫穿彈道上所有喪屍，冇上限' },
+  { id: 'napalm', boon: 'blast', gear: 'flame', label: '🔥 燃燒彈', desc: '每次爆破彈爆開都會點著地面，火焰噴射器燒地耐一倍' },
+  { id: 'execute', boon: 'aim', gear: 'focus', label: '🎯 處決', desc: '打大隻佬、裝甲屍、衝鋒屍、攻城巨屍傷害加倍' },
+  { id: 'mountain', boon: 'hide', gear: 'ironwall', label: '🛡 不動如山', desc: '企喺城牆或者缺口嘅兵，畀咬再減半' },
+  { id: 'selfheal', boon: 'walls', gear: 'plans', label: '📐 自癒城牆', desc: '企得住嘅路障每秒自己修 1%，唔使料' },
+  { id: 'airstrike', boon: 'turrets', gear: 'radio', label: '📡 空襲呼叫', desc: '每 5 個鐘向牆外最密嗰堆喪屍炸一次（3 格內 6 點傷）' },
+  { id: 'eagle', boon: 'reach', gear: 'scope', label: '🔭 鷹眼', desc: '哨塔同狙擊點上面嘅兵命中 +30%、傷害 +1' },
+  { id: 'defib', boon: 'mend', gear: 'arc', label: '⚡ 電擊復甦', desc: '有兵陣亡嗰下即刻電返生（30% 血），每 5 個鐘一次' },
+];
+/** Is this fusion active in the run? */
+export const fused = (s: WorldState, id: FusionId) => !!s.fusions?.includes(id);
+/** The fusion a field upgrade would make with what the commander is wearing (whatever its level so far). */
+export const fusionFor = (s: WorldState, id: BoonId) => FUSIONS.find((f) => f.boon === id && (s.gear?.[f.gear] ?? 0) > 0);
 /** Level of a field upgrade in this run (0 = not taken). */
 export const boon = (s: WorldState, id: BoonId) => s.boons?.[id] ?? 0;
 /** Kills needed for battle level n (1-based): 100, 250, 450, 700, 1,000 … */
@@ -68,4 +91,37 @@ export function takeBoon(world: World, id: string) {
     for (let i = 0; i < 2; i++) state.drops.push({ at: state.tick + 20 + 10 * i, x: c.x + (i ? 12 : -12), y: c.y, what: 'soldier', cls: 'rifle' });
   }
   log(world, { type: 'boon', level: 'major', data: { id: b.id, lv: boon(state, b.id) } });
+  // at the top level it merges with the matching piece the commander wears
+  const f = fusionFor(state, b.id);
+  if (f && b.max && boon(state, b.id) >= b.max && !fused(state, f.id)) {
+    state.fusions = [...(state.fusions ?? []), f.id];
+    log(world, { type: 'fusion', level: 'major', data: { id: f.id } });
+  }
+}
+
+/** Every 10 ticks, for the fusions that work on their own: the wall that mends itself, the air strike. */
+export function fusionTick(world: World) {
+  const { state } = world;
+  if (fused(state, 'selfheal')) {
+    const max = wallMaxOf(world);
+    for (const w of state.barricades) if (w.hp > 0 && w.hp < max && !w.old) w.hp = Math.min(max, w.hp + 0.01 * max);
+  }
+  if (fused(state, 'airstrike') && state.tick % 300 === 8 && state.zombies.length >= 12) {
+    // the thickest of a dozen sampled groups outside the walls
+    const zs = state.zombies;
+    let best: (typeof zs)[number] | null = null, bestN = 3;
+    for (let k = 0; k < 12; k++) {
+      const z = zs[Math.floor((k * zs.length) / 12)];
+      if (z.hp <= 0 || insideBase(world, z.x, z.y)) continue;
+      const n = zombiesWithin(world, z.x, z.y, 3 * TILE).length;
+      if (n > bestN) (bestN = n), (best = z);
+    }
+    if (best) {
+      for (const o of zombiesWithin(world, best.x, best.y, 3 * TILE)) {
+        o.hp -= 6;
+        if (o.lastHitBy < 0) o.lastHitBy = -2; // (credited like a turret's kill)
+      }
+      world.fx.blasts.push({ x: best.x, y: best.y, t: state.tick });
+    }
+  }
 }

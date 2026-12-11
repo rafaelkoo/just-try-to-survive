@@ -8,6 +8,7 @@ export type LogType =
   | 'incoming' // the scouts' report on tonight's horde
   | 'elite' // a soldier is re-equipped as the heavy version of his class
   | 'boon' // a field upgrade taken
+  | 'fusion' // a top-level field upgrade merged with a worn piece of equipment
   | 'tier' // a tougher kind of zombie turns up for the first time
   | 'siege' // the base holds the whole district: the fortress phase begins
   | 'pile' // the dead are heaped high enough against a wall piece to climb it

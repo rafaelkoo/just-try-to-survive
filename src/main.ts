@@ -63,7 +63,7 @@ import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, ELITE, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_LEVELS } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map';
 import { getRealMap, getRealMapAt, placeName, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
-import { boon, boonOf, boonKills, takeBoon } from './sim/boons';
+import { boon, boonOf, boonKills, takeBoon, FUSIONS, fusionFor, fused } from './sim/boons';
 import { PERKS, PERK_COST, MAX_PERK, PERK_CAT, PERK_LEVELS } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
 import { foodPerDay, buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, wallMax, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, moveTurret, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
@@ -204,6 +204,7 @@ function updateTopbar() {
       ...(mags.length ? [['🔫 炮台', String(mags.length), `冇彈 ${mags.filter((t) => (t.mag ?? 1) <= 0).length}`] as [string, string, string]] : []),
       // field upgrades taken in this run
       ...(Object.keys(s.boons ?? {}).length ? [['⬆ 戰場強化'] as [string], ...Object.entries(s.boons ?? {}).map(([id, lv]) => { const bn = boonOf(id); return [bn?.label ?? id, bn?.max ? `Lv ${lv}` : `×${lv}`, bn?.max ? bn.stat(lv ?? 1) : ''] as [string, string, string]; })] : []),
+      ...((s.fusions ?? []).length ? [['✨ 融合技'] as [string], ...(s.fusions ?? []).map((id) => { const f = FUSIONS.find((x) => x.id === id); return [f?.label ?? id, '✨', f?.desc ?? ''] as [string, string, string]; })] : []),
       // what the commander is wearing this run (fixed when the run started)
       ['⭐ 指揮官裝備'],
       ...(wornGear().length ? wornGear().map(([g, tier]) => [g.label, ROMAN[tier], g.stat(tier)] as [string, string, string]) : [['冇裝備', '—', '勳章頁 → 指揮'] as [string, string, string]]),
@@ -1124,7 +1125,10 @@ function showBoons() {
     pick.options.map((id) => {
       const b = boonOf(id)!;
       const lv = boon(s, b.id);
-      return { label: b.max ? `${b.label}　Lv ${lv} → ${lv + 1}：${b.stat(lv + 1)}` : `${b.label}：${b.stat(1)}`, onClick: () => done(id) };
+      // (what it will merge into at the top level, with the piece the commander is wearing)
+      const f = b.max ? fusionFor(s, b.id) : undefined;
+      const merge = f && !fused(s, f.id) ? (lv + 1 >= b.max ? `\n✨ 即刻同${gearOf(f.gear)?.label ?? ''}融合：${f.label}（${f.desc}）` : `\n✨ 滿 ${b.max} 級會同${gearOf(f.gear)?.label ?? ''}融合成${f.label}`) : '';
+      return { label: (b.max ? `${b.label}　Lv ${lv} → ${lv + 1}：${b.stat(lv + 1)}` : `${b.label}：${b.stat(1)}`) + merge, onClick: () => done(id) };
     }),
   );
 }

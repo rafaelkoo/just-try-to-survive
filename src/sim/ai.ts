@@ -3,7 +3,7 @@
 import { TILE } from './map';
 import { perk } from './perks';
 import { capstone } from './classes';
-import { boon } from './boons';
+import { boon, fused } from './boons';
 import { nearestWalkable, tileCenter, tileIndex, walkableTile } from './nav';
 import {
   say,
@@ -503,7 +503,7 @@ function shoot(world: World, h: Human, z: Zombie) {
       if (o.lastHitBy < 0 || o.hp <= 0) o.lastHitBy = h.id;
     }
     world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, beam: 'flame' });
-    lightFire(world, z.x, z.y, 10 * (3 + fl), h.id);
+    lightFire(world, z.x, z.y, 10 * (3 + fl) * (fused(state, 'napalm') ? 2 : 1), h.id);
     return;
   }
   if (h.ammo < cls.ammoPerShot) return;
@@ -565,11 +565,12 @@ function shoot(world: World, h: Human, z: Zombie) {
         if (o.lastHitBy < 0 || o.hp <= 0) o.lastHitBy = h.id;
       }
       world.fx.burns.push({ x: z.x, y: z.y, t: state.tick });
+      if (fused(state, 'napalm')) lightFire(world, z.x, z.y, 50, h.id);
     }
     // 🔴 laser rifle: the beam goes on through — up to `tier` more of the dead standing on its line take the same hit
     if (lz) {
       const reach = cls.range + towerBonus(world, h);
-      let more = lz, last = z;
+      let more = fused(state, 'beam') ? 999 : lz, last = z; // (fused with the rapid-fire upgrade: through all of them)
       for (const o of zombiesOnLine(world, h.x, h.y, z.x, z.y, reach, 0.45 * TILE)) {
         if (!more) break;
         if (o === z) continue;
@@ -604,7 +605,7 @@ function shoot(world: World, h: Human, z: Zombie) {
         cur = best;
       }
     }
-    z.hp -= cls.damage + (z.kind === 'brute' || z.kind === 'titan' ? gear(state, 'focus') : 0);
+    z.hp -= (cls.damage + (z.kind === 'brute' || z.kind === 'titan' ? gear(state, 'focus') : 0)) * (fused(state, 'execute') && (z.kind === 'brute' || z.kind === 'titan' || z.kind === 'armored' || z.kind === 'charger') ? 2 : 1);
     z.lastHitBy = h.id;
     const c = h.cls ?? 'rifle';
     if (c === 'sniper' && capstone(state.upgrades, 'sniper')) {

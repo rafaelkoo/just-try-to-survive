@@ -1,6 +1,6 @@
 import { Rng } from './rng';
 import { gear, GearId } from './gear';
-import { boon, boonTick } from './boons';
+import { boon, boonTick, fused, fusionTick } from './boons';
 import { GameMap, MapKind, TILE, generateMap, mapThreat } from './map';
 import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableAt, walkableTile } from './nav';
 import { LogEvent, pushLog } from './log';
@@ -331,6 +331,8 @@ export interface WorldState {
   soldiersBought: number;
   noSoldierSince: number;
   boons?: Partial<Record<import('./boons').BoonId, number>>; // field upgrades taken in this run, with levels
+  fusions?: import('./boons').FusionId[]; // top-level field upgrades merged with a worn piece of equipment (this run only)
+  defibAt?: number; // tick the last fallen soldier was shocked back (fusion 'defib')
   boonLevel?: number; // battle levels reached (each one offered a choice)
   boonPick?: { t: number; options: string[] }; // …and the choice of three waiting
   lootTier?: number; // the tier of the equipment reward already taken for this run (the result sheet offers one by days survived)
@@ -991,6 +993,7 @@ export const statsOf = (world: World, h: Human) => {
   if (h.militia && !world.state.base?.facilities?.includes('range')) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
   if (hasTech(world, 'powder')) st.hit += 0.05;
   st.hit += 0.02 * (world.state.base?.arms ?? 0);
+  if (h.kind === 'soldier' && fused(world.state, 'eagle') && towerAt(world, h)) (st.hit += 0.3), (st.damage += 1);
   if (h.kind === 'soldier' && world.state.boons) {
     // field upgrades picked in this run
     st.hit += 0.04 * boon(world.state, 'aim');
@@ -1504,6 +1507,7 @@ export function step(world: World): void {
     if (state.tick % 30 === 7) fundOrders(world);
     if (state.tick % 30 === 19) reequip(world);
     if (state.tick % 30 === 23) boonTick(world);
+    if (state.fusions?.length && state.tick % 10 === 8) fusionTick(world);
     if (state.boons?.mend && state.tick % 10 === 6) for (const h of soldiers(state)) if (h.hp < 1 && h.hp > 0 && insideBase(world, h.x, h.y)) h.hp = Math.min(1, h.hp + 0.002 * state.boons.mend);
   }
 
@@ -2124,7 +2128,7 @@ function actZombie(world: World, z: Zombie) {
       const onTower = target.kind === 'soldier' && towerAt(world, target);
       const towerCut = onTower ? (onTower.nest ? 0 : 0.5 * (1 - 0.1 * perk(state.perks, 'lookout'))) : target.kind === 'soldier' && onRampart(world, target) ? 0.5 : 1; // a rooftop nest is out of reach; the rampart halves it
       const braced = target.kind === 'soldier' && target.action === 'alarm' ? 1 - 0.12 * perk(state.perks, 'defence') : 1;
-      const plated = (target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) * (1 - 0.08 * boon(state, 'hide')) : 1) * (holdingGap(world, target) ? (target.elite && target.eliteKind !== 'axe' ? 0.35 : 0.5) : 1);
+      const plated = (target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) * (1 - 0.08 * boon(state, 'hide')) : 1) * (holdingGap(world, target) ? (target.elite && target.eliteKind !== 'axe' ? 0.35 : 0.5) : 1) * (fused(state, 'mountain') && target.kind === 'soldier' && (onRampart(world, target) || holdingGap(world, target)) ? 0.5 : 1);
       target.hp -= bite * towerCut * braced * (1 - armor) * plated * waveMight(state);
       z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
     }
@@ -2287,6 +2291,15 @@ function resolveDeaths(world: World) {
     }
   }
 
+  // ⚡ fusion: the first soldier to fall is shocked back onto his feet (once every 300 ticks)
+  if (fused(state, 'defib') && state.tick - (state.defibAt ?? -999) >= 300) {
+    const down = state.humans.find((h) => h.kind === 'soldier' && h.hp <= 0);
+    if (down) {
+      down.hp = 0.3;
+      state.defibAt = state.tick;
+      say(world, down, ['仲未死得！']);
+    }
+  }
   const deadH = state.humans.filter((h) => h.hp <= 0);
   if (!deadH.length) return;
   state.humans = state.humans.filter((h) => h.hp > 0);

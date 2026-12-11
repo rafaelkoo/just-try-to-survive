@@ -4,7 +4,7 @@ import { gameClock } from '../sim/world';
 import { NEED_LABEL } from '../sim/ai';
 import { ROLE_LABEL, Role } from '../sim/squads';
 import { CLASSES, ELITE, SoldierClass } from '../sim/classes';
-import { boonOf } from '../sim/boons';
+import { boonOf, FUSIONS } from '../sim/boons';
 import { PROJECTS, Project, JOB_LABEL, Job } from '../sim/base';
 import { SPECIALS } from '../sim/fortress';
 import { SKILL_LABEL, Skill } from '../sim/skills';
@@ -85,6 +85,10 @@ export function logText(e: LogEvent): string {
     case 'boon': {
       const b = boonOf(String(d.id));
       return b ? `⬆ 戰場強化：${b.label}${b.max ? ` Lv ${d.lv}（${b.stat(Number(d.lv))}）` : ''}` : '⬆ 戰場強化';
+    }
+    case 'fusion': {
+      const f = FUSIONS.find((x) => x.id === d.id);
+      return f ? `✨ 融合！${f.label}：${f.desc}` : '✨ 融合';
     }
     case 'tier':
       return d.kind === 'charger' ? '⚠️ 新品種：衝鋒屍！跑得快、血厚、打牆重手' : '⚠️ 新品種：裝甲屍！要幾槍先打得死，之後會愈嚟愈多';

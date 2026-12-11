@@ -5,9 +5,10 @@ import { TILE } from './map';
 import { tileCenter, tileIndex, walkableTile } from './nav';
 import type { World } from './world';
 import { capstone } from './classes';
+import { DOC_BEAM, hitBonus, afterHit, silent } from './doctrine';
 import { boon } from './boons';
 import { gear } from './gear';
-import { alertZombies, insideBase } from './world';
+import { alertZombies, insideBase, lightFire } from './world';
 import { hasTech } from './research';
 import { perk, AUTOFEED_TICKS } from './perks';
 
@@ -147,9 +148,13 @@ export function turretsTick(world: World) {
     if (!target) continue;
     t.cd = t.mod === 'ap' ? st.cooldown * 2 : st.cooldown;
     t.mag -= TURRET_AMMO;
-    world.fx.shots.push({ x1: c.x, y1: c.y, x2: target.x, y2: target.y, t: state.tick, turret: true });
+    // the base's doctrine arms its turrets too: a fire base's are flame projectors (on oil), the others fire the
+    // doctrine's rounds (pierce, chain, acid, crits)
+    const flame = state.doctrine === 'fire' && (state.base?.oil ?? 0) >= 0.05;
+    if (flame) state.base!.oil! -= 0.05;
+    world.fx.shots.push({ x1: c.x, y1: c.y, x2: target.x, y2: target.y, t: state.tick, turret: true, beam: flame ? 'flame' : DOC_BEAM[state.doctrine ?? ''] });
     if (rng.next() < st.hit) {
-      if (t.mod === 'fire') {
+      if (t.mod === 'fire' || flame) {
         // incendiary: everything within a tile and a half of the hit burns
         for (const z of state.zombies) {
           if (z.hp <= 0 || Math.abs(z.x - target.x) > 1.5 * TILE || Math.abs(z.y - target.y) > 1.5 * TILE) continue;
@@ -158,8 +163,11 @@ export function turretsTick(world: World) {
         }
         world.fx.burns.push({ x: target.x, y: target.y, t: state.tick });
         if (world.fx.burns.length > 80) world.fx.burns.splice(0, world.fx.burns.length - 80);
+        if (flame && rng.next() < 0.15) lightFire(world, target.x, target.y, 40, TURRET_SHOOTER);
       } else {
-        target.hp -= t.mod === 'ap' ? st.damage * 4 : st.damage;
+        const dealt = t.mod === 'ap' ? st.damage * 4 : st.damage;
+        target.hp -= dealt + hitBonus(world, target, dealt);
+        afterHit(world, { id: TURRET_SHOOTER, x: c.x, y: c.y }, target, dealt, reach);
         if (target.lastHitBy < 0) target.lastHitBy = TURRET_SHOOTER;
         if (t.mod === 'ap' && target.kind !== 'titan') {
           // thrown back a tile and a half
@@ -169,7 +177,7 @@ export function turretsTick(world: World) {
         }
       }
     }
-    if (state.tick % 4 === 0) alertZombies(world, c.x, c.y, 6 * TILE, state.tick + 30); // quieter than a rifle
+    if (state.tick % 4 === 0 && !silent(state)) alertZombies(world, c.x, c.y, 6 * TILE, state.tick + 30); // quieter than a rifle
   }
 }
 

@@ -5,7 +5,7 @@ import { TILE } from './map';
 import { tileCenter, nearestWalkable } from './nav';
 import type { World, WorldState, Human, Gunship } from './world';
 import { TURRET_SHOOTER } from './turrets';
-import { log, insideBase } from './world';
+import { log, insideBase, lightFire } from './world';
 import { gear } from './gear';
 import { wallMax } from './base';
 import { pieceMax } from './territory';
@@ -192,6 +192,12 @@ export function batteryTick(world: World) {
   const from = tileCenter(world.map, b.door);
   world.fx.blasts.push({ x: hit.x, y: hit.y, t: state.tick });
   world.fx.shells.push({ x1: from.x, y1: from.y, x2: hit.x, y2: hit.y, t: state.tick });
+  if (state.doctrine === 'fire') napalm(world, hit.x, hit.y, BATTERY.radius); // (a fire base loads napalm)
+}
+
+/** A fire base's shells are napalm: a few patches of burning ground where they land. */
+function napalm(world: World, x: number, y: number, r: number) {
+  for (let k = 0; k < 3; k++) lightFire(world, x + (world.rng.next() - 0.5) * r, y + (world.rng.next() - 0.5) * r, 60, TURRET_SHOOTER);
 }
 
 /** 🚁 Gunships: air cover bought with defence points, up to three. Each flies to the thickest knot of the dead
@@ -409,5 +415,6 @@ export function mortarTick(world: World) {
     }
     world.fx.blasts.push({ x: best.x, y: best.y, t: state.tick });
     world.fx.shells.push({ x1: c.x, y1: c.y, x2: best.x, y2: best.y, t: state.tick });
+    if (state.doctrine === 'fire') napalm(world, best.x, best.y, MORTAR.radius);
   }
 }

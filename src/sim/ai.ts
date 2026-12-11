@@ -3,10 +3,7 @@
 import { TILE } from './map';
 import { perk } from './perks';
 import { capstone } from './classes';
-import { burstCooldown, hitBonus, afterHit, silent, docLevel } from './doctrine';
-
-/** How a doctrine's shots look. */
-const DOC_BEAM: Record<string, 'pierce' | 'chainshot' | 'acid' | 'silent' | 'burst' | undefined> = { tech: 'pierce', magic: 'chainshot', bio: 'acid', stealth: 'silent', fire: 'burst' };
+import { burstCooldown, hitBonus, afterHit, silent, docLevel, DOC_BEAM } from './doctrine';
 import { boon, fused } from './boons';
 import { nearestWalkable, tileCenter, tileIndex, walkableTile } from './nav';
 import {
@@ -500,9 +497,12 @@ function shoot(world: World, h: Human, z: Zombie) {
   // (riflemen, and the close-quarters men, who are in among them anyway; a sniper or a medic keeps his distance)
   // (the fire doctrine arms them with it too: tier 1 at doctrine level 1, one more every two levels)
   const flDoc = state.doctrine === 'fire' ? Math.min(5, 1 + Math.floor((docLevel(state) - 1) / 2)) : 0;
-  const fl = (h.cls ?? 'rifle') === 'rifle' || cls.melee ? Math.max(gear(state, 'flame'), flDoc) : 0;
-  if (fl && state.base && (state.base.oil ?? 0) >= FLAME_OIL && Math.hypot(z.x - h.x, z.y - h.y) <= (flDoc ? FLAME_REACH_DOC : FLAME_REACH)) {
-    state.base.oil! -= FLAME_OIL;
+  // (the piece: riflemen and close-quarters men; the doctrine: everyone but the snipers, who keep their long rifles)
+  // (snipers keep their long rifles — except up a tower, which in a fire base carries a flame projector like the rest)
+  const fl = Math.max((h.cls ?? 'rifle') === 'rifle' || cls.melee ? gear(state, 'flame') : 0, h.cls === 'sniper' && !towerAt(world, h) ? 0 : flDoc);
+  const flameOil = flDoc ? FLAME_OIL / 2 : FLAME_OIL; // (the doctrine's own units are built to run lean)
+  if (fl && state.base && (state.base.oil ?? 0) >= flameOil && (flDoc > 0 || Math.hypot(z.x - h.x, z.y - h.y) <= FLAME_REACH)) {
+    state.base.oil! -= flameOil;
     h.shootCd = Math.max(5, cls.cooldown); // (a burst, not a stream of single shots: the same pace whatever the gun)
     for (const o of zombiesWithin(world, z.x, z.y, (1 + 0.2 * fl) * TILE)) {
       o.hp -= cls.damage;
@@ -648,8 +648,8 @@ function shoot(world: World, h: Human, z: Zombie) {
 
 /** Flamethrower: how close the target must be, and the oil one burst takes. */
 const FLAME_REACH = 3.5 * TILE;
-/** …and for an army of the fire doctrine, whose whole kit is built round it (long-nozzle units). */
-const FLAME_REACH_DOC = 5 * TILE;
+// (an army of the fire doctrine has no such limit: its flame units reach as far as a rifle would — tried at 5
+//  tiles first, and the army on the wall, firing from further out, hardly ever used them)
 const FLAME_OIL = 0.1;
 
 const MELEE = 1.3 * TILE; // reach at close quarters

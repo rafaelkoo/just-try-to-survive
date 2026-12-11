@@ -1137,23 +1137,30 @@ export class Renderer {
       const p1 = P.project(sh.x1, sh.y1, this.gz(sh.x1, sh.y1) + 8);
       const p2 = P.project(sh.x2, sh.y2, this.gz(sh.x2, sh.y2) + 5);
       if (sh.beam === 'flame') {
-        // a flamethrower: a cone of fire widening from the nozzle, flickering, hottest at the root
+        // a flamethrower: a jet of fire from the nozzle — a hot core and puffs of flame growing and reddening along it,
+        // flickering, with a burst where it lands
         const dx = p2.x - p1.x, dy = p2.y - p1.y;
-        const len = Math.hypot(dx, dy) || 1;
-        const nx = -dy / len, ny = dx / len;
-        const w = (10 + 4 * Math.sin(now / 40 + sh.x1)) * Math.min(1.5, p2.s);
-        const tip = { x: p2.x + (dx / len) * 6 * p2.s, y: p2.y + (dy / len) * 6 * p2.s };
-        const g = ctx.createLinearGradient(p1.x, p1.y, tip.x, tip.y);
-        g.addColorStop(0, `rgba(255,240,170,${a})`);
-        g.addColorStop(0.35, `rgba(255,150,40,${a * 0.9})`);
-        g.addColorStop(1, `rgba(220,60,20,${a * 0.25})`);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.moveTo(p1.x, p1.y);
-        ctx.lineTo(tip.x + nx * w, tip.y + ny * w);
-        ctx.quadraticCurveTo(tip.x + (dx / len) * 5, tip.y + (dy / len) * 5, tip.x - nx * w, tip.y - ny * w);
-        ctx.closePath();
-        ctx.fill();
+        const fl = (k: number) => 0.85 + 0.3 * Math.sin(now / 35 + sh.x1 * 0.7 + k * 1.9);
+        // (painted over the scene, not added to it: added light washes the jet out to white at night)
+        const comp: GlobalCompositeOperation = ctx.globalCompositeOperation;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = `rgba(255,170,50,${a * 0.9})`;
+        ctx.lineWidth = 3.5 * Math.min(1.5, p1.s);
+        ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+        ctx.lineCap = 'butt';
+        const n = 7;
+        for (let k = 1; k <= n; k++) {
+          const f = k / n;
+          const r = (3 + 12 * f) * fl(k) * Math.min(1.5, p2.s);
+          ctx.fillStyle = f < 0.3 ? `rgba(255,205,80,${a * 0.9})` : f < 0.7 ? `rgba(255,118,26,${a * 0.85})` : `rgba(214,50,26,${a * 0.75})`;
+          ctx.beginPath(); ctx.arc(p1.x + dx * f, p1.y + dy * f - 2 * f * p2.s, r, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = a;
+        const sz = 34 * Math.min(1.5, p2.s);
+        ctx.globalCompositeOperation = comp;
+        ctx.drawImage(SPR.amber, p2.x - sz / 2, p2.y - sz / 2, sz, sz);
+        ctx.globalAlpha = 1;
         continue;
       }
       ctx.strokeStyle = sh.beam === 'pierce' ? `rgba(56,214,245,${a})` : sh.beam === 'chainshot' ? `rgba(200,120,255,${a})` : sh.beam === 'acid' ? `rgba(110,255,90,${a * 0.95})` : sh.beam === 'silent' ? `rgba(165,180,252,${a * 0.6})` : sh.beam === 'burst' ? `rgba(255,170,60,${a})` : sh.beam === 'laser' ? `rgba(255,70,70,${a * 0.98})` : sh.beam === 'arc' ? `rgba(150,200,255,${a * 0.98})` : sh.sniper ? `rgba(120,240,255,${a * 0.98})` : sh.turret ? `rgba(255,150,70,${a * 0.95})` : `rgba(255,242,196,${a * 0.95})`;

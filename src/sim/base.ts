@@ -1022,7 +1022,7 @@ function buildOrder(world: World) {
       kiln: lineDone && (base.brick ?? 0) < STORE_MARK / 2 ? (sitesPlanned(world, 'kiln') === 0 ? 0.45 : sitesFull(world, 'kiln') ? 0.2 : 0) : 0,
       // a refinery only when the commander carries the flamethrower; more of them while the tank stays low
       core: lineDone && needsCore(state) && (base.essence ?? 0) < 150 ? (sitesPlanned(world, 'core') === 0 ? 0.75 : sitesFull(world, 'core') ? 0.3 : 0) : 0,
-      refinery: lineDone && (gear(state, 'flame') || state.doctrine === 'fire') && (base.oil ?? 0) < OIL_MARK / 2 ? (sitesPlanned(world, 'refinery') === 0 ? 0.6 : sitesFull(world, 'refinery') ? 0.3 : 0) : 0,
+      refinery: lineDone && (gear(state, 'flame') || state.doctrine === 'fire') && (base.oil ?? 0) < OIL_MARK / 2 ? (sitesPlanned(world, 'refinery') === 0 ? 0.6 : sitesFull(world, 'refinery') ? (state.doctrine === 'fire' ? (sitesPlanned(world, 'refinery') < 4 ? 0.65 : 0) : 0.3) : 0) : 0,
       yard: sitesPlanned(world, 'yard') === 0 ? (lineDone ? 0.5 : 0.2) : sitesFull(world, 'yard') ? 0.2 : 0,
       // grow when people are queuing for work, once the current land is safe
       // (a base with materials to spare doesn't wait for the last wall pieces: 80% of the line is enough)

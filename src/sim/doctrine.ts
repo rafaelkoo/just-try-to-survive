@@ -49,8 +49,8 @@ export const DOCTRINES: Doctrine[] = [
     skill: { label: '☁ 毒霧彈', desc: '向最密嗰堆放一團 5 格毒霧，維持 5 個鐘', cost: 15, cd: 600 },
   },
   {
-    id: 'fire', label: '🔥 焦土火海基地', color: '#ff8c38', res: '🛢 火油', mode: 'burst', modeLabel: '🔥 連射槍海',
-    modeDesc: '連續開火越射越快，每第 4 發免費多一發',
+    id: 'fire', label: '🔥 焦土火海基地', color: '#ff8c38', res: '🛢 火油', mode: 'burst', modeLabel: '🔥 火焰兵團',
+    modeDesc: '狙擊手以外全軍用火焰噴射器（燒晒一片、地面著火，用火油）；冇油就用步槍，越射越快',
     pair: 'fortress',
     facilities: ['🔥 燃油火牆壕溝：抓牆嘅喪屍每下捱 2 點，牆腳著火', '💣 凝固汽油迫擊炮：每 5 個鐘轟最密嗰堆，留低火海', '🌋 焦土：所有火燒耐一倍'],
     skill: { label: '🔥 火海', desc: '成條城牆外面即刻燒起火', cost: 20, cd: 720 },
@@ -65,6 +65,8 @@ export const DOCTRINES: Doctrine[] = [
   },
 ];
 export const doctrineOf = (id: string | undefined) => DOCTRINES.find((d) => d.id === id);
+/** How a doctrine's shots look (soldiers, towers and turrets alike). */
+export const DOC_BEAM: Record<string, 'pierce' | 'chainshot' | 'acid' | 'silent' | 'burst' | undefined> = { tech: 'pierce', magic: 'chainshot', bio: 'acid', stealth: 'silent', fire: 'burst' };
 /** Doctrine levels from the experience (medals earned in runs with it): 1–10. */
 export const DOC_LEVELS = [0, 40, 100, 200, 350, 550, 800, 1100, 1500, 2000];
 export const docLevelOf = (xp: number) => DOC_LEVELS.filter((x) => xp >= x).length;

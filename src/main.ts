@@ -1,5 +1,5 @@
 import './style.css';
-import { watchIcons } from './ui/icons';
+import { watchIcons, splitIcon, iconEl } from './ui/icons';
 watchIcons(document.body); // the icon pack instead of OS emoji, everywhere in the UI
 import { registerSW } from 'virtual:pwa-register';
 import { randomSeed } from './sim/rng';
@@ -1413,40 +1413,86 @@ function highlights() {
 type ShopTab = 'class' | 'defence' | 'base' | 'science' | 'kit' | 'other';
 let shopTab: ShopTab = 'class';
 /** Medal shop: one tab per kind of upgrade, each upgrade a compact row (name, level pips, one line, price button). */
+let shopOpen = ''; // the shop tile whose description is showing
 function openShop(after: () => void) {
   menuOpen = true;
   const ALL: SoldierClass[] = ['rifle', 'sniper', 'medic', 'engineer', 'warrior'];
   const box = el('div', 'shop');
   const TABS: [ShopTab, string][] = [['class', '🪖 兵種'], ['defence', '🛡 防守'], ['base', '🏠 據點'], ['science', '🔬 科研'], ['kit', '🎒 出征'], ['other', '🗺 其他']];
-  const pips = (lv: number, max: number) => '●'.repeat(lv) + '○'.repeat(max - lv);
   const render = () => {
     box.replaceChildren();
-    box.append(el('div', 'shopmedals', `🎖 可用勳章 ${meta.medals}`));
+    // header: how far the permanent upgrades have got, how many can be bought right now, and the purse
+    {
+      const have = ALL.reduce((n, c) => n + (meta.upgrades[c] ?? 0), 0) + PERKS.reduce((n, p) => n + (meta.perks[p.id] ?? 0), 0);
+      const all = ALL.length * MAX_UPGRADE + PERKS.length * MAX_PERK;
+      let can = 0;
+      for (const c of ALL) {
+        const u = UNLOCKS.find((x) => x.id === `class:${c}`);
+        const lv = meta.upgrades[c] ?? 0;
+        if (!availableClasses(meta).includes(c)) can += u && meta.medals >= u.cost ? 1 : 0;
+        else if (lv < MAX_UPGRADE && meta.medals >= UPGRADE_COST[lv]) can++;
+      }
+      for (const p of PERKS) if ((meta.perks[p.id] ?? 0) < MAX_PERK && meta.medals >= PERK_COST[meta.perks[p.id] ?? 0]) can++;
+      const pct = Math.round((have / all) * 100);
+      const head = el('div', 'shopsum');
+      const ring = el('div', 'shopring');
+      ring.style.background = `conic-gradient(var(--accent) ${pct * 3.6}deg, rgba(148,163,184,0.18) 0)`;
+      ring.append(el('span', undefined, `${pct}%`));
+      const txt = el('div', 'shopsumtxt');
+      txt.append(el('b', undefined, `全部升級 ${have} / ${all} 級`), el('span', 'muted', can ? `而家買得起 ${can} 樣` : '儲多啲勳章先有得升'));
+      head.append(ring, txt, el('div', 'shoppurse', `🎖 ${meta.medals}`));
+      box.append(head);
+    }
+    // six tabs across, icon over label: all on screen at once, nothing to scroll
     const tabs = el('div', 'shoptabs');
     for (const [id, label] of TABS) {
-      const t = el('button', id === shopTab ? 'btn on' : 'btn', label);
+      const t = el('button', id === shopTab ? 'btn on' : 'btn');
+      const { icon, rest } = splitIcon(label);
+      const ic = icon ? iconEl(icon.key) : null;
+      if (ic) t.append(ic);
+      t.append(el('span', undefined, rest));
       t.onclick = () => {
         shopTab = id;
+        shopOpen = '';
         render();
       };
       tabs.append(t);
     }
     box.append(tabs);
-    const row = (title: string, level: string, desc: string, price: string, disabled: boolean, buy: () => void) => {
-      const r = el('div', 'shoprow');
-      const txt = el('div', 'shoptxt');
-      const head = el('div', 'shophead');
-      head.append(el('b', undefined, title), el('span', 'pips', level));
-      txt.append(head, el('div', 'muted', desc));
-      const btn = el('button', disabled ? 'btn' : 'btn on', price);
+    // tiles, two across: big icon, level, name, a bar of levels, the price. Tap a tile to read what it does.
+    let grid: HTMLElement | null = null;
+    const row = (title: string, level: string, desc: string, price: string, disabled: boolean, buy: () => void, lv?: [number, number]) => {
+      if (!grid || grid.parentElement !== box || box.lastElementChild !== grid) box.append((grid = el('div', 'shopgrid')));
+      const locked = level === '未解鎖';
+      const done = !!lv && lv[0] >= lv[1];
+      const open = shopOpen === title;
+      const r = el('div', `shoptile${locked ? ' locked' : ''}${!disabled ? ' can' : ''}${open ? ' open' : ''}`);
+      const { icon, rest } = splitIcon(title);
+      const top = el('div', 'tiletop');
+      const ic = icon ? iconEl(icon.key) : null;
+      if (ic) top.append(ic);
+      top.append(el('span', 'tilelv', lv ? (locked ? '' : `Lv ${lv[0]}`) : level));
+      r.append(top, el('b', undefined, icon ? rest : title));
+      if (lv) {
+        const bar = el('div', 'tilebar');
+        for (let i = 0; i < lv[1]; i++) bar.append(el('i', i < lv[0] ? 'on' : ''));
+        r.append(bar);
+      }
+      if (open) r.append(el('div', 'muted tiledesc', desc));
+      const btn = el('button', done ? 'btn done' : disabled ? 'btn' : 'btn on', done ? '✅ 滿級' : price);
       btn.disabled = disabled;
-      btn.onclick = () => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
         buy();
         void saveMeta(meta);
         render();
       };
-      r.append(txt, btn);
-      box.append(r);
+      r.append(btn);
+      r.onclick = () => {
+        shopOpen = open ? '' : title;
+        render();
+      };
+      grid.append(r);
     };
     if (shopTab === 'class') {
       for (const c of ALL) {
@@ -1457,16 +1503,16 @@ function openShop(after: () => void) {
             meta.medals -= u.cost;
             meta.unlocked.push(u.id);
             hud.toast(`已解鎖 ${CLASSES[c].label}`);
-          });
+          }, [0, MAX_UPGRADE]);
           continue;
         }
         const lv = meta.upgrades[c] ?? 0;
         const maxed = lv >= MAX_UPGRADE;
-        row(name, pips(lv, MAX_UPGRADE), UPGRADE_DESC[c], maxed ? '滿級' : `🎖${UPGRADE_COST[lv]}`, maxed || meta.medals < UPGRADE_COST[lv], () => {
+        row(name, '', UPGRADE_DESC[c], maxed ? '滿級' : `🎖${UPGRADE_COST[lv]}`, maxed || meta.medals < UPGRADE_COST[lv], () => {
           meta.medals -= UPGRADE_COST[lv];
           meta.upgrades[c] = lv + 1;
           hud.toast(`${CLASSES[c].label} 升到 ${lv + 1} 級（下一局生效）`);
-        });
+        }, [lv, MAX_UPGRADE]);
       }
     } else if (shopTab === 'kit') {
       // ── spent every run: kit for the next one ──
@@ -1527,16 +1573,16 @@ function openShop(after: () => void) {
       for (const p of PERKS.filter((x) => PERK_CAT[x.id] === shopTab)) {
         const lv = meta.perks[p.id] ?? 0;
         const maxed = lv >= MAX_PERK;
-        row(p.label, pips(lv, MAX_PERK), p.desc, maxed ? '滿級' : `🎖${PERK_COST[lv]}`, maxed || meta.medals < PERK_COST[lv], () => {
+        row(p.label, '', p.desc, maxed ? '滿級' : `🎖${PERK_COST[lv]}`, maxed || meta.medals < PERK_COST[lv], () => {
           meta.medals -= PERK_COST[lv];
           meta.perks[p.id] = lv + 1;
           hud.toast(`${p.label} 升到 ${lv + 1} 級（下一局生效）`);
-        });
+        }, [lv, MAX_PERK]);
       }
     }
   };
   render();
-  hud.sheet('🎖 勳章同解鎖', '每局完結攞勳章；升級下一局開始生效。', [{ label: '返回', primary: true, onClick: after }], box);
+  hud.sheet('🎖 勳章同解鎖', '撳一格睇佢做咩。升級下一局開始生效。', [{ label: '返回', primary: true, onClick: after }], box);
 }
 
 // ── menus ──

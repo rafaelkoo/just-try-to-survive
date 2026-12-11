@@ -200,6 +200,9 @@ function updateTopbar() {
       ['🪖 士兵', String(sol)],
       ['👥 平民', String(civ), `🛏 ${baseCapacity(world)}`],
       ...(mags.length ? [['🔫 炮台', String(mags.length), `冇彈 ${mags.filter((t) => (t.mag ?? 1) <= 0).length}`] as [string, string, string]] : []),
+      // what the commander is wearing this run (fixed when the run started)
+      ['⭐ 指揮官裝備'],
+      ...(wornGear().length ? wornGear().map(([g, tier]) => [g.label, 'I'.repeat(tier), g.stat(tier)] as [string, string, string]) : [['冇裝備', '—', '勳章頁 → 指揮'] as [string, string, string]]),
     ]);
   }
   const cur = currentTech(world);
@@ -1709,6 +1712,31 @@ function openShop(after: () => void) {
 }
 
 // ── menus ──
+/** The commander's equipment in this run, with tiers (set when the run started; the shop changes the next one). */
+const wornGear = () => Object.entries(world.state.gear ?? {}).flatMap(([id, tier]) => { const g = gearOf(id); return g && tier ? [[g, tier] as const] : []; });
+
+/** A sheet with the equipment worn this run: what each piece gives and how it changes the commander's orders. */
+function showGear(after: () => void) {
+  const worn = wornGear();
+  const box = el('div');
+  if (!worn.length) box.append(el('div', 'muted', '今局冇裝備。喺開始畫面 → 🎖 勳章同解鎖 → ⭐ 指揮 揀，下一局生效。'));
+  else {
+    const table = el('table', 'geartable');
+    const head = table.insertRow();
+    for (const h of ['裝備', '階', '數值', '指揮方式']) head.append(el('th', undefined, h));
+    for (const [g, tier] of worn) {
+      const tr = table.insertRow();
+      tr.insertCell().textContent = g.label;
+      tr.insertCell().textContent = 'I'.repeat(tier);
+      tr.insertCell().textContent = g.stat(tier);
+      tr.insertCell().textContent = g.script;
+    }
+    box.append(table);
+  }
+  const lv = commanderLevel(meta.earned);
+  hud.sheet('⭐ 指揮官裝備', `指揮官 Lv ${lv}　·　今局裝備 ${worn.length} 件（開局嗰陣定咗；喺勳章頁改嘅，下一局先生效）`, [{ label: '返回', primary: true, onClick: after }], box, after);
+}
+
 function openMenu() {
   pauseFor((resume) => {
     const c = gameClock(world.state.tick);
@@ -1717,6 +1745,7 @@ function openMenu() {
       `第 ${c.day} 日 ${c.hh}:${c.mm}　種子：${world.state.seed}\n版本：${__BUILD__}`,
       [
         { label: '繼續', primary: true, onClick: resume },
+        { label: '⭐ 指揮官裝備', onClick: () => showGear(() => openMenuAfter(resume)) },
         { label: '❔ 點樣玩', onClick: () => showHelp(() => openMenuAfter(resume)) },
         {
           label: `畫面：${settings.fps} fps`,

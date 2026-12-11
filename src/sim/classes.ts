@@ -89,7 +89,7 @@ export const CLASSES: Record<SoldierClass, ClassStats> = {
   },
 };
 
-export type ZombieKind = 'walker' | 'runner' | 'brute' | 'bomber';
+export type ZombieKind = 'walker' | 'runner' | 'brute' | 'bomber' | 'titan';
 
 export interface ZombieStats {
   label: string;
@@ -106,6 +106,8 @@ export const ZOMBIES: Record<ZombieKind, ZombieStats> = {
   runner: { label: '跑屍', speed: 1.9, hp: 1, bite: { soldier: 0.08, civilian: 0.22 }, wallDamage: 1.5, reward: 1, radius: 3.6 },
   brute: { label: '大隻佬', speed: 0.6, hp: 8, bite: { soldier: 0.2, civilian: 0.5 }, wallDamage: 8, reward: 15, radius: 7 },
   bomber: { label: '爆炸屍', speed: 0.9, hp: 1, bite: { soldier: 0, civilian: 0 }, wallDamage: 0, reward: 3, radius: 4.6 },
+  // the siege giant: comes with a great assault, slow, shrugs off rifle fire for a long time and takes a wall piece down in a few blows
+  titan: { label: '攻城巨屍', speed: 0.5, hp: 60, bite: { soldier: 0.3, civilian: 0.6 }, wallDamage: 45, reward: 60, radius: 10 },
 };
 
 /** Bomber blast. */

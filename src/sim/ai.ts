@@ -36,6 +36,7 @@ import {
 import { writeBoard, squadOf, knownThreatNear } from './squads';
 import { pickBaseSite, wallMax, towerBonus, towerAt, towerHit, FOUND_WORK } from './base';
 import { fortressOn, hasRampart, wallPost } from './fortress';
+import { gear } from './gear';
 import { nextJobFor, workOn, wallCoverage, workSpot, PILE_CLEAR_FROM } from './territory';
 import { alarmFor } from './alarm';
 import { clearTarget, clearedFloors, clearStep, atDoor } from './clearing';
@@ -303,8 +304,9 @@ export function decideSoldier(world: World, h: Human) {
   // Once the whole district is held (the siege) they keep to the wall by day as well, at a lower pull: clearing
   // floors, repairs, alarms and anything inside the walls still come first, but nobody mills about the streets.
   const held = state.siege !== undefined;
-  const garrison = !!state.base && fortressOn(state) && (isNight(state.tick) ? hasRampart(world) || held : held) && world.walls.size > 0;
-  if (garrison) s.order = Math.max(s.order, (isNight(state.tick) ? 0.6 : 0.32) * w.order);
+  const warned = !!state.incoming && gear(state, 'scope') > 0; // scope: a horde is reported — stand to now
+  const garrison = !!state.base && world.walls.size > 0 && (warned || (isNight(state.tick) && gear(state, 'ironwall') > 0) || (fortressOn(state) && (isNight(state.tick) ? hasRampart(world) || held : held)));
+  if (garrison) s.order = Math.max(s.order, (isNight(state.tick) || warned ? 0.6 : 0.32) * w.order);
 
   if (s[h.action] > 0) s[h.action] += INERTIA;
 
@@ -471,10 +473,10 @@ function shoot(world: World, h: Human, z: Zombie) {
   }
   world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, sniper: h.cls === 'sniper' });
   if (rng.next() < cls.hit + towerHit(world, h)) {
-    z.hp -= cls.damage;
+    z.hp -= cls.damage + (z.kind === 'brute' || z.kind === 'titan' ? gear(state, 'focus') : 0);
     z.lastHitBy = h.id;
   }
-  alertZombies(world, h.x, h.y, 12 * TILE, state.tick + 100); // gunfire carries: everything within 12 tiles turns towards it
+  if (!gear(state, 'laser')) alertZombies(world, h.x, h.y, 12 * TILE, state.tick + 100); // gunfire carries: everything within 12 tiles turns towards it
 }
 
 const MELEE = 1.3 * TILE; // reach at close quarters
@@ -543,6 +545,14 @@ export function actSoldier(world: World, h: Human) {
       if (h.cls === 'sniper') {
         for (const o of state.zombies) {
           if (o.hp > (target?.hp ?? 0) && Math.hypot(o.x - h.x, o.y - h.y) <= range) target = o;
+        }
+      } else if (gear(state, 'focus') && state.zombies.some((o) => (o.kind === 'brute' || o.kind === 'titan') && o.hp > 0 && Math.abs(o.x - h.x) <= range && Math.hypot(o.x - h.x, o.y - h.y) <= range)) {
+        // focus-fire order: the biggest thing in range first (a giant before a brute)
+        let top = 0;
+        for (const o of state.zombies) {
+          if ((o.kind !== 'brute' && o.kind !== 'titan') || o.hp <= 0 || Math.hypot(o.x - h.x, o.y - h.y) > range) continue;
+          const wgt = o.hp + (o.kind === 'titan' ? 1000 : 0);
+          if (wgt > top) (top = wgt), (target = o);
         }
       } else {
         let bd = Infinity;

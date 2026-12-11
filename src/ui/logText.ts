@@ -85,7 +85,7 @@ export function logText(e: LogEvent): string {
       return `🧟 屍堆疊到同牆一樣高，喪屍踩住爬入嚟！派人清走（建築工會去）`;
     case 'wave':
       if (d.dawn) return `🌘 天光前第二波！${d.n} 隻喪屍${d.side ? `由${d.side}面` : ''}殺到`;
-      if (d.side2) return `🌙 大攻勢！${d.n} 隻喪屍由${d.side}面同${d.side2}面兩路殺到${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬）` : ''}`;
+      if (d.side2) return `🌙 大攻勢！${d.n} 隻喪屍由${d.side}面同${d.side2}面兩路殺到${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬${Number(d.titans) > 0 ? `、${d.titans} 隻攻城巨屍` : ''}）` : ''}`;
       return `🌙 屍潮來襲！${d.n} 隻喪屍${d.side ? `由${d.side}面` : ''}湧入城市${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬）` : ''}`;
     case 'kills':
       return `🎯 ${e.who} 殺咗第 ${d.n} 隻喪屍`;

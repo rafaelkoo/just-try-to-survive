@@ -723,7 +723,10 @@ export class Renderer {
     const tst = turretStats(world);
     for (const tu of base?.turrets ?? []) {
       const c = tileCenter(map, tu.tile);
-      push(c.x, c.y, () => this.drawTurret(c.x, c.y, tu.hp / tst.hp, tu.tile, now, tu.mag ?? 1, tst.mk), 3);
+      push(c.x, c.y, () => {
+        this.drawTurret(c.x, c.y, tu.hp / tst.hp, tu.tile, now, tu.mag ?? 1, tst.mk);
+        if (tu.mod) this.modMark(c.x, c.y, 16, tu.mod === 'fire' ? '#ff8c38' : '#38d6f5');
+      }, 3);
     }
     // sniper nests sit on a building's roof; regular towers on the street
     const towers = (base?.towers ?? []).filter((t) => !t.nest);
@@ -736,7 +739,10 @@ export class Renderer {
     }
     towers.forEach((t) => {
       const c = tileCenter(map, t.tile);
-      push(c.x, c.y, () => this.drawTower(c.x, c.y), 4);
+      push(c.x, c.y, () => {
+        this.drawTower(c.x, c.y);
+        if (t.mod) this.modMark(c.x, c.y, TOWER_Z + 12, t.mod === 'decoy' ? '#ff4f6d' : '#6fe38a', t.mod === 'decoy' ? now : 0);
+      }, 4);
       if (t.guard >= 0) lights.push({ x: c.x, y: c.y, z: TOWER_Z, r: base?.specials?.includes('searchlight') ? 120 : 65 }); // searchlight battery: a far bigger pool of light
     });
     const tnst = tentStats(world);
@@ -873,6 +879,16 @@ export class Renderer {
     // 13. emissive pass
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    // incendiary hits: a patch of flame for a moment
+    for (const bn of world.fx.burns) {
+      const age = state.tick - bn.t + alpha;
+      if (age > 6) continue;
+      const q = P.project(bn.x, bn.y, 2);
+      if (!this.onScreen(q)) continue;
+      ctx.fillStyle = `rgba(255,140,56,${0.4 * (1 - age / 6)})`;
+      this.ellipse(q, 1.5 * TILE);
+      ctx.fill();
+    }
     // gunship bursts: tracer from the aircraft to the ground
     for (const st of world.fx.strafes) {
       const age = state.tick - st.t + alpha;
@@ -2206,16 +2222,41 @@ export class Renderer {
     }
   }
 
+  /** A refitted turret / tower: a small coloured lamp over it (a decoy's pulses). */
+  private modMark(x: number, y: number, z: number, color: string, pulse = 0) {
+    const { ctx } = this;
+    const q = this.P.project(x, y, z);
+    if (!this.onScreen(q)) return;
+    ctx.fillStyle = '#10141a';
+    ctx.beginPath(); ctx.arc(q.x, q.y, 4.2 * q.s, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(q.x, q.y, 2.9 * q.s, 0, Math.PI * 2); ctx.fill();
+    if (pulse) {
+      const k = (pulse / 900) % 1;
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.7 * (1 - k);
+      ctx.lineWidth = Math.max(1, 1.5 * q.s);
+      ctx.beginPath(); ctx.arc(q.x, q.y, (5 + 16 * k) * q.s, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
   private drawZombie(x: number, y: number, kind: string, id: number, gScale: number, now: number) {
     const { ctx } = this;
-    const pt = this.P.project(x, y, this.gz(x, y) + (kind === 'brute' ? 9 : 5));
+    const pt = this.P.project(x, y, this.gz(x, y) + (kind === 'titan' ? 14 : kind === 'brute' ? 9 : 5));
     if (!this.onScreen(pt)) return;
     // the infected: dark-red figures (brutes bigger and darker, bombers swollen and pulsing orange)
-    const r = (kind === 'brute' ? 5.2 : kind === 'bomber' ? 3.8 * (0.9 + Math.sin(now / 110 + id) * 0.12) : 2.9) * Math.max(0.8, gScale) * pt.s;
+    const r = (kind === 'titan' ? 9.5 : kind === 'brute' ? 5.2 : kind === 'bomber' ? 3.8 * (0.9 + Math.sin(now / 110 + id) * 0.12) : 2.9) * Math.max(0.8, gScale) * pt.s;
     ctx.fillStyle = 'rgba(12,6,6,0.85)';
     ctx.beginPath(); ctx.arc(pt.x, pt.y, r + 0.9 * pt.s, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = kind === 'brute' ? '#6e2230' : kind === 'bomber' ? '#d0702c' : kind === 'runner' ? '#d0423a' : '#b2352f';
+    ctx.fillStyle = kind === 'titan' ? '#3b1430' : kind === 'brute' ? '#6e2230' : kind === 'bomber' ? '#d0702c' : kind === 'runner' ? '#d0423a' : '#b2352f';
     ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2); ctx.fill();
+    if (kind === 'titan') {
+      // the siege giant: a pale ring round it so it is picked out of a crowd
+      ctx.strokeStyle = 'rgba(232,170,255,0.9)';
+      ctx.lineWidth = Math.max(1.5, 2 * pt.s);
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, r + 2.5 * pt.s, 0, Math.PI * 2); ctx.stroke();
+    }
   }
 
   private drawRally(x: number, y: number, now: number, pitch: number) {

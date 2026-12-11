@@ -2,7 +2,7 @@
 // base's ammo, and zombies that reach them tear them up. Engineers repair them fast,
 // civilians can too but at half speed.
 import { TILE } from './map';
-import { tileCenter } from './nav';
+import { tileCenter, tileIndex, walkableTile } from './nav';
 import type { World } from './world';
 import { alertZombies, insideBase } from './world';
 import { hasTech } from './research';
@@ -14,6 +14,45 @@ export interface Turret {
   cd: number; // ticks until it can fire
   mag?: number; // magazine 0–1 (1 = 10 shots); refilled by ammo runners
   reload?: number; // ticks left on a self-reload from the stock (autofeed perk)
+  mod?: TurretMod; // refitted one way or the other (for good)
+}
+/** A turret can be refitted once, one way or the other:
+ *  fire — incendiary rounds: a little less reach, but every hit burns everything within 1.5 tiles;
+ *  ap — anti-materiel: half the rate of fire, goes for the toughest thing in range, four times the damage, knocks it back. */
+export type TurretMod = 'fire' | 'ap';
+export const TURRET_MOD: Record<TurretMod, { label: string; desc: string; wood: number; metal: number }> = {
+  fire: { label: '🔥 燃燒彈', desc: '射程短少少，但每次打中，目標 1.5 格內全部一齊燒；清密集行屍、跑屍', wood: 20, metal: 25 },
+  ap: { label: '🎯 反器材', desc: '射慢一倍，專揀最厚血嗰隻（大隻佬、攻城巨屍、爆炸屍），傷害 ×4，仲會擊退', wood: 20, metal: 25 },
+};
+export function turretModProblem(world: World, t: Turret, mod: TurretMod): string | null {
+  const b = world.state.base;
+  if (!b) return '未有據點';
+  if (t.mod) return '呢座已經改裝過';
+  const c = TURRET_MOD[mod];
+  const short: string[] = [];
+  if ((b.materials ?? 0) < c.wood) short.push(`🪵${c.wood - Math.floor(b.materials ?? 0)}`);
+  if ((b.metal ?? 0) < c.metal) short.push(`🔩${c.metal - (b.metal ?? 0)}`);
+  return short.length ? `仲欠 ${short.join(' ')}` : null;
+}
+export function refitTurret(world: World, tile: number, mod: TurretMod): string | null {
+  const b = world.state.base;
+  const t = b?.turrets?.find((x) => x.tile === tile && x.hp > 0);
+  if (!b || !t) return '搵唔到呢座炮台';
+  const why = turretModProblem(world, t, mod);
+  if (why) return why;
+  b.materials! -= TURRET_MOD[mod].wood;
+  b.metal = (b.metal ?? 0) - TURRET_MOD[mod].metal;
+  t.mod = mod;
+  return null;
+}
+/** Commander: with metal to spare, refits a turret now and then — two burners to every heavy gun. */
+export function commanderRefits(world: World) {
+  const b = world.state.base;
+  if (!b || (b.metal ?? 0) < 120 || (b.materials ?? 0) < 80) return;
+  const plain = (b.turrets ?? []).find((t) => t.hp > 0 && !t.mod);
+  if (!plain) return;
+  const ap = (b.turrets ?? []).filter((t) => t.mod === 'ap').length, fire = (b.turrets ?? []).filter((t) => t.mod === 'fire').length;
+  refitTurret(world, plain.tile, ap * 2 < fire ? 'ap' : 'fire');
 }
 
 export const TURRET_HP = 40;
@@ -86,22 +125,46 @@ export function turretsTick(world: World) {
     if (t.mag < TURRET_AMMO - 1e-9) continue; // empty
     const c = tileCenter(map, t.tile);
     let target = null;
-    let best = st.range;
+    const reach = t.mod === 'fire' ? st.range * 0.85 : st.range;
+    let best = reach;
+    let toughest = 0;
     for (const z of state.zombies) {
-      if (z.hp <= 0 || Math.abs(z.x - c.x) > best || Math.abs(z.y - c.y) > best) continue;
+      if (z.hp <= 0 || Math.abs(z.x - c.x) > reach || Math.abs(z.y - c.y) > reach) continue;
       const d = Math.hypot(z.x - c.x, z.y - c.y);
-      if (d < best) {
+      if (d > reach) continue;
+      if (t.mod === 'ap') {
+        // the heavy gun goes for the toughest thing it can see (a bomber counts as tough: it must not reach the wall)
+        const w = z.hp + (z.kind === 'bomber' ? 6 : 0) + (z.kind === 'titan' ? 100 : 0);
+        if (w > toughest) (toughest = w), (target = z);
+      } else if (d < best) {
         best = d;
         target = z;
       }
     }
     if (!target) continue;
-    t.cd = st.cooldown;
+    t.cd = t.mod === 'ap' ? st.cooldown * 2 : st.cooldown;
     t.mag -= TURRET_AMMO;
     world.fx.shots.push({ x1: c.x, y1: c.y, x2: target.x, y2: target.y, t: state.tick, turret: true });
     if (rng.next() < st.hit) {
-      target.hp -= st.damage;
-      if (target.lastHitBy < 0) target.lastHitBy = TURRET_SHOOTER;
+      if (t.mod === 'fire') {
+        // incendiary: everything within a tile and a half of the hit burns
+        for (const z of state.zombies) {
+          if (z.hp <= 0 || Math.abs(z.x - target.x) > 1.5 * TILE || Math.abs(z.y - target.y) > 1.5 * TILE) continue;
+          z.hp -= st.damage;
+          if (z.lastHitBy < 0) z.lastHitBy = TURRET_SHOOTER;
+        }
+        world.fx.burns.push({ x: target.x, y: target.y, t: state.tick });
+        if (world.fx.burns.length > 80) world.fx.burns.splice(0, world.fx.burns.length - 80);
+      } else {
+        target.hp -= t.mod === 'ap' ? st.damage * 4 : st.damage;
+        if (target.lastHitBy < 0) target.lastHitBy = TURRET_SHOOTER;
+        if (t.mod === 'ap' && target.kind !== 'titan') {
+          // thrown back a tile and a half
+          const d = Math.hypot(target.x - c.x, target.y - c.y) || 1;
+          const nx = target.x + ((target.x - c.x) / d) * 1.5 * TILE, ny = target.y + ((target.y - c.y) / d) * 1.5 * TILE;
+          if (walkableTile(map, tileIndex(map, nx, ny))) (target.x = nx), (target.y = ny);
+        }
+      }
     }
     if (state.tick % 4 === 0) alertZombies(world, c.x, c.y, 6 * TILE, state.tick + 30); // quieter than a rifle
   }

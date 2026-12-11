@@ -5,7 +5,10 @@ import { TILE } from './map';
 import { tileCenter, nearestWalkable } from './nav';
 import type { World, WorldState, Human, Gunship } from './world';
 import { TURRET_SHOOTER } from './turrets';
-import { log } from './world';
+import { log, insideBase } from './world';
+import { gear } from './gear';
+import { wallMax } from './base';
+import { pieceMax } from './territory';
 import type { ZombieKind } from './classes';
 
 export type Special = 'searchlight' | 'tesla' | 'mortar' | 'oil' | 'twin';
@@ -23,10 +26,10 @@ export const hasSpecial = (world: World, id: Special) => !!world.state.base?.spe
 
 /** What beating one of them off is worth. */
 // (a late-game night kills hundreds: at ten times these rates three weeks of endless brought 5,000 points against 170 of things to buy)
-const POINTS: Record<ZombieKind, number> = { walker: 0.01, runner: 0.015, brute: 0.1, bomber: 0.03 };
+const POINTS: Record<ZombieKind, number> = { walker: 0.01, runner: 0.015, brute: 0.1, bomber: 0.03, titan: 3 };
 export function earnKill(world: World, kind: ZombieKind) {
   const b = world.state.base;
-  if (b && fortressOn(world.state)) b.points = (b.points ?? 0) + POINTS[kind];
+  if (b && fortressOn(world.state)) b.points = (b.points ?? 0) + POINTS[kind] * (1 + 0.2 * gear(world.state, 'radio'));
 }
 /** Dawn with the walls still held: a little on top. */
 export const DAWN_POINTS = 5;
@@ -70,7 +73,9 @@ export const rampartsOrdered = (world: World) => (world.state.base?.blueprints ?
 export function orderRamparts(world: World, max = Infinity): number {
   const b = world.state.base;
   if (!b || !fortressOn(world.state)) return 0;
-  const home = tileCenter(world.map, b.door);
+  // (engineer's plans: the side the last horde came by is rebuilt first; otherwise from the main door outwards)
+  const last = world.state.lastAnchor;
+  const home = gear(world.state, 'plans') && last !== undefined && last >= 0 ? tileCenter(world.map, last) : tileCenter(world.map, b.door);
   const far = (t: number) => { const c = tileCenter(world.map, t); return Math.hypot(c.x - home.x, c.y - home.y); };
   const todo = rampartsLeft(world).sort((x, y) => far(x.tile) - far(y.tile)).slice(0, max);
   for (const w of todo) (b.blueprints ??= []).push({ tile: w.tile, kind: 'rampart', work: 0, paid: false, queued: true });
@@ -84,6 +89,111 @@ export function commanderRamparts(world: World) {
   const going = rampartsOrdered(world);
   if (going < 12 && (b.materials ?? 0) >= 150 && (b.brick ?? 0) >= 30) orderRamparts(world, 24 - going);
 }
+// ── towers refitted one by one ──
+/** A watchtower can be given one job of its own (for good):
+ *  decoy — a siren: the dead within 8 tiles come for this tower (and the wall in front of it) instead of wherever they were going;
+ *  mend — a repair rig: standing wall pieces within 2 tiles mend themselves slowly, for wood. */
+export type TowerMod = 'decoy' | 'mend';
+export const TOWER_MOD: Record<TowerMod, { label: string; desc: string; wood: number; metal: number }> = {
+  decoy: { label: '🚨 聲波誘餌', desc: '8 格內嘅喪屍會行過嚟打呢座塔前面段牆，唔去其他地方：將屍潮引去你想守嗰段', wood: 25, metal: 15 },
+  mend: { label: '🔧 自動維護', desc: '2 格內企得穩嘅路障會自己慢慢回血（用木），唔使人行出去修', wood: 25, metal: 15 },
+};
+export const DECOY = { reach: 8 * TILE, every: 20, hold: 45 };
+export const MEND = { reach: 2 * TILE, every: 10, hp: 4, wood: 0.12 };
+export function towerModProblem(world: World, tile: number): string | null {
+  const b = world.state.base;
+  const t = b?.towers?.find((x) => x.tile === tile);
+  if (!b || !t) return '搵唔到呢座哨塔';
+  if (t.nest) return '天台狙擊點唔可以改裝';
+  if (t.mod) return '呢座已經改裝過';
+  const short: string[] = [];
+  if ((b.materials ?? 0) < 25) short.push(`🪵${25 - Math.floor(b.materials ?? 0)}`);
+  if ((b.metal ?? 0) < 15) short.push(`🔩${15 - (b.metal ?? 0)}`);
+  return short.length ? `仲欠 ${short.join(' ')}` : null;
+}
+export function refitTower(world: World, tile: number, mod: TowerMod): string | null {
+  const why = towerModProblem(world, tile);
+  if (why) return why;
+  const b = world.state.base!;
+  b.materials! -= TOWER_MOD[mod].wood;
+  b.metal = (b.metal ?? 0) - TOWER_MOD[mod].metal;
+  b.towers!.find((x) => x.tile === tile)!.mod = mod;
+  return null;
+}
+export function towerModsTick(world: World) {
+  const { state } = world;
+  const b = state.base;
+  if (!b?.towers?.length) return;
+  for (const t of b.towers) {
+    if (!t.mod) continue;
+    const c = tileCenter(world.map, t.tile);
+    if (t.mod === 'decoy' && (state.tick + t.tile) % DECOY.every === 0) {
+      for (const z of state.zombies) {
+        if (z.hp <= 0 || Math.abs(z.x - c.x) > DECOY.reach || Math.abs(z.y - c.y) > DECOY.reach) continue;
+        (z.lx = c.x), (z.ly = c.y), (z.lureUntil = state.tick + DECOY.hold);
+      }
+    } else if (t.mod === 'mend' && (state.tick + t.tile) % MEND.every === 0 && (b.materials ?? 0) >= 5) {
+      const max = wallMax(world);
+      for (const w of state.barricades) {
+        if (w.hp <= 0 || w.old) continue;
+        const top = pieceMax(max, w);
+        if (w.hp >= top) continue;
+        const wc = tileCenter(world.map, w.tile);
+        if (Math.abs(wc.x - c.x) > MEND.reach || Math.abs(wc.y - c.y) > MEND.reach) continue;
+        w.hp = Math.min(top, w.hp + MEND.hp);
+        b.materials = (b.materials ?? 0) - MEND.wood;
+      }
+    }
+  }
+}
+/** Commander: with wood and metal to spare, fits a repair rig to a plain tower by the wall now and then. (Decoys are
+ *  the player's call: where to draw a horde is a decision, not housekeeping.) */
+export function commanderTowers(world: World) {
+  const b = world.state.base;
+  if (!b || (b.materials ?? 0) < 150 || (b.metal ?? 0) < 80) return;
+  let plain = (b.towers ?? []).filter((x) => !x.nest && !x.mod);
+  const last = world.state.lastAnchor;
+  if (gear(world.state, 'plans') && last !== undefined && last >= 0) {
+    const a = tileCenter(world.map, last);
+    const d = (t: { tile: number }) => { const c = tileCenter(world.map, t.tile); return Math.hypot(c.x - a.x, c.y - a.y); };
+    plain = plain.sort((p, q) => d(p) - d(q)); // (engineer's plans: the side last attacked first)
+  }
+  if (plain[0]) refitTower(world, plain[0].tile, 'mend');
+}
+
+// ── the heavy mortar battery: one to a run ──
+/** Built once (armoury research `battery`). Every 5 minutes of the clock it drops a heavy shell on the thickest group
+ *  of the dead anywhere in or round the town, for 2 shares of ammo from the store. */
+export const BATTERY = { every: 300, radius: 3 * TILE, damage: 6, ammo: 2, least: 6 };
+export function batteryTick(world: World) {
+  const { state } = world;
+  const b = state.base;
+  if (!b || !b.facilities?.includes('battery') || state.tick % BATTERY.every !== 150) return;
+  const stock = state.stock[b.place];
+  const zs = state.zombies;
+  if (stock.ammo < BATTERY.ammo || zs.length < BATTERY.least) return;
+  let best = -1, bestN = BATTERY.least - 1;
+  const n = Math.min(16, zs.length);
+  for (let k = 0; k < n; k++) {
+    const z = zs[Math.floor((k * zs.length) / n)];
+    if (z.hp <= 0 || insideBase(world, z.x, z.y)) continue; // never on our own streets
+    let near = 0;
+    for (const o of zs) if (o.hp > 0 && Math.abs(o.x - z.x) <= BATTERY.radius && Math.abs(o.y - z.y) <= BATTERY.radius) near += o.kind === 'titan' ? 6 : o.kind === 'brute' ? 2 : 1;
+    if (near > bestN) (bestN = near), (best = k);
+  }
+  if (best < 0) return;
+  const hit = zs[Math.floor((best * zs.length) / n)];
+  stock.ammo -= BATTERY.ammo;
+  for (const z of zs) {
+    if (z.hp <= 0 || Math.hypot(z.x - hit.x, z.y - hit.y) > BATTERY.radius) continue;
+    z.hp -= BATTERY.damage;
+    if (z.lastHitBy < 0) z.lastHitBy = TURRET_SHOOTER;
+  }
+  const from = tileCenter(world.map, b.door);
+  world.fx.blasts.push({ x: hit.x, y: hit.y, t: state.tick });
+  world.fx.shells.push({ x1: from.x, y1: from.y, x2: hit.x, y2: hit.y, t: state.tick });
+}
+
 /** 🚁 Gunships: air cover bought with defence points, up to three. Each flies to the thickest knot of the dead
  *  near the zone and rakes it; with nothing to shoot it circles over the main door. Nothing on the ground can
  *  reach it. */
@@ -197,6 +307,11 @@ const BUY_ORDER: Special[] = ['searchlight', 'twin', 'tesla', 'oil', 'mortar'];
 export function commanderSpecials(world: World) {
   const b = world.state.base;
   if (!b || !fortressOn(world.state)) return;
+  if (gear(world.state, 'radio') && (b.air?.length ?? 0) < AIR.max) {
+    // (tactical radio: air cover before anything else)
+    if (!airProblem(world)) buyAir(world);
+    return;
+  }
   for (const id of BUY_ORDER) {
     if (b.specials?.includes(id)) continue;
     if (id === 'twin' && !(b.turrets ?? []).some((t) => t.hp > 0)) continue; // nothing to fit it to
@@ -235,6 +350,16 @@ export function wallPost(world: World, h: Human): number {
   if (!posts.length) posts = world.state.barricades.filter((w) => w.hp > 0 && !w.old);
   const b = world.state.base;
   if (!posts.length || !b) return -1;
+  // scope: with a horde reported, everyone takes the stretch of wall on the side it is coming from
+  const inc = world.state.incoming;
+  if (inc && inc.anchor >= 0 && gear(world.state, 'scope') && posts.length > 12) {
+    const a = tileCenter(world.map, inc.anchor);
+    const d = (p: { tile: number }) => {
+      const c = tileCenter(world.map, p.tile);
+      return Math.hypot(c.x - a.x, c.y - a.y);
+    };
+    posts = [...posts].sort((p, q) => d(p) - d(q)).slice(0, Math.max(12, Math.ceil(posts.length / 3)));
+  }
   const w = posts[(h.id * 7919) % posts.length];
   const c = tileCenter(world.map, w.tile);
   const home = tileCenter(world.map, b.door);

@@ -4,6 +4,7 @@
 //
 // Walls start as blueprints. Builders (civilians, and idle soldiers) walk over and build
 // them piece by piece, paying materials — like villagers in Age of Empires.
+import { gear } from './gear';
 import { finishBlock } from './parks';
 import { TILE, GameMap, placeRooms } from './map';
 import { tileCenter, tileIndex, walkableTile } from './nav';
@@ -529,7 +530,7 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
       base.brick = (base.brick ?? 0) - brick;
       bp.paid = true;
     }
-    bp.work += bp.kind === 'wall' ? rate * (1 + 0.3 * perk(state.perks, 'expand')) : rate; // expansion planning: new wall lines go up faster
+    bp.work += bp.kind === 'wall' || bp.kind === 'rampart' ? rate * (1 + 0.3 * perk(state.perks, 'expand')) * (1 + 0.1 * gear(state, 'plans')) : rate; // expansion planning: new wall lines go up faster
     if (bp.work < (bp.need ?? BUILD_WORK[bp.kind])) return 'working';
     base.blueprints = base.blueprints!.filter((b) => b !== bp);
     if (bp.kind === 'wall') state.barricades.push({ tile, hp: maxHp });
@@ -593,7 +594,7 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
   // (rapid-repair perk: each level mends 10% faster and gets 25% more out of each piece of wood)
   const rp = perk(state.perks, 'repair');
   const full = pieceMax(maxHp, wall);
-  const gain = Math.min(full - wall.hp, REPAIR_RATE * rate * (1 + 0.1 * rp));
+  const gain = Math.min(full - wall.hp, REPAIR_RATE * rate * (1 + 0.1 * rp) * (1 + 0.1 * gear(state, 'plans')));
   base.repairDebt = (base.repairDebt ?? 0) + gain / (REPAIR_PER_MATERIAL * (1 + 0.25 * rp));
   if (base.repairDebt >= 1) {
     if ((base.materials ?? 0) < 1) return 'stopped';

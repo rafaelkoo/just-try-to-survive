@@ -23,6 +23,7 @@ export interface Meta {
   mastery?: number; // mastery levels bought
   skins?: string[]; // uniform sets bought
   skin?: string; // …and the one worn
+  equip?: string[]; // commander's equipment carried into runs (gear.ts), in slot order
 }
 
 export const EMPTY_META: Meta = { medals: 0, earned: 0, unlocked: [], bestDays: 0, runs: 0, upgrades: {}, perks: {} };

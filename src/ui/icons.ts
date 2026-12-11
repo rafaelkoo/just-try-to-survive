@@ -528,6 +528,10 @@ const ICONS: Icon[] = [
       key: 'heli', emoji: '🚁', label: '武裝直升機', cat: 'base', tone: 'c-cyan', count: 1,
       svg: '<path d="M3 6h14M10 6v3"/><path d="M5 12c0-1.7 1.5-3 3.5-3h3c3 0 5.5 2 5.5 4.5V15H8c-1.7 0-3-1.3-3-3z" fill="currentColor" fill-opacity="0.16"/><path d="M17 12.5h4M21 10.5v4M8 15v3m5-3v3M6 18.5h10"/>'
     },
+    {
+      key: 'battery', emoji: '🛰', label: '重型迫擊炮陣地', cat: 'base', tone: 'c-amber', count: 1,
+      svg: '<path d="M5 19h14M8 19l2-6h4l2 6" fill="currentColor" fill-opacity="0.16"/><path d="M10.5 13l5-8 2.5 1.5-5 8"/><path d="M18 3.5l1.5 1M4 8l2 1M5 4.5l1.5 1.5"/>'
+    },
   ];
 
 const TONE: Record<string, string> = {

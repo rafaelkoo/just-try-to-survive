@@ -14,6 +14,7 @@ import type { World, Human, Base } from './world';
 import { log, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
 import { perk } from './perks';
 import { supplyTargets, selfFed } from './supply';
+import { gear } from './gear';
 import { owedForOrders } from './parks';
 import { onBelt } from './turrets';
 import { turretStats, tentStats } from './turrets';
@@ -24,7 +25,7 @@ import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_
 import { annexCandidates, towerSite, facilitySite, freeRoom, freeRooms, placeOfTile, workSpot, INDOOR, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
 export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train' | 'supply' | 'mats' | 'research' | 'metal' | 'brick';
-export type Project = 'exo' | 'mech' | 'plate' | 'walls2' | 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'forge' | 'kiln' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3' | 'tent' | 'tent2' | 'nest' | 'nest2' | 'armory' | 'armor' | 'mags' | 'ap' | 'kitchen' | 'bunks' | 'gates' | 'range' | 'fort' | 'arms';
+export type Project = 'exo' | 'mech' | 'battery' | 'plate' | 'walls2' | 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'forge' | 'kiln' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3' | 'tent' | 'tent2' | 'nest' | 'nest2' | 'armory' | 'armor' | 'mags' | 'ap' | 'kitchen' | 'bunks' | 'gates' | 'range' | 'fort' | 'arms';
 
 export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫 整子彈', build: '🔨 起嘢 / 修路障', med: '⛑ 整藥', train: '🪖 受訓做民兵', supply: '🎒 送彈藥', mats: '🪵 做建材', research: '🔬 研究', metal: '🔩 煉金屬', brick: '🧱 燒磚' };
 
@@ -49,6 +50,7 @@ export const PROJECTS: Record<Project, { label: string; cost: number; desc: stri
   armory: { label: '🛡 軍械庫', cost: 12, desc: '平民去起。起好之後可以研究步兵裝備（防彈衣、擴大彈匣、穿甲彈）' },
   armor: { label: '🦺 防彈衣', cost: 15, desc: '步兵受傷少 25%' },
   exo: { label: '🦿 外骨骼', cost: 40, desc: '所有兵：受傷少 15%、命中 +5%（要軍械庫）' },
+  battery: { label: '🛰 重型迫擊炮陣地', cost: 150, desc: '每局一座：每 5 個鐘頭向全城最密嗰堆喪屍開一炮（3 格內 6 點傷），每炮用 2 份彈藥' },
   mech: { label: '🦾 機械裝甲', cost: 80, desc: '所有兵：受傷再少 25%、每槍傷害 +1、爆炸屍只炸到三成（要外骨骼）' },
   mags: { label: '🔋 擴大彈匣', cost: 15, desc: '步兵每發子彈用少 30% 彈藥' },
   ap: { label: '💥 穿甲彈', cost: 25, desc: '步兵傷害 1 → 2（打大隻佬快一倍）' },
@@ -84,7 +86,7 @@ export const crowdFactor = (world: World, civs: number) => {
 /** Each extra block costs more: 15, 25, 35… materials (walls on the new line cost extra). */
 export const projectCost = (world: World, p: Project) =>
   p === 'annex' ? Math.round((15 + 10 * Math.min(15, owned(world) - 1)) * (1 - 0.12 * perk(world.state.perks, 'expand'))) : RESEARCH.includes(p) ? Math.round(PROJECTS[p].cost * (1 - 0.12 * perk(world.state.perks, 'armory'))) : p === 'fort' || p === 'arms' || p === 'plate' ? Math.round(PROJECTS[p].cost * (1 + 0.5 * repeatLevel(world, p))) : PROJECTS[p].cost;
-const RESEARCH: Project[] = ['armor', 'mags', 'ap', 'exo', 'mech'];
+const RESEARCH: Project[] = ['armor', 'mags', 'ap', 'exo', 'mech', 'battery'];
 
 /** Metal and bricks a project needs on top of its wood (wood is PROJECTS[p].cost). */
 export const EXTRA: Partial<Record<Project, { metal?: number; brick?: number }>> = {
@@ -97,6 +99,7 @@ export const EXTRA: Partial<Record<Project, { metal?: number; brick?: number }>>
   armor: { metal: 5 },
   exo: { metal: 60 },
   mech: { metal: 200, brick: 60 },
+  battery: { metal: 250, brick: 80 },
   mags: { metal: 4 },
   ap: { metal: 8 },
   farm: { brick: 2 },
@@ -243,7 +246,7 @@ export function normaliseBase(b: Base) {
   b.trainOrders ??= 0;
 }
 
-export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')) * (hasTech(world, 'concrete') ? 1.25 : 1) * (1 + 0.1 * (world.state.base?.fort ?? 0)) * (1 + 0.1 * (world.state.buffs?.walls ?? 0)) * (1 + 0.01 * Math.min(30, world.state.mastery ?? 0)));
+export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')) * (hasTech(world, 'concrete') ? 1.25 : 1) * (1 + 0.1 * (world.state.base?.fort ?? 0)) * (1 + 0.1 * (world.state.buffs?.walls ?? 0)) * (1 + 0.01 * Math.min(30, world.state.mastery ?? 0)) * (1 + 0.08 * gear(world.state, 'ironwall')));
 export const hasFacility = (world: World, f: Project) => !!world.state.base?.facilities?.includes(f);
 /** The tower this person is standing on, if any. */
 export function towerAt(world: World, h: { x: number; y: number }) {
@@ -943,6 +946,7 @@ function buildOrder(world: World) {
       // heavy gear: once the walls are up and there is metal well beyond what it costs
       exo: lineDone && base.metal! > 90 ? 0.55 : 0,
       mech: lineDone && base.metal! > 260 ? 0.55 : 0,
+      battery: lineDone && base.metal! > 320 && state.stock[base.place].ammo > 30 ? 0.5 : 0,
       turret3: 0.25 + (base.turrets?.length ?? 0) * 0.06,
       walls2: lineDone ? 0.7 + breaches * 0.4 : 0,
       walls3: lineDone ? 0.3 + breaches * 0.3 : 0,

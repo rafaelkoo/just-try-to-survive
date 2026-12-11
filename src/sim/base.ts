@@ -626,6 +626,15 @@ export function baseTick(world: World) {
   const base = state.base;
   if (!base) return;
   normaliseBase(base);
+  // older runs: rooftop posts marked out at every door and never started. Past half a dozen on paper, the untouched
+  // ones are struck off (three are kept; new ones are planned only as snipers turn up to man them).
+  if (state.tick % 240 === 0 && base.blueprints) {
+    const idle = base.blueprints.filter((b) => b.kind === 'nest' && b.work === 0 && !b.paid);
+    if (idle.length > 6) {
+      const drop = new Set(idle.slice(3));
+      base.blueprints = base.blueprints.filter((b) => !drop.has(b));
+    }
+  }
   const stock = state.stock[base.place];
   const work = base.work!;
 
@@ -878,7 +887,14 @@ function available(world: World): Project[] {
     if (p === 'turret') return hasEngineer(world) && turretsPlanned(world) < maxTurrets(world) && towerSite(world) >= 0;
     if (p === 'tent') return hasClass(world, 'medic') && tentsPlanned(world) < Math.max(1, Math.ceil(maxTents(world) / 4)) && facilitySite(world) >= 0;
     if (p === 'tent2') return (base.tents?.length ?? 0) > 0 && !built.includes('tent2');
-    if (p === 'nest') return hasClass(world, 'sniper') && nestSpots(world).length > 0;
+    if (p === 'nest') {
+      // (a post is only worth having with a sniper to put on it: no more posts than snipers and two to spare,
+      //  and no more than three on paper at a time — a commander left to it marked one out at every door in town)
+      const posts = (base.towers ?? []).filter((t) => t.nest).length;
+      const onPaper = (base.blueprints ?? []).filter((b) => b.kind === 'nest').length;
+      const snipers = world.state.humans.filter((h) => h.kind === 'soldier' && h.cls === 'sniper').length;
+      return hasClass(world, 'sniper') && nestSpots(world).length > 0 && onPaper < 3 && posts + onPaper < snipers + 2;
+    }
     if (p === 'nest2') return (base.towers ?? []).some((t) => t.nest) && !built.includes('nest2');
     if (p === 'armory') return !armoryPlanned(world) && freeRoom(world) >= 0;
     if (REPEATS.includes(p)) return repeatLevel(world, p) < repeatCap(world) && (p !== 'plate' || built.includes('mech'));

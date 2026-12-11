@@ -16,7 +16,7 @@ import { TURRET_REPAIR, turretStats, tentStats } from './turrets';
 export type SiteKind = 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'forge' | 'kiln' | 'refinery';
 export type BuildKind = 'wall' | 'rampart' | 'tower' | 'turret' | 'tent' | 'depot' | 'nest' | 'armory' | 'block' | SiteKind;
 /** Who can build what: class-only buildings. */
-export const BUILDER_CLASS: Partial<Record<BuildKind, string>> = { turret: 'engineer', nest: 'sniper' }; // (tents: anyone can put one up — with few medics they sat as blueprints for days)
+export const BUILDER_CLASS: Partial<Record<BuildKind, string>> = { turret: 'engineer' }; // (tents and rooftop posts: anyone can put one up — left to medics and snipers alone they sat as blueprints for days, one at every door)
 
 /** A work building on the base's land (AoE farm / workshop): workers stand there to get ×2. */
 export interface Site {

@@ -344,10 +344,16 @@ export function onRampart(world: World, h: { x: number; y: number }): boolean {
 }
 
 /** A soldier's own stretch of rampart for the night watch: the garrison spreads itself along the wall, one step inside it. */
+let postTick = -1, postSrc: unknown = null, postList: World['state']['barricades'] = [];
 export function wallPost(world: World, h: Human): number {
   // (rampart pieces if there are any yet; before that, any standing piece of the line)
-  let posts = world.state.barricades.filter((w) => w.ramp && w.hp > 0);
-  if (!posts.length) posts = world.state.barricades.filter((w) => w.hp > 0 && !w.old);
+  // (the list is the same for every soldier asking in the same tick)
+  if (postTick !== world.state.tick || postSrc !== world.state.barricades) {
+    postList = world.state.barricades.filter((w) => w.ramp && w.hp > 0);
+    if (!postList.length) postList = world.state.barricades.filter((w) => w.hp > 0 && !w.old);
+    (postTick = world.state.tick), (postSrc = world.state.barricades);
+  }
+  let posts = postList;
   const b = world.state.base;
   if (!posts.length || !b) return -1;
   // scope: with a horde reported, everyone takes the stretch of wall on the side it is coming from

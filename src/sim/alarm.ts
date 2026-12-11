@@ -5,7 +5,7 @@
 import { TILE, T } from './map';
 import { tileCenter, tileIndex } from './nav';
 import type { World, Human } from './world';
-import { log, insideBase, soldiers } from './world';
+import { log, insideBase, soldiers, humanById } from './world';
 import { towerAt } from './base';
 import { borderTiles } from './territory';
 import { postThreat } from './squads';
@@ -68,7 +68,8 @@ export function towerWatch(world: World) {
   const home = tileCenter(map, base.door);
 
   for (const tw of base.towers) {
-    const guard = state.humans.find((h) => h.id === tw.guard && h.kind === 'soldier');
+    const guard0 = humanById(state, tw.guard);
+    const guard = guard0?.kind === 'soldier' ? guard0 : undefined;
     if (!guard || towerAt(world, guard)?.tile !== tw.tile) continue; // nobody up there yet
     const c = tileCenter(map, tw.tile);
     // group what this lookout can see into 4-tile cells

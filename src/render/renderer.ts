@@ -990,8 +990,9 @@ export class Renderer {
     if (sw) {
       const p = Math.min(1, (state.tick - sw.t + alpha) / SWEEP_TICKS);
       const ang = sw.a0 + (sw.a1 - sw.a0) * p;
-      const src = P.project(sw.x, sw.y, 70);
-      const ex = sw.x + Math.cos(ang) * SWEEP_REACH, ey = sw.y + Math.sin(ang) * SWEEP_REACH;
+      const src = P.project(sw.x, sw.y, 40); // (from the middle of the base)
+      const RR = sw.r ?? SWEEP_REACH;
+      const ex = sw.x + Math.cos(ang) * RR, ey = sw.y + Math.sin(ang) * RR;
       const far = P.project(ex, ey, 2);
       const comp: GlobalCompositeOperation = ctx.globalCompositeOperation;
       ctx.globalCompositeOperation = 'source-over';
@@ -1000,9 +1001,9 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(56,214,245,0.18)';
       ctx.lineWidth = 6;
       ctx.beginPath();
-      for (let k = 0; k <= 16; k++) {
-        const a = sw.a0 + (ang - sw.a0) * (k / 16);
-        const q = P.project(sw.x + Math.cos(a) * SWEEP_REACH, sw.y + Math.sin(a) * SWEEP_REACH, 1);
+      for (let k = 0; k <= 48; k++) {
+        const a = sw.a0 + (ang - sw.a0) * (k / 48);
+        const q = P.project(sw.x + Math.cos(a) * RR, sw.y + Math.sin(a) * RR, 1);
         k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y);
       }
       ctx.stroke();
@@ -2613,10 +2614,16 @@ export class Renderer {
         ctx.strokeStyle = '#e6edf5'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(q.x, q.y, 6.5 * q.s, 0, Math.PI * 2); ctx.stroke();
       }
     }
-    // the skill going off: a wave out from the HQ
+    // the skill going off: a wave out from the middle of the base, where every skill starts
     const age = s.tick - (s.skillAt ?? -999) + alpha;
     if (age >= 0 && age < 40) {
-      ell(R * (0.3 + 1.7 * (age / 40)));
+      const o = s.skillFrom ?? c, r0 = R * (0.3 + 1.7 * (age / 40));
+      ctx.beginPath();
+      for (let k = 0; k <= 48; k++) {
+        const a = (k / 48) * Math.PI * 2;
+        const q = P.project(o.x + Math.cos(a) * r0, o.y + Math.sin(a) * r0, 1);
+        k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y);
+      }
       ctx.globalAlpha = 1 - age / 40;
       ctx.strokeStyle = d.main; ctx.lineWidth = 3; ctx.stroke();
       ctx.globalAlpha = 1;

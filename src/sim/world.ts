@@ -356,7 +356,7 @@ export interface WorldState {
   docDefault?: import('./doctrine').DoctrineId; // picked for the player if nobody chooses (the last one used)
   skillAt?: number; // tick the doctrine's active skill was last used
   gas?: { x: number; y: number; until: number }[];
-  sweep?: { x: number; y: number; a0: number; a1: number; t: number; pow: number }; // the tech skill's beam, sweeping // clouds of the gas shell (bio skill)
+  sweep?: { x: number; y: number; a0: number; a1: number; t: number; pow: number; r?: number }; skillFrom?: { x: number; y: number }; // the tech skill's beam, sweeping // clouds of the gas shell (bio skill)
   smokeUntil?: number; // smoke screen (stealth skill): the zone's din carries nowhere until this tick
   mines?: { x: number; y: number }[]; // laid outside the wall (equipment 'mines')
   medevacAt?: number; // tick of the last medical-helicopter lift
@@ -1804,7 +1804,11 @@ export function lightFire(world: World, x: number, y: number, ticks: number, by:
       return;
     }
   }
-  if (fires.length >= 40) fires.shift();
+  // (the fire skill's ring (by −2) has its own 60, so the flamethrowers' patches never burn it away on one side)
+  const ring = by === -2, cap = ring ? 60 : 40;
+  let n = 0;
+  for (const f of fires) if ((f.by === -2) === ring) n++;
+  if (n >= cap) fires.splice(fires.findIndex((f) => (f.by === -2) === ring), 1);
   fires.push({ x, y, until, by });
 }
 /** Every 5 ticks: burning ground takes 1 off everything standing within a tile of it, and the flames show. */

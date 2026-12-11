@@ -220,7 +220,7 @@ export function doctrineTick(world: World) {
       const hit = nearWall(1.5 * TILE);
       // (it keeps 30 back for the drones: a tried version that drained the store left the walls unmended)
       if (hit.size && essence(s) >= 30 && spend(s, 0.5)) {
-        const home = tileCenter(map, base.door);
+        const home = baseCentre(world);
         for (const z of hit) {
           z.shockUntil = s.tick + 30;
           if (z.kind === 'titan') continue;
@@ -303,6 +303,22 @@ export const dinFactor = (s: WorldState) => (s.doctrine === 'stealth' && (isNigh
 /** Stealth doctrine, level 3: gunfire draws nothing. */
 export const silent = (s: WorldState) => facility(s, 'stealth', 1);
 
+/** The middle of the base: the centre of all its land (not the HQ door, which can sit at one edge). Every active
+ *  skill goes out from here, so it reaches every side alike. Kept until the land changes. */
+let centreOf: { mask: Uint8Array; n: number; x: number; y: number } | undefined;
+export function baseCentre(world: World): { x: number; y: number } {
+  const { map } = world;
+  const mask = world.territory;
+  let n = 0;
+  for (let i = 0; i < mask.length; i++) n += mask[i] === 1 ? 1 : 0;
+  if (centreOf && centreOf.mask === mask && centreOf.n === n) return centreOf;
+  let sx = 0, sy = 0;
+  for (let i = 0; i < mask.length; i++) if (mask[i] === 1) (sx += i % map.w), (sy += Math.floor(i / map.w));
+  const c = n ? { x: (sx / n + 0.5) * TILE, y: (sy / n + 0.5) * TILE } : tileCenter(map, world.state.base!.door);
+  centreOf = { mask, n, ...c };
+  return c;
+}
+
 /** The active skill: on the button (or the commander's call). Returns a reason it cannot be used, or null. */
 export function skillProblem(world: World): string | null {
   const s = world.state;
@@ -319,38 +335,56 @@ export function useSkill(world: World): string | null {
   const s = world.state;
   const d = doctrine(s)!;
   const { map } = world;
-  const base = s.base!;
   spend(s, d.skill.cost);
   s.skillAt = s.tick;
-  const home = tileCenter(map, base.door);
+  const home = baseCentre(world);
+  s.skillFrom = { x: home.x, y: home.y };
   const pow = 1 + 0.1 * (docLevel(s) - 1);
+  const outside = () => s.zombies.filter((z) => z.hp > 0 && !insideBase(world, z.x, z.y));
+  // which of `k` equal slices of the compass round the centre a point is in
+  const slice = (x: number, y: number, k: number) => Math.floor(((Math.atan2(y - home.y, x - home.x) + Math.PI + Math.PI / k) / (Math.PI * 2)) * k) % k; // (slices centred on north / east / south / west)
   if (d.id === 'tech') {
-    // a beam from the HQ, swept through a wide arc across the side where the dead are thickest (sweepTick)
-    let sx = 0, sy = 0, n = 0;
-    for (const z of s.zombies) if (z.hp > 0 && !insideBase(world, z.x, z.y) && Math.hypot(z.x - home.x, z.y - home.y) < SWEEP_REACH) (sx += z.x), (sy += z.y), n++;
-    const mid = n ? Math.atan2(sy / n - home.y, sx / n - home.x) : world.rng.next() * Math.PI * 2;
-    const dir = world.rng.next() < 0.5 ? 1 : -1;
-    s.sweep = { x: home.x, y: home.y, a0: mid - dir * 0.9, a1: mid + dir * 0.9, t: s.tick, pow };
+    // a beam from the centre of the base, swung right round once: every side of the wall gets it alike. It reaches
+    // past the farthest standing wall piece (6 tiles beyond, 12 tiles at least)
+    let far = 0;
+    for (const b of s.barricades) if (b.hp > 0 && !b.old) { const c = tileCenter(map, b.tile); far = Math.max(far, Math.hypot(c.x - home.x, c.y - home.y)); }
+    const r = Math.min(60 * TILE, Math.max(12 * TILE, far + 6 * TILE));
+    const a0 = world.rng.next() * Math.PI * 2, dir = world.rng.next() < 0.5 ? 1 : -1;
+    s.sweep = { x: home.x, y: home.y, a0, a1: a0 + dir * Math.PI * 2, t: s.tick, pow, r };
   } else if (d.id === 'magic') {
-    const out = s.zombies.filter((z) => z.hp > 0 && !insideBase(world, z.x, z.y)).sort((a, b) => b.hp - a.hp).slice(0, 30);
+    // 30 bolts on the toughest outside, shared round the compass: the toughest in each of eight slices in turn
+    const bins: Zombie[][] = Array.from({ length: 8 }, () => []);
+    for (const z of outside()) bins[slice(z.x, z.y, 8)].push(z);
+    for (const b of bins) b.sort((a, b2) => b2.hp - a.hp);
+    const out: Zombie[] = [];
+    for (let k = 0; out.length < 30 && bins.some((b) => b.length > k); k++) for (const b of bins) if (b[k] && out.length < 30) out.push(b[k]);
     for (const z of out) {
       z.hp -= 8 * pow;
       if (z.lastHitBy < 0) z.lastHitBy = -2;
       (world.fx.bolts ??= []).push({ x: z.x, y: z.y, t: s.tick });
     }
   } else if (d.id === 'bio') {
-    const zs = s.zombies.filter((z) => z.hp > 0 && !insideBase(world, z.x, z.y));
-    let best = zs[0], n = -1;
-    for (let k = 0; k < 14 && zs.length; k++) {
-      const z = zs[Math.floor((k * zs.length) / 14)];
-      const c = zombiesWithin(world, z.x, z.y, 4 * TILE).length;
-      if (c > n) (n = c), (best = z);
+    // a gas shell on the thickest group in each quarter round the centre (up to four clouds, wherever the dead are)
+    const bins: Zombie[][] = [[], [], [], []];
+    for (const z of outside()) bins[slice(z.x, z.y, 4)].push(z);
+    for (const zs of bins) {
+      if (!zs.length) continue;
+      let best = zs[0], n = -1;
+      for (let k = 0; k < 10; k++) {
+        const z = zs[Math.floor((k * zs.length) / 10)];
+        const c = zombiesWithin(world, z.x, z.y, 4 * TILE).length;
+        if (c > n) (n = c), (best = z);
+      }
+      (s.gas ??= []).push({ x: best.x, y: best.y, until: s.tick + 300 });
     }
-    if (best) (s.gas ??= []).push({ x: best.x, y: best.y, until: s.tick + 300 });
   } else if (d.id === 'fire') {
-    const line = s.barricades.filter((b) => b.hp > 0 && !b.old);
-    for (let i = 0; i < line.length; i += 2) {
-      const c = tileCenter(map, line[i].tile);
+    // fire set 2 tiles out from the wall, outward from the centre: up to 60 patches spaced evenly right round the line
+    // (every other piece on a small base)
+    const line = s.barricades.filter((b) => b.hp > 0 && !b.old).map((b) => tileCenter(map, b.tile));
+    line.sort((p, q) => Math.atan2(p.y - home.y, p.x - home.x) - Math.atan2(q.y - home.y, q.x - home.x));
+    const gap = Math.max(2, line.length / 60);
+    for (let f = 0; f < line.length; f += gap) {
+      const c = line[Math.floor(f)];
       const dd = Math.hypot(c.x - home.x, c.y - home.y) || 1;
       lightFire(world, c.x + ((c.x - home.x) / dd) * 2 * TILE, c.y + ((c.y - home.y) / dd) * 2 * TILE, 200 * (facility(s, 'fire', 2) ? 2 : 1), -2);
     }
@@ -363,7 +397,7 @@ export function useSkill(world: World): string | null {
 }
 /** The tech skill's beam: how far it reaches, and how long the sweep takes. */
 export const SWEEP_REACH = 22 * TILE;
-export const SWEEP_TICKS = 40;
+export const SWEEP_TICKS = 60; // (a full turn)
 /** Every tick while the beam is sweeping: anything under it takes a heavy hit, once per sweep. */
 export function sweepTick(world: World) {
   const s = world.state;
@@ -372,8 +406,9 @@ export function sweepTick(world: World) {
   const p = (s.tick - sw.t) / SWEEP_TICKS;
   if (p > 1) return void (s.sweep = undefined);
   const a = sw.a0 + (sw.a1 - sw.a0) * p;
-  const ex = sw.x + Math.cos(a) * SWEEP_REACH, ey = sw.y + Math.sin(a) * SWEEP_REACH;
-  for (const z of zombiesOnLine(world, sw.x, sw.y, ex, ey, SWEEP_REACH, 0.9 * TILE)) {
+  const R = sw.r ?? SWEEP_REACH;
+  const ex = sw.x + Math.cos(a) * R, ey = sw.y + Math.sin(a) * R;
+  for (const z of zombiesOnLine(world, sw.x, sw.y, ex, ey, R, 0.9 * TILE)) {
     if (z.sweptAt === sw.t) continue;
     z.sweptAt = sw.t;
     z.hp -= 12 * sw.pow;

@@ -2,7 +2,7 @@ import { Rng } from './rng';
 import { gear, GearId, setOn } from './gear';
 import { boon, boonTick, fused, fusionTick } from './boons';
 import { stylesTick } from './styles';
-import { doctrineTick, commanderSkill, chooseDoctrine, trench, raiseThrall, acidBurst, dinFactor, facility } from './doctrine';
+import { doctrineTick, sweepTick, commanderSkill, chooseDoctrine, trench, raiseThrall, acidBurst, dinFactor, facility } from './doctrine';
 import { GameMap, MapKind, TILE, generateMap, mapThreat } from './map';
 import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableAt, walkableTile } from './nav';
 import { LogEvent, pushLog } from './log';
@@ -162,6 +162,7 @@ export interface Zombie {
   lx?: number;
   ly?: number;
   stunUntil?: number;
+  sweptAt?: number; // (the beam's sweep that last hit it: once per sweep)
   acidUntil?: number; // marked by acid rounds (bio doctrine): +1 from every hit, poisoned, slowed
   acidBy?: number; // pinned by a precision shot: does not move until this tick
   shockUntil?: number; // caught by an arc rifle: half speed until this tick
@@ -354,7 +355,8 @@ export interface WorldState {
   docXp?: Partial<Record<string, number>>; // experience of every doctrine, brought in from the medal shop
   docDefault?: import('./doctrine').DoctrineId; // picked for the player if nobody chooses (the last one used)
   skillAt?: number; // tick the doctrine's active skill was last used
-  gas?: { x: number; y: number; until: number }[]; // clouds of the gas shell (bio skill)
+  gas?: { x: number; y: number; until: number }[];
+  sweep?: { x: number; y: number; a0: number; a1: number; t: number; pow: number }; // the tech skill's beam, sweeping // clouds of the gas shell (bio skill)
   smokeUntil?: number; // smoke screen (stealth skill): the zone's din carries nowhere until this tick
   mines?: { x: number; y: number }[]; // laid outside the wall (equipment 'mines')
   medevacAt?: number; // tick of the last medical-helicopter lift
@@ -1563,6 +1565,7 @@ export function step(world: World): void {
     if (state.fusions?.length && state.tick % 10 === 8) fusionTick(world);
     if (state.tick % 10 === 5) stylesTick(world);
     if (state.tick % 10 === 7) doctrineTick(world);
+    if (state.sweep) sweepTick(world);
     if (state.tick % 30 === 17) commanderSkill(world);
     // nobody chose a doctrine (the choice is offered on screen at founding): the one used last
     if (!state.doctrine && state.tick - state.base.built >= 120) chooseDoctrine(world, state.docDefault ?? 'tech');

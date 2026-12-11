@@ -1,5 +1,5 @@
 // 3D tactical renderer (realistic Infection Free Zone-like palette since the IFZ direction), ported from Rafael's Gemini demo (demo.js, render3DNeonWorld):
-import { doctrineOf } from '../sim/doctrine';
+import { doctrineOf, SWEEP_REACH, SWEEP_TICKS } from '../sim/doctrine';
 //   a tilted, rotatable camera (Projector), extruded buildings with lit windows and roof
 //   stencils, a sunken river with cyan shoreline, painter-sorted units, additive neon glow,
 //   a night darkness mask that only base lamps, flashlights, searchlights, muzzle flashes,
@@ -983,6 +983,40 @@ export class Renderer {
       ctx.fillStyle = `rgba(255,140,56,${0.4 * (1 - age / 6)})`;
       this.ellipse(q, 1.5 * TILE);
       ctx.fill();
+    }
+    // the tech skill: a beam out of the HQ's roof sweeping its arc, white-hot core in a cyan glow, a burning line where
+    // it touches the ground
+    const sw = state.sweep;
+    if (sw) {
+      const p = Math.min(1, (state.tick - sw.t + alpha) / SWEEP_TICKS);
+      const ang = sw.a0 + (sw.a1 - sw.a0) * p;
+      const src = P.project(sw.x, sw.y, 70);
+      const ex = sw.x + Math.cos(ang) * SWEEP_REACH, ey = sw.y + Math.sin(ang) * SWEEP_REACH;
+      const far = P.project(ex, ey, 2);
+      const comp: GlobalCompositeOperation = ctx.globalCompositeOperation;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.lineCap = 'round';
+      // the scorched trail already swept
+      ctx.strokeStyle = 'rgba(56,214,245,0.18)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      for (let k = 0; k <= 16; k++) {
+        const a = sw.a0 + (ang - sw.a0) * (k / 16);
+        const q = P.project(sw.x + Math.cos(a) * SWEEP_REACH, sw.y + Math.sin(a) * SWEEP_REACH, 1);
+        k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y);
+      }
+      ctx.stroke();
+      for (const [w, c] of [[16, 'rgba(56,214,245,0.25)'], [8, 'rgba(120,235,255,0.7)'], [3, 'rgba(255,255,255,0.95)']] as [number, string][]) {
+        ctx.strokeStyle = c;
+        ctx.lineWidth = w * Math.min(1.4, far.s + 0.4);
+        ctx.beginPath(); ctx.moveTo(src.x, src.y); ctx.lineTo(far.x, far.y); ctx.stroke();
+      }
+      ctx.globalAlpha = 0.9;
+      const sz = 46 * far.s;
+      ctx.drawImage(SPR.amber, far.x - sz / 2, far.y - sz / 2, sz, sz);
+      ctx.globalAlpha = 1;
+      ctx.lineCap = 'butt';
+      ctx.globalCompositeOperation = comp;
     }
     // lightning (magic doctrine): a jagged bolt out of the sky, violet with a white core
     for (const bo of world.fx.bolts ?? []) {

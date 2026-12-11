@@ -32,7 +32,7 @@ export const DOCTRINES: Doctrine[] = [
     modeDesc: '打死一隻之後，剩低嘅傷害穿去背後下一隻',
     pair: 'fire',
     facilities: ['🛸 自動無人機：自己修受損嘅路障', '📡 EMP 塔：震退貼牆嘅喪屍，慢佢哋一陣', '🛰 軌道光束：每 10 個鐘向牆外最密嗰堆轟一次'],
-    skill: { label: '⚡ EMP 大脈衝', desc: '據點 12 格內所有喪屍震退兩格、定身 6 秒', cost: 20, cd: 720 },
+    skill: { label: '⚡ 粒子光束掃射', desc: '主據點射出一道高能光束，向最密嗰邊掃一個大弧，光束掃過嘅喪屍全部重創', cost: 20, cd: 720 },
   },
   {
     id: 'magic', label: '🧿 玄學異能基地', color: '#c060ff', res: '📜 符紙', mode: 'chain', modeLabel: '⚡ 電弧連鎖',
@@ -325,15 +325,12 @@ export function useSkill(world: World): string | null {
   const home = tileCenter(map, base.door);
   const pow = 1 + 0.1 * (docLevel(s) - 1);
   if (d.id === 'tech') {
-    for (const z of s.zombies) {
-      if (z.hp <= 0 || (Math.hypot(z.x - home.x, z.y - home.y) > 12 * TILE && !insideBase(world, z.x, z.y))) continue;
-      z.stunUntil = s.tick + 60;
-      if (z.kind === 'titan') continue;
-      const dd = Math.hypot(z.x - home.x, z.y - home.y) || 1;
-      const nx = z.x + ((z.x - home.x) / dd) * 2 * TILE, ny = z.y + ((z.y - home.y) / dd) * 2 * TILE;
-      if (walkableTile(map, tileIndex(map, nx, ny)) && !world.walls.has(tileIndex(map, nx, ny)) && insideBase(world, nx, ny) === insideBase(world, z.x, z.y)) (z.x = nx), (z.y = ny); // (never through the wall)
-    }
-    world.fx.blasts.push({ x: home.x, y: home.y, t: s.tick });
+    // a beam from the HQ, swept through a wide arc across the side where the dead are thickest (sweepTick)
+    let sx = 0, sy = 0, n = 0;
+    for (const z of s.zombies) if (z.hp > 0 && !insideBase(world, z.x, z.y) && Math.hypot(z.x - home.x, z.y - home.y) < SWEEP_REACH) (sx += z.x), (sy += z.y), n++;
+    const mid = n ? Math.atan2(sy / n - home.y, sx / n - home.x) : world.rng.next() * Math.PI * 2;
+    const dir = world.rng.next() < 0.5 ? 1 : -1;
+    s.sweep = { x: home.x, y: home.y, a0: mid - dir * 0.9, a1: mid + dir * 0.9, t: s.tick, pow };
   } else if (d.id === 'magic') {
     const out = s.zombies.filter((z) => z.hp > 0 && !insideBase(world, z.x, z.y)).sort((a, b) => b.hp - a.hp).slice(0, 30);
     for (const z of out) {
@@ -364,6 +361,27 @@ export function useSkill(world: World): string | null {
   log(world, { type: 'skill', level: 'major', data: { id: d.id } });
   return null;
 }
+/** The tech skill's beam: how far it reaches, and how long the sweep takes. */
+export const SWEEP_REACH = 22 * TILE;
+export const SWEEP_TICKS = 40;
+/** Every tick while the beam is sweeping: anything under it takes a heavy hit, once per sweep. */
+export function sweepTick(world: World) {
+  const s = world.state;
+  const sw = s.sweep;
+  if (!sw) return;
+  const p = (s.tick - sw.t) / SWEEP_TICKS;
+  if (p > 1) return void (s.sweep = undefined);
+  const a = sw.a0 + (sw.a1 - sw.a0) * p;
+  const ex = sw.x + Math.cos(a) * SWEEP_REACH, ey = sw.y + Math.sin(a) * SWEEP_REACH;
+  for (const z of zombiesOnLine(world, sw.x, sw.y, ex, ey, SWEEP_REACH, 0.9 * TILE)) {
+    if (z.sweptAt === sw.t) continue;
+    z.sweptAt = sw.t;
+    z.hp -= 12 * sw.pow;
+    if (z.lastHitBy < 0 || z.hp <= 0) z.lastHitBy = -2;
+    if (world.rng.next() < 0.08) world.fx.burns.push({ x: z.x, y: z.y, t: s.tick });
+  }
+}
+
 /** Commander (auto-command): uses the skill when the dead are thick at the walls. Every 30 ticks. */
 export function commanderSkill(world: World) {
   const s = world.state;

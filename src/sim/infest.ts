@@ -6,7 +6,8 @@
 //    The dead that reach a door with people behind it can break in; then they bite whoever is
 //    inside until soldiers come and clear them out again.
 import type { World, Human } from './world';
-import { log, statsOf, gameClock, isNight } from './world';
+import { log, statsOf, gameClock, isNight, humanById } from './world';
+import { tileIndex } from './nav';
 import { TILE, sizeFactor, placeFloors } from './map';
 import { perk } from './perks';
 import { tileCenter } from './nav';
@@ -127,9 +128,29 @@ export function infestTick(world: World) {
   const { state, rng, map } = world;
   if (!state.infested) return;
   const base = state.base;
+  // The sniper on a building's rooftop post is out of reach from the street, not from the stairs: the dead at
+  // that door break in for him as they do for people sheltering, and once inside they are his to fight off.
+  // (He used to be untouchable for good: a base down to its last sniper could neither be saved nor lost.)
+  let roof: Map<number, Human> | null = null;
+  for (const t of base?.towers ?? []) {
+    if (!t.nest || t.guard < 0) continue;
+    const g = humanById(state, t.guard);
+    if (g && g.hp > 0 && tileIndex(map, g.x, g.y) === t.tile) (roof ??= new Map()).set(t.tile, g);
+  }
+  if (roof) {
+    for (const i of ownedPlaces(world)) {
+      if (state.infested[i] <= 0) continue;
+      const g = roof.get(map.places[i].door);
+      if (!g) continue;
+      fightInside(world, g, i);
+      // (a stairwell full of them is more than one rifle holds: past the first few, every one more adds to the bites)
+      const more = state.infested[i] - 4;
+      if (more > 0 && rng.next() < 0.0025 * Math.min(more, 40)) g.hp -= 0.1 * (1 - statsOf(world, g).armor);
+    }
+  }
   if (base && state.tick % 5 === 0) {
     for (const i of ownedPlaces(world)) {
-      const people = crowding(world).get(i) ?? 0;
+      const people = (crowding(world).get(i) ?? 0) + (roof?.has(map.places[i].door) ? 1 : 0);
       if (!people) continue;
       const door = tileCenter(map, map.places[i].door);
       if (!state.zombies.some((z) => z.hp > 0 && Math.hypot(z.x - door.x, z.y - door.y) <= TILE * 1.1)) continue; // nothing at this door

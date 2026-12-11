@@ -1481,15 +1481,8 @@ export function step(world: World): void {
   rebuildWalls(world);
 
   if (state.tick % 5 === 0) {
-    // (what draws the dead: everyone but the snipers on rooftop posts, whom they cannot get at)
-    const up = roofPosts(world);
-    const src: number[] = [];
-    for (const h of state.humans) {
-      const t = tileIndex(map, h.x, h.y);
-      if (up && h.kind === 'soldier' && h.inside === undefined && up.has(t)) continue;
-      src.push(t);
-    }
-    world.flow.build(src);
+    // (a sniper on a rooftop post still draws them — to the door under him, where they break in: infest.ts)
+    world.flow.build(state.humans.map((h) => tileIndex(map, h.x, h.y)));
   }
 
   // layer 2: squads re-form every 30 ticks, leaders hand out roles every 10
@@ -1646,8 +1639,8 @@ function snapHumans(world: World) {
   if (hs.length > hx.length) (hx = new Float64Array(hs.length * 2)), (hy = new Float64Array(hs.length * 2));
   hN = 0;
   hRef.length = 0;
-  // (a sniper up on a rooftop post is out of the dead's reach, so they do not go for him: they used to stand
-  // under the post in their hundreds, biting at nothing, and never moved on to the door or anyone else)
+  // (a sniper up on a rooftop post cannot be bitten from the street, so the dead do not try: they used to stand
+  // under the post in their hundreds biting at nothing. They still come to his door and break in — infest.ts)
   const up = roofPosts(world);
   for (const h of hs) {
     if (h.inside !== undefined) continue;

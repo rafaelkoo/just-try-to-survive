@@ -12,11 +12,11 @@ const ICONS: Icon[] = [
     },
     {
       key: 'sniper', emoji: '🎯', label: '狙擊手 / 狙擊點', cat: 'units', tone: 'c-cyan', count: 11,
-      svg: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>'
+      svg: '<polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5" fill="currentColor" fill-opacity="0.12"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/>'
     },
     {
       key: 'medic', emoji: '⛑', label: '醫護兵 / 醫療站', cat: 'units', tone: 'c-coral', count: 6,
-      svg: '<path d="M5 15a7 7 0 0 1 14 0H5z"/><path d="M12 9.5v4m-2-2h4"/><path d="M4 15h16"/>'
+      svg: '<rect x="4" y="5" width="16" height="14" rx="2" fill="currentColor" fill-opacity="0.15"/><path d="M12 8.5v7M8.5 12h7" stroke-width="2.4"/><path d="M8 5V3h8v2"/>'
     },
     {
       key: 'engineer', emoji: '🔧', label: '工程兵 / 工場', cat: 'units', tone: 'c-amber', count: 5,
@@ -96,7 +96,7 @@ const ICONS: Icon[] = [
     // --- 3. 據點建築與防禦設施 (Base & Defense) ---
     {
       key: 'base', emoji: '🏠', label: '據點總部', cat: 'base', tone: 'c-cyan', count: 11,
-      svg: '<path d="M12 3l8 4v5c0 4.8-3.2 8-8 9-4.8-1-8-4.2-8-9V7l8-4z"/><path d="M9 12.5L12 10l3 2.5V16H9v-3.5z"/>'
+      svg: '<path d="M12 2.5l8 4.2V13c0 4.4-3.2 7.5-8 8.5-4.8-1-8-4.1-8-8.5V6.7l8-4.2z" fill="currentColor" fill-opacity="0.15"/><path d="M8.5 14v-3.5L12 8l3.5 2.5V14M12 14v3"/>'
     },
     {
       key: 'district', emoji: '🏘', label: '擴展隔籬街區', cat: 'base', tone: 'c-cyan', count: 7,
@@ -116,11 +116,11 @@ const ICONS: Icon[] = [
     },
     {
       key: 'watchtower', emoji: '🗼', label: '軍事哨塔', cat: 'base', tone: 'c-cyan', count: 8,
-      svg: '<path d="M7 6h10l-1 4H8L7 6z"/><path d="M8.5 10L6 20m9.5-10L18 20M7.5 15h9M10 3h4"/>'
+      svg: '<polygon points="7,6 17,6 15.5,10 8.5,10" fill="currentColor" fill-opacity="0.2"/><path d="M9 10L6 20m9-10l3 10M7.5 15h9M12 3v3m-3 0h6"/>'
     },
     {
       key: 'turret', emoji: '🔫', label: '自動炮台 / 彈藥', cat: 'base', tone: 'c-amber', count: 12,
-      svg: '<path d="M3 12h11v4H8l-1.5 4H4l1-4H3v-4z"/><path d="M14 13h7m-7-2h4M7 9h5"/>'
+      svg: '<rect x="5" y="10" width="9" height="5" rx="1" fill="currentColor" fill-opacity="0.2"/><path d="M14 11.5h7M14 13.5h5M7 15l-2 5m7-5l2 5M9 7v3"/>'
     },
     {
       key: 'tent', emoji: '⛺', label: '野戰醫療帳篷', cat: 'base', tone: 'c-coral', count: 8,
@@ -182,7 +182,7 @@ const ICONS: Icon[] = [
     },
     {
       key: 'crate', emoji: '📦', label: '空投物資箱', cat: 'supply', tone: 'c-amber', count: 3,
-      svg: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>'
+      svg: '<path d="M5 9a7 7 0 0 1 14 0" fill="currentColor" fill-opacity="0.14"/><path d="M6 9l6 5 6-5"/><rect x="8.5" y="14" width="7" height="6" rx="1" fill="currentColor" fill-opacity="0.2"/>'
     },
     {
       key: 'pack', emoji: '🎒', label: '搜刮物資 / 送彈藥', cat: 'supply', tone: 'c-amber', count: 3,
@@ -206,7 +206,7 @@ const ICONS: Icon[] = [
     },
     {
       key: 'rally', emoji: '🚩', label: '戰術集合點', cat: 'supply', tone: 'c-coral', count: 2,
-      svg: '<path d="M6 21V4"/><path d="M6 4l12 4-12 4"/>'
+      svg: '<circle cx="12" cy="17" r="4" fill="currentColor" fill-opacity="0.16"/><path d="M12 17V4m0 0l7 3-7 3M5 20h14"/>'
     },
     {
       key: 'track', emoji: '📍', label: '鏡頭追蹤士兵', cat: 'supply', tone: 'c-cyan', count: 2,
@@ -305,6 +305,224 @@ const ICONS: Icon[] = [
     {
       key: 'tap', emoji: '👆', label: '觸控操作教學', cat: 'meta', tone: 'c-cyan', count: 1,
       svg: '<path d="M11 12V5.5a1.5 1.5 0 0 1 3 0V11l4 1.5a2 2 0 0 1 1.2 2.3l-.8 4.2a2 2 0 0 1-2 1.6H10a2 2 0 0 1-1.7-1L5.2 14a1.5 1.5 0 0 1 2.4-1.8L11 15"/>'
+    },
+    // --- added 2026-12: emoji the app had gained since the first pack (Rafael's tactical icon set, v2);
+    //     the last eight are drawn here in the same two-layer style ---
+    {
+      key: 'lab', emoji: '🔬', label: '科研實驗室', cat: 'research', tone: 'c-cyan', count: 1,
+      svg: '<path d="M9 4h6v5l4 8a2 2 0 0 1-1.8 3H6.8A2 2 0 0 1 5 17l4-8V4z" fill="currentColor" fill-opacity="0.15"/><path d="M8 4h8M7.5 15h9"/>'
+    },
+    {
+      key: 'vial', emoji: '🧪', label: '疫苗樣本', cat: 'research', tone: 'c-green', count: 1,
+      svg: '<path d="M10 3h4v12a2 2 0 0 1-4 0V3z" fill="currentColor" fill-opacity="0.18"/><path d="M8.5 3h7M10 11h4"/>'
+    },
+    {
+      key: 'dna', emoji: '🧬', label: '基因 / 疫苗進度', cat: 'research', tone: 'c-cyan', count: 1,
+      svg: '<path d="M7 4c0 5 10 5 10 10s-10 5-10 10M17 4c0 5-10 5-10 10s10 5 10 10"/><path d="M8.5 7h7M8.5 17h7"/>'
+    },
+    {
+      key: 'telescope', emoji: '🔭', label: '遠距偵察', cat: 'research', tone: 'c-cyan', count: 1,
+      svg: '<path d="M4 13l12-6 3 5-12 6-3-5z" fill="currentColor" fill-opacity="0.15"/><path d="M11 14l-3 7m5-7l3 7"/>'
+    },
+    {
+      key: 'vehicle', emoji: '🚙', label: '遠征載具', cat: 'supply', tone: 'c-cyan', count: 1,
+      svg: '<path d="M4 13l2-5h11l3 5v4H4v-4z" fill="currentColor" fill-opacity="0.16"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/>'
+    },
+    {
+      key: 'truck', emoji: '🚚', label: '補給車隊', cat: 'supply', tone: 'c-amber', count: 1,
+      svg: '<rect x="3" y="7" width="11" height="9" fill="currentColor" fill-opacity="0.15"/><path d="M14 10h4l3 3v3h-7v-6z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>'
+    },
+    {
+      key: 'bread', emoji: '🍞', label: '糧食口糧', cat: 'supply', tone: 'c-amber', count: 1,
+      svg: '<rect x="4" y="8" width="16" height="10" rx="3" fill="currentColor" fill-opacity="0.16"/><path d="M8 8c0-2 2-3 4-3s4 1 4 3M8 13h8"/>'
+    },
+    {
+      key: 'stew', emoji: '🍲', label: '熱食補給', cat: 'supply', tone: 'c-amber', count: 1,
+      svg: '<path d="M5 11h14v4a5 5 0 0 1-5 5h-4a5 5 0 0 1-5-5v-4z" fill="currentColor" fill-opacity="0.15"/><path d="M3 11h18M9 6v2m3-3v3m3-2v2"/>'
+    },
+    {
+      key: 'pill', emoji: '💊', label: '醫療藥品', cat: 'supply', tone: 'c-coral', count: 1,
+      svg: '<rect x="5" y="9" width="14" height="6" rx="3" transform="rotate(-35 12 12)" fill="currentColor" fill-opacity="0.15"/><path d="M10 10l4 4"/>'
+    },
+    {
+      key: 'stethoscope', emoji: '🩺', label: '醫療檢查', cat: 'units', tone: 'c-coral', count: 1,
+      svg: '<path d="M6 4v5a4 4 0 0 0 8 0V4M10 13v3a4 4 0 0 0 8 0v-3"/><circle cx="18" cy="11" r="2"/>'
+    },
+    {
+      key: 'hospital', emoji: '🏥', label: '醫院建築', cat: 'base', tone: 'c-coral', count: 1,
+      svg: '<rect x="4" y="4" width="16" height="16" rx="1.5" fill="currentColor" fill-opacity="0.14"/><path d="M12 8v6M9 11h6M9 20v-4h6v4"/>'
+    },
+    {
+      key: 'ambulance', emoji: '🚑', label: '救護支援', cat: 'supply', tone: 'c-coral', count: 1,
+      svg: '<path d="M3 8h11v8H3z" fill="currentColor" fill-opacity="0.14"/><path d="M14 10h4l3 3v3h-7M8.5 10v4m-2-2h4"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17.5" cy="17.5" r="1.6"/>'
+    },
+    {
+      key: 'combat', emoji: '⚔', label: '戰鬥強化', cat: 'units', tone: 'c-amber', count: 1,
+      svg: '<path d="M5 19L19 5M15 5h4v4M19 19L5 5M9 5H5v4"/>'
+    },
+    {
+      key: 'knife', emoji: '🔪', label: '近戰突擊', cat: 'units', tone: 'c-coral', count: 1,
+      svg: '<path d="M5 19l4-4 9-9-3-3-9 9 3 3-4 4z" fill="currentColor" fill-opacity="0.15"/>'
+    },
+    {
+      key: 'fire', emoji: '🔥', label: '火力 / 燃燒', cat: 'threats', tone: 'c-orange', count: 1,
+      svg: '<path d="M12 3c3 3.5 5 6 5 9.5a5 5 0 1 1-10 0c0-2.5 1.5-4.5 3-6.5.5 2 1.5 2.5 2 2.5 0-2 0-4 0-5.5z" fill="currentColor" fill-opacity="0.18"/>'
+    },
+    {
+      key: 'bomb', emoji: '💣', label: '爆破裝置', cat: 'threats', tone: 'c-orange', count: 1,
+      svg: '<circle cx="11" cy="14" r="6" fill="currentColor" fill-opacity="0.16"/><path d="M15 10l3-3m1-2l1-1m-3 0l1 1"/>'
+    },
+    {
+      key: 'flashlight', emoji: '🔦', label: '探照燈 / 夜視', cat: 'supply', tone: 'c-amber', count: 1,
+      svg: '<path d="M4 10h8l4-3v10l-4-3H4v-4z" fill="currentColor" fill-opacity="0.16"/><path d="M18 9l3-1.5M18 12h3.5M18 15l3 1.5"/>'
+    },
+    {
+      key: 'bolt', emoji: '⚡', label: '電力 / 加速', cat: 'supply', tone: 'c-amber', count: 1,
+      svg: '<polygon points="13,2 5,13 11,13 10,22 19,10 13,10" fill="currentColor" fill-opacity="0.2"/>'
+    },
+    {
+      key: 'tree', emoji: '🌳', label: '公園 / 樹林', cat: 'base', tone: 'c-green', count: 1,
+      svg: '<circle cx="12" cy="9" r="5" fill="currentColor" fill-opacity="0.16"/><path d="M12 14v7m-3 0h6"/>'
+    },
+    {
+      key: 'ruin', emoji: '🏚', label: '廢墟建築', cat: 'base', tone: 'c-muted', count: 1,
+      svg: '<path d="M4 11l8-6 8 6v9H4v-9z" fill="currentColor" fill-opacity="0.12"/><path d="M9 14l2-2 2 3 2-1"/>'
+    },
+    {
+      key: 'camp', emoji: '🏕', label: '野外營地', cat: 'base', tone: 'c-green', count: 1,
+      svg: '<path d="M3 19L12 5l9 14H3z" fill="currentColor" fill-opacity="0.14"/><path d="M12 19v-5"/>'
+    },
+    {
+      key: 'fortress', emoji: '🏯', label: '堅固要塞', cat: 'base', tone: 'c-amber', count: 1,
+      svg: '<path d="M5 20V9h14v11M4 9l8-5 8 5M9 20v-4h6v4" fill="currentColor" fill-opacity="0.14"/>'
+    },
+    {
+      key: 'citydusk', emoji: '🌆', label: '城區街景', cat: 'meta', tone: 'c-amber', count: 1,
+      svg: '<path d="M3 20V11h5v9M8 20V6h6v14M14 20v-8h7v8" fill="currentColor" fill-opacity="0.14"/>'
+    },
+    {
+      key: 'desert', emoji: '🏜', label: '沙漠迷彩', cat: 'meta', tone: 'c-amber', count: 1,
+      svg: '<path d="M3 18c4-4 7-4 10 0s5 2 8-1v3H3v-2z" fill="currentColor" fill-opacity="0.16"/><circle cx="17" cy="7" r="2.5"/>'
+    },
+    {
+      key: 'fog', emoji: '🌫', label: '濃霧天氣', cat: 'threats', tone: 'c-muted', count: 1,
+      svg: '<path d="M4 9h14M6 13h14M3 17h13"/>'
+    },
+    {
+      key: 'wave', emoji: '🌊', label: '海域 / 河道', cat: 'meta', tone: 'c-cyan', count: 1,
+      svg: '<path d="M3 10c2.5-2 5-2 7.5 0s5 2 7.5 0 2.5-1 3-1M3 15c2.5-2 5-2 7.5 0s5 2 7.5 0 2.5-1 3-1"/>'
+    },
+    {
+      key: 'moon', emoji: '🌘', label: '深夜時段', cat: 'threats', tone: 'c-purple', count: 1,
+      svg: '<path d="M15 4a8 8 0 1 0 5 14 6.5 6.5 0 0 1-5-14z" fill="currentColor" fill-opacity="0.16"/>'
+    },
+    {
+      key: 'door', emoji: '🚪', label: '撤離 / 出入口', cat: 'base', tone: 'c-light', count: 1,
+      svg: '<rect x="6" y="4" width="12" height="16" fill="currentColor" fill-opacity="0.12"/><circle cx="15" cy="12" r="1" fill="currentColor"/>'
+    },
+    {
+      key: 'shop', emoji: '🛒', label: '物資補給站', cat: 'supply', tone: 'c-amber', count: 1,
+      svg: '<path d="M4 6h3l2 9h9l2-6H8" fill="currentColor" fill-opacity="0.12"/><circle cx="10" cy="18.5" r="1.5"/><circle cx="17" cy="18.5" r="1.5"/>'
+    },
+    {
+      key: 'gift', emoji: '🎁', label: '補給獎勵', cat: 'supply', tone: 'c-amber', count: 1,
+      svg: '<rect x="4" y="9" width="16" height="11" rx="1" fill="currentColor" fill-opacity="0.15"/><path d="M12 9v11M4 13h16M8 9c0-2 1.5-3 4-3s4 1 4 3"/>'
+    },
+    {
+      key: 'palette', emoji: '🎨', label: '軍服塗裝', cat: 'meta', tone: 'c-cyan', count: 1,
+      svg: '<circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity="0.14"/><circle cx="9" cy="10" r="1.2" fill="currentColor"/><circle cx="14" cy="9.5" r="1.2" fill="currentColor"/><circle cx="15" cy="14" r="1.2" fill="currentColor"/>'
+    },
+    {
+      key: 'trophy', emoji: '🏅', label: 'MVP / 榮譽', cat: 'meta', tone: 'c-amber', count: 1,
+      svg: '<circle cx="12" cy="9" r="5" fill="currentColor" fill-opacity="0.18"/><path d="M9 13.5L7 20l5-2 5 2-2-6.5"/>'
+    },
+    {
+      key: 'party', emoji: '🎉', label: '戰役勝利', cat: 'meta', tone: 'c-amber', count: 1,
+      svg: '<polygon points="5,19 10,6 18,14" fill="currentColor" fill-opacity="0.18"/><path d="M15 5v3m4 1h-3m2-5l-2 2"/>'
+    },
+    {
+      key: 'grad', emoji: '🎓', label: '訓練 / 專家', cat: 'units', tone: 'c-cyan', count: 1,
+      svg: '<polygon points="12,5 21,10 12,15 3,10" fill="currentColor" fill-opacity="0.16"/><path d="M7 12v4c0 1.5 2.2 3 5 3s5-1.5 5-3v-4"/>'
+    },
+    {
+      key: 'train', emoji: '🚆', label: '港鐵路線', cat: 'meta', tone: 'c-cyan', count: 1,
+      svg: '<rect x="6" y="4" width="12" height="13" rx="2" fill="currentColor" fill-opacity="0.14"/><path d="M6 12h12M9 17l-2 3m8-3l2 3"/>'
+    },
+    {
+      key: 'infinite', emoji: '♾', label: '無盡模式', cat: 'meta', tone: 'c-purple', count: 1,
+      svg: '<path d="M8.5 16c-2.5 0-4.5-1.8-4.5-4s2-4 4.5-4c3 0 4 8 7 8 2.5 0 4.5-1.8 4.5-4s-2-4-4.5-4c-3 0-4 8-7 8z"/>'
+    },
+    {
+      key: 'dice', emoji: '🎲', label: '隨機地圖', cat: 'meta', tone: 'c-amber', count: 1,
+      svg: '<rect x="4" y="4" width="16" height="16" rx="2.5" fill="currentColor" fill-opacity="0.14"/><circle cx="9" cy="9" r="1" fill="currentColor"/><circle cx="15" cy="9" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="15" r="1" fill="currentColor"/><circle cx="15" cy="15" r="1" fill="currentColor"/>'
+    },
+    {
+      key: 'search1', emoji: '🔎', label: '搜尋 / 偵察', cat: 'meta', tone: 'c-cyan', count: 1,
+      svg: '<circle cx="10.5" cy="10.5" r="5.5" fill="currentColor" fill-opacity="0.12"/><path d="M14.5 14.5L20 20"/>'
+    },
+    {
+      key: 'search2', emoji: '🔍', label: '放大檢視', cat: 'meta', tone: 'c-cyan', count: 1,
+      svg: '<circle cx="10.5" cy="10.5" r="5.5" fill="currentColor" fill-opacity="0.12"/><path d="M14.5 14.5L20 20"/>'
+    },
+    {
+      key: 'trash', emoji: '🗑', label: '刪除 / 清除', cat: 'meta', tone: 'c-coral', count: 1,
+      svg: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13" fill="currentColor" fill-opacity="0.12"/>'
+    },
+    {
+      key: 'closex', emoji: '✖', label: '關閉 / 取消', cat: 'meta', tone: 'c-muted', count: 1,
+      svg: '<path d="M6 6l12 12M18 6L6 18"/>'
+    },
+    {
+      key: 'arrowr', emoji: '➡', label: '前往 / 下一步', cat: 'meta', tone: 'c-cyan', count: 1,
+      svg: '<path d="M5 12h14m-5-5l5 5-5 5"/>'
+    },
+    {
+      key: 'refresh', emoji: '🔄', label: '重新整理 / 重置', cat: 'meta', tone: 'c-cyan', count: 1,
+      svg: '<path d="M19 8a7 7 0 0 0-12-2M5 16a7 7 0 0 0 12 2"/><path d="M19 4v4h-4M5 20v-4h4"/>'
+    },
+    {
+      key: 'dotgreen', emoji: '🟢', label: '狀態正常', cat: 'meta', tone: 'c-green', count: 1,
+      svg: '<circle cx="12" cy="12" r="5" fill="currentColor" fill-opacity="0.85"/>'
+    },
+    {
+      key: 'ban', emoji: '🚫', label: '禁止 / 停用', cat: 'meta', tone: 'c-coral', count: 1,
+      svg: '<circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity="0.12"/><path d="M7 7l10 10"/>'
+    },
+    {
+      key: 'anxious', emoji: '😰', label: '士氣動搖', cat: 'threats', tone: 'c-amber', count: 1,
+      svg: '<polygon points="12,3 21,19 3,19" fill="currentColor" fill-opacity="0.14"/><path d="M12 9v4.5"/><circle cx="12" cy="16.2" r="1" fill="currentColor"/>'
+    },
+    {
+      key: 'mechleg', emoji: '🦾', label: '機械裝甲', cat: 'meta', tone: 'c-cyan', count: 1,
+      svg: '<circle cx="7" cy="7" r="2.6" fill="currentColor" fill-opacity="0.16"/><path d="M9 8.6l4.6 3.8"/><circle cx="15.5" cy="14" r="2"/><path d="M15.5 16v2.5M12.8 21.5v-3h5.4v3"/>'
+    },
+    {
+      key: 'exo', emoji: '🦿', label: '外骨骼', cat: 'meta', tone: 'c-cyan', count: 1,
+      svg: '<circle cx="9" cy="5" r="2.2" fill="currentColor" fill-opacity="0.16"/><path d="M10 7l3.2 4"/><circle cx="14" cy="12.6" r="1.8"/><path d="M13.4 14.4L12 19.5h6.5M12 19.5H9.5"/>'
+    },
+    {
+      key: 'recycle', emoji: '♻', label: '物資回收', cat: 'meta', tone: 'c-green', count: 1,
+      svg: '<path d="M8.5 5H15l3 5.2m0 0l.9-3.1m-.9 3.1l-3.2-.6"/><path d="M19.3 14.5l-2.8 5h-6m0 0l2.5-2m-2.5 2l2.5 2"/><path d="M7.5 19.5l-3-5.2 3-5.2m0 0l-3.2.6m3.2-.6l.9 3.1"/>'
+    },
+    {
+      key: 'meal', emoji: '🍽', label: '每日耗糧', cat: 'meta', tone: 'c-amber', count: 1,
+      svg: '<circle cx="12" cy="12" r="4.6" fill="currentColor" fill-opacity="0.16"/><path d="M4 4.5v15M2.5 4.5V8c0 1 .7 2 1.5 2s1.5-1 1.5-2V4.5"/><path d="M20 4.5v15M20 4.5c-1.6 1.2-2.2 3.4-2.2 6.5H20"/>'
+    },
+    {
+      key: 'fist', emoji: '✊', label: '士氣 / 死守', cat: 'meta', tone: 'c-amber', count: 1,
+      svg: '<path d="M7 11.5V8a1.5 1.5 0 0 1 3 0v3M10 7.2a1.5 1.5 0 0 1 3 0V11M13 7.8a1.5 1.5 0 0 1 3 0V11M16 9.5a1.5 1.5 0 0 1 3 0V14c0 3.6-2.5 6.5-6 6.5S7 18 7 14.5v-3h5.5c1.3 0 2.2.9 2.2 2.2" fill="currentColor" fill-opacity="0.16"/>'
+    },
+    {
+      key: 'station', emoji: '🚉', label: '港鐵站', cat: 'meta', tone: 'c-cyan', count: 1,
+      svg: '<path d="M3 9l9-5.5L21 9"/><rect x="7" y="10" width="10" height="8" rx="2" fill="currentColor" fill-opacity="0.16"/><path d="M7 14h10M9.5 20.5l1-2.5M14.5 20.5l-1-2.5"/>'
+    },
+    {
+      key: 'wilt', emoji: '🥀', label: '陣亡悼念', cat: 'meta', tone: 'c-coral', count: 1,
+      svg: '<path d="M9 21c0-6 1.2-10 5-12"/><circle cx="16.2" cy="7.8" r="2.6" fill="currentColor" fill-opacity="0.16"/><path d="M9.3 15.5l-3-1.6M16.2 10.4v2.4"/>'
+    },
+    {
+      key: 'dish', emoji: '📡', label: '偵察報告', cat: 'meta', tone: 'c-cyan', count: 1,
+      svg: '<path d="M5 11a8 8 0 0 0 8 8L5 11z" fill="currentColor" fill-opacity="0.16"/><path d="M9 15l4-4M14.5 4.5a5 5 0 0 1 5 5M14.5 8a1.5 1.5 0 0 1 1.5 1.5M7 21.5h8"/>'
     },
   ];
 

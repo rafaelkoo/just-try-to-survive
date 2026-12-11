@@ -63,7 +63,7 @@ import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, ELITE, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_LEVELS } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map';
 import { getRealMap, getRealMapAt, placeName, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
-import { boon, boonOf, boonKills, takeBoon, FUSIONS, fusionFor, fused } from './sim/boons';
+import { boon, boonOf, boonKills, takeBoon, FUSIONS, fusionsFor, fused, fuseAt } from './sim/boons';
 import { PERKS, PERK_COST, MAX_PERK, PERK_CAT, PERK_LEVELS } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
 import { foodPerDay, buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, wallMax, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, moveTurret, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
@@ -1126,8 +1126,7 @@ function showBoons() {
       const b = boonOf(id)!;
       const lv = boon(s, b.id);
       // (what it will merge into at the top level, with the piece the commander is wearing)
-      const f = b.max ? fusionFor(s, b.id) : undefined;
-      const merge = f && !fused(s, f.id) ? (lv + 1 >= b.max ? `\n✨ 即刻同${gearOf(f.gear)?.label ?? ''}融合：${f.label}（${f.desc}）` : `\n✨ 滿 ${b.max} 級會同${gearOf(f.gear)?.label ?? ''}融合成${f.label}`) : '';
+      const merge = fusionsFor(s, b.id).filter((f) => !fused(s, f.id)).map((f) => (lv + 1 >= fuseAt(b) ? `\n✨ 即刻同${gearOf(f.gear)?.label ?? ''}融合：${f.label}（${f.desc}）` : `\n✨ ${b.max ? `滿 ${b.max} 級` : `揀夠 ${fuseAt(b)} 次`}會同${gearOf(f.gear)?.label ?? ''}融合成${f.label}`)).join('');
       return { label: (b.max ? `${b.label}　Lv ${lv} → ${lv + 1}：${b.stat(lv + 1)}` : `${b.label}：${b.stat(1)}`) + merge, onClick: () => done(id) };
     }),
   );

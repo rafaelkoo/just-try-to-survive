@@ -1,7 +1,7 @@
 // The commander: a level that grows with every medal ever earned, and equipment he carries into a run.
 // Each piece does two things — a plain bonus that grows with its tier (the piece's tier rises as the commander
 // gains levels past the one that unlocked it), and a script: one way the commander or his men behave differently
-// for as long as it is carried. Slots: one at level 1, one more at levels 2, 4, 6, 8 and 10 (six). Tiers I–V are
+// for as long as it is carried. Fourteen pieces in all, for six slots. Slots: one at level 1, one more at levels 2, 4, 6, 8 and 10 (six). Tiers I–V are
 // bought with medals, piece by piece — or won: at the end of a run the days survived decide the tier of a reward,
 // three pieces to pick one from (LOOT). The commander has to be senior enough for a tier before it counts (TIER_LEVEL).
 import type { WorldState } from './world';
@@ -35,7 +35,7 @@ export const lootTier = (days: number) => LOOT.reduce((t, [d, tier]) => (days >=
 /** Medals instead, when the piece offered is already held at that tier or better. */
 export const lootMedals = (tier: number) => 30 * tier;
 
-export type GearId = 'scope' | 'plans' | 'ironwall' | 'focus' | 'radio' | 'laser' | 'arc' | 'flame';
+export type GearId = 'scope' | 'plans' | 'ironwall' | 'focus' | 'radio' | 'laser' | 'arc' | 'flame' | 'medkit' | 'toolkit' | 'marksman' | 'shield' | 'logistics' | 'conscript';
 export interface Gear {
   id: GearId;
   label: string;
@@ -44,6 +44,13 @@ export interface Gear {
   script: string;
 }
 export const GEAR: Gear[] = [
+  // one for each kind of soldier, and two for the zone behind them (the first eight lean on riflemen and the wall)
+  { id: 'medkit', label: '🩺 戰地醫療包', level: 1, stat: (t) => `醫護兵醫人多 +${15 * t}%；身邊 2 格內嘅兵每秒回 ${(0.3 * t).toFixed(1)}% 血`, script: '群體救護：醫護兵醫一個人，身邊 2 格內嘅兵一齊回血' },
+  { id: 'toolkit', label: '🔧 工兵工具箱', level: 2, stat: (t) => `炮台血 +${10 * t}%、修炮台快 ${20 * t}%`, script: '全民起炮台：唔使工程兵，平民同其他兵都可以起同修炮台' },
+  { id: 'marksman', label: '🎯 精準瞄準鏡', level: 3, stat: (t) => `狙擊手射程 +${0.5 * t} 格、每槍傷害 +${t}`, script: '定身彈：狙擊手打中嘅喪屍畀震退一格，2 秒內行唔郁' },
+  { id: 'shield', label: '🛡 重型戰盾', level: 4, stat: (t) => `近戰兵畀咬少 ${6 * t}%、引怪範圍 +${0.5 * t} 格`, script: '連環衝鋒：近戰兵衝鋒冷卻由 12 秒減到 6 秒' },
+  { id: 'logistics', label: '📦 後勤總部', level: 5, stat: (t) => `平民生產同起嘢快 ${8 * t}%`, script: '速成訓練：平民受訓做民兵快一倍' },
+  { id: 'conscript', label: '📢 徵兵令', level: 6, stat: (t) => `據點想要嘅兵同民兵上限 +${10 * t}%`, script: '老兵帶新兵：民兵受訓完即刻有第一級軍階' },
   { id: 'scope', label: '🔭 偵察鏡', level: 1, stat: (t) => `屍潮預警早 ${t} 個鐘`, script: '預先佈防：收到預警，全軍即刻去屍潮嚟嗰面城牆企好' },
   { id: 'plans', label: '📐 工兵圖則', level: 2, stat: (t) => `起牆、修牆快 ${10 * t}%`, script: '先補受襲面：城牆同維護塔由上次屍潮打嗰面起先' },
   { id: 'ironwall', label: '🛡 鐵壁陣', level: 3, stat: (t) => `路障血 +${8 * t}%`, script: '夜晚全軍上牆：唔使等佔晒成區，一有路障夜晚就守牆' },

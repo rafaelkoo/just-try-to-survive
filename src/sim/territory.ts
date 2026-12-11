@@ -440,7 +440,7 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, cl
   const wallsToDo = (base.blueprints ?? []).some((b) => b.kind === 'wall');
   for (const bp of base.blueprints ?? []) {
     const only = BUILDER_CLASS[bp.kind];
-    if (only && only !== cls) continue; // class-only buildings: turret (engineer), tent (medic), sniper nest (sniper)
+    if (only && only !== cls && !(bp.kind === 'turret' && gear(state, 'toolkit'))) continue; // class-only buildings: turret (engineer), tent (medic), sniper nest (sniper)
     if (bp.owe) continue; // ordered ahead: the materials are still being saved up
     if (!bp.paid && (mat < BUILD_COST[bp.kind] || (bp.kind === 'rampart' && (base.brick ?? 0) < RAMPART.brick))) continue; // can't afford to start it
     const c = tileCenter(world.map, workSpot(world, bp.tile));
@@ -572,7 +572,7 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
   if (turret) {
     const maxT = turretStats(world).hp;
     if (turret.hp >= maxT) return 'repaired';
-    const gain = Math.min(maxT - turret.hp, TURRET_REPAIR * rate * (cls === 'engineer' ? 1 : 0.5));
+    const gain = Math.min(maxT - turret.hp, TURRET_REPAIR * rate * (cls === 'engineer' || gear(state, 'toolkit') ? 1 : 0.5) * (1 + 0.2 * gear(state, 'toolkit')));
     base.repairDebt = (base.repairDebt ?? 0) + gain / REPAIR_PER_MATERIAL;
     if (base.repairDebt >= 1) {
       if ((base.materials ?? 0) < 1) return 'stopped';

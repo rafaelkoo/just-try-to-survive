@@ -535,7 +535,7 @@ function shoot(world: World, h: Human, z: Zombie) {
     }
     // the charge: with three or more on him, he throws them back a tile and a half and leaves them reeling
     // (once every two minutes; giants do not move)
-    if (state.tick - (h.chargeAt ?? -999) >= 120) {
+    if (state.tick - (h.chargeAt ?? -999) >= (gear(state, 'shield') ? 60 : 120)) {
       const close = zombiesWithin(world, h.x, h.y, 1.5 * TILE);
       if (close.length >= 3) {
         h.chargeAt = state.tick;
@@ -608,7 +608,18 @@ function shoot(world: World, h: Human, z: Zombie) {
     z.hp -= (cls.damage + (z.kind === 'brute' || z.kind === 'titan' ? gear(state, 'focus') : 0)) * (fused(state, 'execute') && (z.kind === 'brute' || z.kind === 'titan' || z.kind === 'armored' || z.kind === 'charger') ? 2 : 1);
     z.lastHitBy = h.id;
     const c = h.cls ?? 'rifle';
-    if (c === 'sniper' && capstone(state.upgrades, 'sniper')) {
+    // precision scope: a sniper's hit throws the target back a tile and pins it for two seconds (giants only pinned)
+    if (c === 'sniper' && gear(state, 'marksman') && z.hp > 0) {
+      z.shockUntil = Math.max(z.shockUntil ?? 0, state.tick + 20);
+      z.stunUntil = state.tick + 20;
+      if (z.kind !== 'titan') {
+        const dd = Math.hypot(z.x - h.x, z.y - h.y) || 1;
+        const nx = z.x + ((z.x - h.x) / dd) * TILE, ny = z.y + ((z.y - h.y) / dd) * TILE;
+        if (walkableTile(world.map, tileIndex(world.map, nx, ny))) (z.x = nx), (z.y = ny);
+      }
+    }
+    if (c === 'sniper' && fused(state, 'deadeye') && z.kind !== 'titan') z.hp = Math.min(z.hp, 0);
+    else if (c === 'sniper' && capstone(state.upgrades, 'sniper')) {
       // ★ head shot (level-3 sniper): half his hits on anything but the big ones kill outright
       if (z.kind !== 'brute' && z.kind !== 'titan' && rng.next() < 0.5) z.hp = Math.min(z.hp, 0);
     } else if (c === 'rifle' && capstone(state.upgrades, 'rifle')) {
@@ -787,6 +798,8 @@ export function actSoldier(world: World, h: Human) {
       if (Math.hypot(p.x - h.x, p.y - h.y) < TILE * 1.2) {
         h.meds--;
         p.hp = Math.min(1, p.hp + 0.5 + statsOf(world, h).healBonus);
+        // field medical kit: the men round the one being treated are patched up too
+        if (gear(state, 'medkit')) for (const o of soldiers(state)) if (o !== p && o.hp < 1 && Math.abs(o.x - p.x) <= 2 * TILE && Math.abs(o.y - p.y) <= 2 * TILE) o.hp = Math.min(1, o.hp + 0.2);
         log(world, { type: 'treat', level: 'minor', who: h.name, x: h.x, y: h.y, data: { to: p.name } });
         h.action = 'idle';
       }

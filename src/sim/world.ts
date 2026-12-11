@@ -155,6 +155,7 @@ export interface Zombie {
   /** a decoy tower is calling it: where, and until when */
   lx?: number;
   ly?: number;
+  stunUntil?: number; // pinned by a precision shot: does not move until this tick
   shockUntil?: number; // caught by an arc rifle: half speed until this tick
   lureUntil?: number;
   near?: number; // heading for the living this tick (others nearby fall in behind)
@@ -176,6 +177,7 @@ export interface PendingDrop {
   y: number;
   what: 'soldier' | 'base' | Need;
   cls?: SoldierClass;
+  elite?: boolean; // lands already re-equipped (field upgrade fusion 'legion')
   place?: number; // for 'base'
 }
 
@@ -763,6 +765,8 @@ export function promoteToSoldier(world: World, h: Human, cls: SoldierClass) {
   h.busy = 0;
   state.roster.push({ id: h.id, name: h.name, cls, kills: 0, rescues: 0, landed: state.tick, died: -1 });
   log(world, { type: 'trained', level: 'major', who: h.name, x: h.x, y: h.y, data: { cls } });
+  // (conscription order: the old hands teach them — they come out with their first stripe)
+  if (gear(state, 'conscript')) h.vet = (h.vet ?? 0) + 30;
 }
 
 export function addSoldier(world: World, x: number, y: number, cls: SoldierClass): Human {
@@ -994,6 +998,14 @@ export const statsOf = (world: World, h: Human) => {
   if (hasTech(world, 'powder')) st.hit += 0.05;
   st.hit += 0.02 * (world.state.base?.arms ?? 0);
   if (h.kind === 'soldier' && fused(world.state, 'eagle') && towerAt(world, h)) (st.hit += 0.3), (st.damage += 1);
+  if (h.kind === 'soldier') {
+    // equipment for one kind of soldier each
+    const c = h.cls ?? 'rifle';
+    const mk = gear(world.state, 'medkit'), mm = gear(world.state, 'marksman'), sh = gear(world.state, 'shield');
+    if (c === 'medic' && mk) (st.healBonus += 0.15 * mk), (st.meds += mk);
+    if (c === 'sniper' && mm) (st.range += 0.5 * mm * TILE), (st.damage += mm);
+    if (c === 'warrior' && sh) st.armor = Math.min(0.85, st.armor + 0.06 * sh);
+  }
   if (h.kind === 'soldier' && world.state.boons) {
     // field upgrades picked in this run
     st.hit += 0.04 * boon(world.state, 'aim');
@@ -1508,6 +1520,16 @@ export function step(world: World): void {
     if (state.tick % 30 === 19) reequip(world);
     if (state.tick % 30 === 23) boonTick(world);
     if (state.fusions?.length && state.tick % 10 === 8) fusionTick(world);
+    // field medical kit: every medic patches up the men within two tiles as he goes (late on, nobody waits for a medic
+    // to walk over — they mend at the base — so the kit works where the medics are, not only when one is called)
+    const mk = gear(state, 'medkit');
+    if (mk && state.tick % 10 === 3) {
+      const sol = soldiers(state);
+      for (const m of sol) {
+        if (m.cls !== 'medic' || m.hp <= 0) continue;
+        for (const o of sol) if (o.hp > 0 && o.hp < 1 && Math.abs(o.x - m.x) <= 2 * TILE && Math.abs(o.y - m.y) <= 2 * TILE) o.hp = Math.min(1, o.hp + 0.003 * mk);
+      }
+    }
     if (state.boons?.mend && state.tick % 10 === 6) for (const h of soldiers(state)) if (h.hp < 1 && h.hp > 0 && insideBase(world, h.x, h.y)) h.hp = Math.min(1, h.hp + 0.002 * state.boons.mend);
   }
 
@@ -1640,7 +1662,11 @@ function landDrops(world: World) {
   if (!landing.length) return;
   state.drops = state.drops.filter((d) => d.at > state.tick);
   for (const d of landing) {
-    if (d.what === 'soldier') addSoldier(world, d.x, d.y, d.cls ?? 'rifle');
+    if (d.what === 'soldier') {
+      const n = state.humans.length;
+      addSoldier(world, d.x, d.y, d.cls ?? 'rifle');
+      if (d.elite && state.humans.length > n) state.humans[state.humans.length - 1].elite = true;
+    }
     else if (d.what === 'base') buildBase(world, d.place!, undefined, true);
     else {
       state.crates.push({ id: state.nextId++, x: d.x, y: d.y, need: d.what, units: CRATE_UNITS });
@@ -2052,6 +2078,7 @@ function actZombie(world: World, z: Zombie) {
   const { state, map, rng, flow } = world;
   if (z.hp <= 0) return;
   const stats = ZOMBIES[z.kind];
+  if ((z.stunUntil ?? 0) > state.tick) return; // pinned by a precision shot
   const speed = stats.speed * (hasSpecial(world, 'tesla') && nearTower(world, z.x, z.y) ? 0.5 : 1) * ((z.shockUntil ?? 0) > state.tick ? 0.5 : 1);
   if (z.atkCd > 0) z.atkCd--;
 
@@ -2091,7 +2118,7 @@ function actZombie(world: World, z: Zombie) {
         const dx = o.x - z.x, dy = o.y - z.y;
         if (dx > 64 || dx < -64 || dy > 64 || dy < -64) continue;
         const d = Math.hypot(dx, dy);
-        if (d <= tauntReach(o) && d < bd) (bd = d), (best = o);
+        if (d <= tauntReach(o) + 0.5 * TILE * gear(state, 'shield') && d < bd) (bd = d), (best = o);
       }
       if (best) (target = best), (td = bd), (drawnTo = true);
     }
@@ -2128,7 +2155,7 @@ function actZombie(world: World, z: Zombie) {
       const onTower = target.kind === 'soldier' && towerAt(world, target);
       const towerCut = onTower ? (onTower.nest ? 0 : 0.5 * (1 - 0.1 * perk(state.perks, 'lookout'))) : target.kind === 'soldier' && onRampart(world, target) ? 0.5 : 1; // a rooftop nest is out of reach; the rampart halves it
       const braced = target.kind === 'soldier' && target.action === 'alarm' ? 1 - 0.12 * perk(state.perks, 'defence') : 1;
-      const plated = (target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) * (1 - 0.08 * boon(state, 'hide')) : 1) * (holdingGap(world, target) ? (target.elite && target.eliteKind !== 'axe' ? 0.35 : 0.5) : 1) * (fused(state, 'mountain') && target.kind === 'soldier' && (onRampart(world, target) || holdingGap(world, target)) ? 0.5 : 1);
+      const plated = (target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) * (1 - 0.08 * boon(state, 'hide')) : 1) * (holdingGap(world, target) ? (target.elite && target.eliteKind !== 'axe' ? 0.35 : 0.5) : 1) * (fused(state, 'mountain') && target.kind === 'soldier' && (onRampart(world, target) || holdingGap(world, target)) ? 0.5 : 1) * (fused(state, 'bulwark') && target.cls === 'warrior' ? 0.3 : 1);
       target.hp -= bite * towerCut * braced * (1 - armor) * plated * waveMight(state);
       z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
     }

@@ -657,7 +657,7 @@ export function baseTick(world: World) {
       base.fed = true;
     } else base.fed = false;
   }
-  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.15 * perk(state.perks, 'produce')) * (1 + 0.1 * boon(state, 'harvest')) * crowdFactor(world, civs.length);
+  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.15 * perk(state.perks, 'produce')) * (1 + 0.1 * boon(state, 'harvest')) * (1 + 0.08 * gear(state, 'logistics')) * crowdFactor(world, civs.length);
 
   // production by workers on the land. Builders only make materials while they have
   // nothing to build (they are off building walls otherwise — see world.ts actCivilian).
@@ -755,9 +755,9 @@ export function baseTick(world: World) {
 /** Soldiers the base wants for the land it holds. */
 const civCount = (world: World) => world.state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
 /** Soldiers the base wants: 2 per block + 1, and one more for every 10 people it shelters. */
-export const soldiersWanted = (world: World) => 2 * (world.state.base?.places?.length ?? 1) + 1 + Math.floor(civCount(world) / 10);
+export const soldiersWanted = (world: World) => Math.round((2 * (world.state.base?.places?.length ?? 1) + 1 + Math.floor(civCount(world) / 10)) * (1 + 0.1 * gear(world.state, 'conscript')));
 /** Militia alive at once: one per block the base holds, plus one per 10 people sheltered (player orders included). */
-export const militiaCap = (world: World) => (world.state.base?.places?.length ?? 1) + Math.floor(civCount(world) / 10);
+export const militiaCap = (world: World) => Math.round(((world.state.base?.places?.length ?? 1) + Math.floor(civCount(world) / 10)) * (1 + 0.1 * gear(world.state, 'conscript')));
 
 function finishTraining(world: World) {
   const { state } = world;
@@ -803,7 +803,7 @@ function trainMilitia(world: World) {
   base.materials! -= TRAIN_COST.materials;
   if (ordered) base.trainOrders! -= 1;
   pick.job = 'train';
-  pick.trainDone = state.tick + (skillOf(pick) === 'guard' ? TRAIN_TICKS_GUARD : TRAIN_TICKS);
+  pick.trainDone = state.tick + (skillOf(pick) === 'guard' ? TRAIN_TICKS_GUARD : TRAIN_TICKS) * (gear(state, 'logistics') ? 0.5 : 1);
   pick.targetId = -1;
   log(world, { type: 'train', level: 'major', who: pick.name, x: pick.x, y: pick.y, data: { skill: skillOf(pick), player: ordered ? 1 : 0 } });
 

@@ -1481,7 +1481,15 @@ export function step(world: World): void {
   rebuildWalls(world);
 
   if (state.tick % 5 === 0) {
-    world.flow.build(state.humans.map((h) => tileIndex(map, h.x, h.y)));
+    // (what draws the dead: everyone but the snipers on rooftop posts, whom they cannot get at)
+    const up = roofPosts(world);
+    const src: number[] = [];
+    for (const h of state.humans) {
+      const t = tileIndex(map, h.x, h.y);
+      if (up && h.kind === 'soldier' && h.inside === undefined && up.has(t)) continue;
+      src.push(t);
+    }
+    world.flow.build(src);
   }
 
   // layer 2: squads re-form every 30 ticks, leaders hand out roles every 10
@@ -1624,14 +1632,26 @@ export function nearestZombie(world: World, x: number, y: number) {
 }
 let hx = new Float64Array(512), hy = new Float64Array(512), hRef: Human[] = [], hN = 0, hSrc: Human[] | null = null, hLen = -1, hTick = -1;
 /** People out on the street (indoors ones are out of the dead's reach), as they stand when the dead start acting. */
+/** Tiles of the rooftop sniper posts (null when the base has none). */
+function roofPosts(world: World): Set<number> | null {
+  const ts = world.state.base?.towers;
+  if (!ts?.length) return null;
+  let s: Set<number> | null = null;
+  for (const t of ts) if (t.nest) (s ??= new Set()).add(t.tile);
+  return s;
+}
 function snapHumans(world: World) {
   const hs = world.state.humans;
   if (hSrc === hs && hLen === hs.length && hTick === world.state.tick) return;
   if (hs.length > hx.length) (hx = new Float64Array(hs.length * 2)), (hy = new Float64Array(hs.length * 2));
   hN = 0;
   hRef.length = 0;
+  // (a sniper up on a rooftop post is out of the dead's reach, so they do not go for him: they used to stand
+  // under the post in their hundreds, biting at nothing, and never moved on to the door or anyone else)
+  const up = roofPosts(world);
   for (const h of hs) {
     if (h.inside !== undefined) continue;
+    if (up && h.kind === 'soldier' && up.has(tileIndex(world.map, h.x, h.y))) continue;
     (hx[hN] = h.x), (hy[hN] = h.y);
     hRef.push(h);
     hN++;

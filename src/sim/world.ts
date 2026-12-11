@@ -164,6 +164,7 @@ export interface Zombie {
   stunUntil?: number;
   sweptAt?: number; // (the beam's sweep that last hit it: once per sweep)
   acidUntil?: number; // marked by acid rounds (bio doctrine): +1 from every hit, poisoned, slowed
+  spores?: number; // bio doctrine: how many spores it carries (they grow, eat it, and spread when it is hit or dies)
   acidBy?: number; // pinned by a precision shot: does not move until this tick
   shockUntil?: number; // caught by an arc rifle: half speed until this tick
   lureUntil?: number;

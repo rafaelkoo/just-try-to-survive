@@ -28,36 +28,36 @@ export interface Doctrine {
 }
 export const DOCTRINES: Doctrine[] = [
   {
-    id: 'tech', label: '🔬 科技基地', color: '#38d6f5', res: '⚡ 電力', mode: 'pierce', modeLabel: '🎯 穿透射擊',
-    modeDesc: '打死一隻之後，剩低嘅傷害穿去背後下一隻',
+    id: 'tech', label: '🔬 科技基地', color: '#38d6f5', res: '⚡ 電力', mode: 'pierce', modeLabel: '🎯 貫穿光束',
+    modeDesc: '全軍（同炮台）改用光束槍：射得快兩成（每級再快 2%）；每一槍穿透成條射線，線上嘅喪屍全部捱足傷害；被射中嘅會麻痹：行慢一半，15% 定身（每級 +1%）',
     pair: 'fire',
     facilities: ['🛸 自動無人機：自己修受損嘅路障', '📡 EMP 塔：震退貼牆嘅喪屍，慢佢哋一陣', '🛰 軌道光束：每 10 個鐘向牆外最密嗰堆轟一次'],
-    skill: { label: '⚡ 粒子光束掃射', desc: '主據點射出一道高能光束，向最密嗰邊掃一個大弧，光束掃過嘅喪屍全部重創', cost: 20, cd: 720 },
+    skill: { label: '⚡ 粒子光束掃射', desc: '據點正中射出一道高能光束，轉足一圈掃過成條城牆外面，掃中嘅喪屍全部重創', cost: 20, cd: 720 },
   },
   {
     id: 'magic', label: '🧿 玄學異能基地', color: '#c060ff', res: '📜 符紙', mode: 'chain', modeLabel: '⚡ 電弧連鎖',
-    modeDesc: '打中之後電弧跳去身邊 2 隻（5 級 3 隻、9 級 4 隻），各補 1 傷',
+    modeDesc: '打中之後電弧一路跳落去：3 隻起（每 2 級多 1 隻），每跳都係全傷害，3 格內搵下一隻',
     pair: 'sustain',
     facilities: ['☯ 八卦結界：牆外 2.5 格內嘅喪屍慢一半兼持續灼傷', '⚡ 引雷祭壇：每 1.5 個鐘劈最近牆嘅 5 隻', '☠ 控屍符陣：殺死嘅大隻喪屍有機會起身做我方屍兵'],
-    skill: { label: '🌩 天雷', desc: '全城最硬嘅 30 隻喪屍各捱 8 點雷擊', cost: 15, cd: 600 },
+    skill: { label: '🌩 天雷', desc: '牆外 8 個方位輪流揀最硬嘅喪屍，共 30 隻各捱 8 點雷擊', cost: 15, cd: 600 },
   },
   {
-    id: 'bio', label: '☣️ 生化毒氣基地', color: '#4cff50', res: '☣ 毒劑', mode: 'acid', modeLabel: '☣️ 酸蝕脆弱',
-    modeDesc: '打中嘅喪屍標記酸蝕：受傷 +1、持續扣血、行慢三成',
+    id: 'bio', label: '☣️ 生化毒氣基地', color: '#4cff50', res: '☣ 毒劑', mode: 'acid', modeLabel: '🦠 孢子傳染',
+    modeDesc: '打中就種孢子：孢子會自己生多、持續蝕血、令佢行慢；打中帶孢子嘅會傳去隔籬，死嗰陣爆開傳晒成堆',
     pair: 'melee',
-    facilities: ['☣ 毒氣擴散器：牆外 4 格內嘅喪屍持續中毒', '🧪 抗體過濾站：據點入面嘅兵持續回血', '🦠 腐化：中毒嘅喪屍死嗰陣爆開，毒埋身邊'],
-    skill: { label: '☁ 毒霧彈', desc: '向最密嗰堆放一團 5 格毒霧，維持 5 個鐘', cost: 15, cd: 600 },
+    facilities: ['☣ 毒氣擴散器：牆外 4 格內嘅喪屍種孢子', '🧪 抗體過濾站：據點入面嘅兵持續回血', '🦠 腐化：孢子爆開範圍大六成、傷害加倍'],
+    skill: { label: '☁ 毒霧彈', desc: '四個方位最密嗰堆各放一團 5 格毒霧，維持 5 個鐘，入面嘅全部種孢子', cost: 15, cd: 600 },
   },
   {
     id: 'fire', label: '🔥 焦土火海基地', color: '#ff8c38', res: '🛢 火油', mode: 'burst', modeLabel: '🔥 火焰兵團',
     modeDesc: '狙擊手以外全軍用火焰噴射器（燒晒一片、地面著火，用火油）；冇油就用步槍，越射越快',
     pair: 'fortress',
     facilities: ['🔥 燃油火牆壕溝：抓牆嘅喪屍每下捱 2 點，牆腳著火', '💣 凝固汽油迫擊炮：每 5 個鐘轟最密嗰堆，留低火海', '🌋 焦土：所有火燒耐一倍'],
-    skill: { label: '🔥 火海', desc: '成條城牆外面即刻燒起火', cost: 20, cd: 720 },
+    skill: { label: '🔥 火海', desc: '成條城牆外面平均燒起火（最多 60 處）', cost: 20, cd: 720 },
   },
   {
-    id: 'stealth', label: '🌑 暗影潛行基地', color: '#818cf8', res: '', mode: 'crit', modeLabel: '🌑 集火暴擊',
-    modeDesc: '打大隻佬或者滿血嘅喪屍 ×2 傷害（5 級 ×2.5）',
+    id: 'stealth', label: '🌑 暗影潛行基地', color: '#818cf8', res: '', mode: 'crit', modeLabel: '🌑 暗殺暴擊',
+    modeDesc: '打大隻佬或者滿血嘅一定暴擊，其他 25% 機會暴擊；暴擊 ×3（5 級 ×3.5）；暴擊殺死即刻再開一槍',
     pair: 'ranged',
     facilities: ['🌑 熄燈靜默：夜晚據點嘅聲傳得近好多', '🔇 紅外線消音：開槍唔會引喪屍', '🌙 夜鷹：夜晚命中 +15%'],
     skill: { label: '💨 煙幕', desc: '4 個鐘內喪屍追唔到據點嘅聲', cost: 0, cd: 720 },
@@ -101,16 +101,21 @@ export function chooseDoctrine(world: World, id: DoctrineId) {
 }
 
 // ── the way the army deals damage ──
+/** Whether the last hitBonus was a crit (stealth: a crit that kills fires again at once). */
+let critNow = false;
 /** Extra damage on this hit from the doctrine (acid marks, crits). */
 export function hitBonus(world: World, z: Zombie, dmg: number): number {
   const s = world.state;
+  critNow = false;
   if (!s.doctrine) return 0;
   let extra = 0;
   if (s.doctrine === 'bio' && (z.acidUntil ?? 0) > s.tick) extra += 1;
   if (s.doctrine === 'stealth') {
+    // an assassin's shot: sure on the big ones and on anything not yet touched, a quarter of the time otherwise (more
+    // at night with the night hawk); a crit does three times the damage (3.5 from level 5)
     const big = z.kind === 'brute' || z.kind === 'titan' || z.kind === 'armored' || z.kind === 'charger';
-    const night = isNightNow(s);
-    if (big || z.hp >= ZOMBIES[z.kind].hp || (facility(s, 'stealth', 2) && night && world.rng.next() < 0.2)) extra += dmg * (docLevel(s) >= 5 ? 1.5 : 1);
+    const odds = 0.25 + (facility(s, 'stealth', 2) && isNightNow(s) ? 0.15 : 0);
+    if (big || z.hp >= ZOMBIES[z.kind].hp || world.rng.next() < odds) { extra += dmg * (docLevel(s) >= 5 ? 2.5 : 2); critNow = true; }
   }
   return extra;
 }
@@ -119,44 +124,86 @@ const isNightNow = (s: WorldState) => {
   return m >= 20 * 60 || m < 5 * 60;
 };
 /** After a hit landed (damage already taken off): what the doctrine adds — pierce, chain, acid, extra burst shot. */
-export function afterHit(world: World, shooter: { id: number; x: number; y: number; streak?: number }, z: Zombie, _dmg: number, range: number) {
+export function afterHit(world: World, shooter: { id: number; x: number; y: number; streak?: number }, z: Zombie, dmg: number, range: number) {
   const s = world.state;
   const d = s.doctrine;
   if (!d) return;
   const lv = docLevel(s);
   if (d === 'tech') {
-    // what was left over goes on into the next one behind it
-    if (z.hp < 0) {
-      let left = -z.hp * (1 + 0.05 * lv);
-      for (const o of zombiesOnLine(world, shooter.x, shooter.y, z.x, z.y, range + TILE, 0.45 * TILE)) {
-        if (o === z || left <= 0) continue;
-        const had = o.hp;
-        o.hp -= left;
-        if (o.lastHitBy < 0 || o.hp <= 0) o.lastHitBy = shooter.id;
-        left -= had;
-      }
-    }
-  } else if (d === 'magic') {
-    const n = 2 + (lv >= 5 ? 1 : 0) + (lv >= 9 ? 1 : 0);
-    let k = 0;
-    for (const o of zombiesWithin(world, z.x, z.y, 2 * TILE)) {
-      if (o === z || k >= n) continue;
-      o.hp -= 1;
+    // a beam, not a bullet: everything on the line out to the gun's reach takes the full hit
+    const dd = Math.hypot(z.x - shooter.x, z.y - shooter.y) || 1;
+    const reach = Math.max(range, dd) + TILE;
+    const ex = shooter.x + ((z.x - shooter.x) / dd) * reach, ey = shooter.y + ((z.y - shooter.y) / dd) * reach;
+    const hit = dmg * (1 + 0.05 * lv);
+    // and it numbs: everything the beam touches is slowed for 2 s, and 15% of them (+1% a level) locked solid for 2.5 s
+    // (giants are only slowed)
+    const numb = (o: Zombie) => {
+      o.shockUntil = Math.max(o.shockUntil ?? 0, s.tick + 20);
+      if (o.kind !== 'titan' && world.rng.next() < 0.15 + 0.01 * lv) o.stunUntil = Math.max(o.stunUntil ?? 0, s.tick + 25);
+    };
+    numb(z);
+    for (const o of zombiesOnLine(world, shooter.x, shooter.y, ex, ey, reach, 0.45 * TILE)) {
+      if (o === z) continue;
+      o.hp -= hit;
       if (o.lastHitBy < 0 || o.hp <= 0) o.lastHitBy = shooter.id;
-      world.fx.shots.push({ x1: z.x, y1: z.y, x2: o.x, y2: o.y, t: s.tick, beam: 'arc' });
-      k++;
+      numb(o);
+    }
+    world.fx.shots.push({ x1: z.x, y1: z.y, x2: ex, y2: ey, t: s.tick, beam: 'pierce' });
+  } else if (d === 'magic') {
+    // the arc runs on from one to the next nearest it has not touched, full damage each time
+    const n = 3 + Math.floor(lv / 2);
+    const done = new Set<Zombie>([z]);
+    let at = z;
+    for (let k = 0; k < n; k++) {
+      let next: Zombie | undefined, best = Infinity;
+      for (const o of zombiesWithin(world, at.x, at.y, 3 * TILE)) {
+        if (done.has(o)) continue;
+        const q = (o.x - at.x) ** 2 + (o.y - at.y) ** 2;
+        if (q < best) (best = q), (next = o);
+      }
+      if (!next) break;
+      done.add(next);
+      next.hp -= dmg;
+      if (next.lastHitBy < 0 || next.hp <= 0) next.lastHitBy = shooter.id;
+      world.fx.shots.push({ x1: at.x, y1: at.y, x2: next.x, y2: next.y, t: s.tick, beam: 'arc' });
+      at = next;
     }
   } else if (d === 'fire') {
     // incendiary rounds: now and then a hit sets the ground under the target alight
     if (world.rng.next() < 0.06) lightFire(world, z.x, z.y, 30 * (facility(s, 'fire', 2) ? 2 : 1), shooter.id);
   } else if (d === 'bio') {
-    z.acidUntil = s.tick + 160;
+    // spores: one more on every hit; hitting one that already carries them shakes some onto the nearest clean one
+    const had = (z.acidUntil ?? 0) > s.tick ? z.spores ?? 0 : 0;
+    infect(world, z, had + 1);
     z.acidBy = shooter.id;
+    if (had > 0) {
+      let near: Zombie | undefined, best = Infinity;
+      for (const o of zombiesWithin(world, z.x, z.y, 1.5 * TILE)) {
+        if (o === z || (o.acidUntil ?? 0) > s.tick) continue;
+        const q = (o.x - z.x) ** 2 + (o.y - z.y) ** 2;
+        if (q < best) (best = q), (near = o);
+      }
+      if (near) infect(world, near, Math.ceil(had / 2));
+    }
+  } else if (d === 'stealth') {
+    // a crit that kills: the shooter has the next one lined up already
+    if (critNow && z.hp <= 0 && 'shootCd' in shooter) (shooter as { shootCd: number }).shootCd = 0;
   }
+}
+/** Bio doctrine: spores on a zombie (at least `n`, up to 10 + the doctrine level), for 400 ticks from now. */
+export const SPORE_TICKS = 400;
+export function infect(world: World, z: Zombie, n: number) {
+  const s = world.state;
+  const cap = 10 + docLevel(s);
+  const had = (z.acidUntil ?? 0) > s.tick ? z.spores ?? 0 : 0;
+  z.spores = Math.min(cap, Math.max(had, n));
+  z.acidUntil = s.tick + SPORE_TICKS;
 }
 /** Burst ramp (fire doctrine): firing again soon after the last shot comes round faster, and every 4th shot is doubled. */
 export function burstCooldown(world: World, h: { lastShot?: number; streak?: number }, cd: number): { cd: number; extra: boolean } {
   const s = world.state;
+  // tech: beam rifles cycle faster — 20% at level 1, 2% more each level (38% at level 10)
+  if (s.doctrine === 'tech') return { cd: Math.max(2, Math.round(cd * (0.8 - 0.02 * (docLevel(s) - 1)))), extra: false };
   if (s.doctrine !== 'fire') return { cd, extra: false };
   const soon = h.lastShot !== undefined && s.tick - h.lastShot <= cd * 2 + 2;
   h.streak = soon ? Math.min(5, (h.streak ?? 0) + 1) : 0;
@@ -249,11 +296,17 @@ export function doctrineTick(world: World) {
   } else if (d === 'bio') {
     if (T % 30 === 0) {
       const ring = nearWall(4 * TILE);
-      if (ring.size && (s.tick % 60 !== 0 || spend(s, 1))) for (const z of ring) (z.acidUntil = s.tick + 40), hurt(z, 1);
+      if (ring.size && (s.tick % 60 !== 0 || spend(s, 1))) for (const z of ring) infect(world, z, 1);
     }
     if (facility(s, 'bio', 1)) for (const h of soldiers(s)) if (h.hp > 0 && h.hp < 1 && insideBase(world, h.x, h.y)) h.hp = Math.min(1, h.hp + 0.003);
     // acid doing its work, and the clouds of the gas shell
-    if (T % 40 === 0) for (const z of s.zombies) if ((z.acidUntil ?? 0) > s.tick) hurt(z, 1);
+    // spores: every 10 ticks they eat 0.15 a spore (more with the doctrine's level), and every 60 they grow by one
+    const eat = 0.15 * (1 + 0.1 * (docLevel(s) - 1)), cap = 10 + docLevel(s);
+    for (const z of s.zombies) {
+      if ((z.acidUntil ?? 0) <= s.tick || !z.spores) continue;
+      hurt(z, eat * z.spores);
+      if (T % 60 === 0) z.spores = Math.min(cap, z.spores + 1);
+    }
   } else if (d === 'fire') {
     if (facility(s, 'fire', 1) && T % 300 === 0) {
       const t = densest();
@@ -267,7 +320,7 @@ export function doctrineTick(world: World) {
   // the gas shell's clouds (bio skill)
   if (s.gas?.length) {
     s.gas = s.gas.filter((g) => g.until > s.tick);
-    for (const g of s.gas) for (const z of zombiesWithin(world, g.x, g.y, 5 * TILE)) (z.acidUntil = s.tick + 40), hurt(z, 1);
+    for (const g of s.gas) for (const z of zombiesWithin(world, g.x, g.y, 5 * TILE)) (infect(world, z, 3), hurt(z, 1));
   }
   if (world.fx.bolts && world.fx.bolts.length > 60) world.fx.bolts.splice(0, world.fx.bolts.length - 60);
   // the dead raised by the talisman wither away
@@ -292,11 +345,20 @@ export function raiseThrall(world: World, z: Zombie) {
   h.name = '屍兵';
   say(world, h, ['……']);
 }
-/** Bio doctrine, level 5: one that dies under acid bursts and poisons those round it. */
+/** Bio doctrine: one that dies carrying spores bursts — everything within 2.5 tiles (4 with corruption, level 5) takes
+ *  the spores it carried (twice that with corruption) and catches three quarters of them. */
 export function acidBurst(world: World, z: Zombie) {
   const s = world.state;
-  if (!facility(s, 'bio', 2) || (z.acidUntil ?? 0) <= s.tick) return;
-  for (const o of zombiesWithin(world, z.x, z.y, TILE)) if (o !== z) (o.hp -= 2), (o.acidUntil = s.tick + 80), o.lastHitBy < 0 && (o.lastHitBy = -2);
+  if ((z.acidUntil ?? 0) <= s.tick || !z.spores) return;
+  const rot = facility(s, 'bio', 2);
+  const n = z.spores;
+  for (const o of zombiesWithin(world, z.x, z.y, (rot ? 4 : 2.5) * TILE)) {
+    if (o === z || o.hp <= 0) continue;
+    o.hp -= n * (rot ? 0.5 : 0.25);
+    if (o.lastHitBy < 0) o.lastHitBy = -2;
+    infect(world, o, Math.ceil(n * 0.75));
+  }
+  if (n >= 6 && world.rng.next() < 0.3) world.fx.blasts.push({ x: z.x, y: z.y, t: s.tick });
 }
 /** Stealth doctrine: how far the zone's din carries (at night, level 1: far less). */
 export const dinFactor = (s: WorldState) => (s.doctrine === 'stealth' && (isNightNow(s) || (s.smokeUntil ?? 0) > s.tick) ? 0.4 : 1) * ((s.smokeUntil ?? 0) > s.tick ? 0 : 1);

@@ -49,6 +49,7 @@ import {
 } from './sim/world';
 import { LogEvent } from './sim/log';
 import { Renderer, SKINS, SKIN_COST } from './render/renderer';
+import { MAP_THUMB, EMBLEM, BANNER, art } from './ui/art';
 import { SPECIALS, fortressOn, specialProblem, buySpecial, rampartsLeft, rampartsOrdered, orderRamparts, reinforceCost, reinforceProblem, callReinforcement } from './sim/fortress';
 import { tileIndex } from './sim/nav';
 import { CameraController } from './ui/camera';
@@ -1012,6 +1013,7 @@ function showEvent() {
     updateTopbar();
     checkNewLog();
   };
+  const crest = ev.kind === 'airdrop' || ev.kind === 'merc' ? EMBLEM.army : ev.kind === 'distress' || ev.kind === 'scientist' || ev.kind === 'refugees' ? EMBLEM.medic : '';
   hud.sheet(
     title,
     text,
@@ -1028,7 +1030,7 @@ function showEvent() {
         },
       },
     ],
-    undefined,
+    crest ? art(crest, 'crest') : undefined,
     () => {
       menuOpen = false; // closed without answering: the commander settles it in a few hours
     },
@@ -1163,6 +1165,7 @@ function openBase(back: () => void) {
   {
     const on = fortressOn(s);
     const fz = section(`⭐ 要塞　防守點數 ${Math.floor(b.points ?? 0)}`);
+    fz.prepend(art(EMBLEM.engineer, 'crest small'));
     if (!on) fz.append(el('div', 'line muted', '佔晒成區（夠數嘅大廈）、或者贏咗之後揀「繼續守落去」，攻防戰就開始：打退喪屍有防守點數（每 100 隻行屍 1 點、每 10 隻大隻佬 1 點、每朝仲守得住 +5），可以換哨塔 / 圍牆 / 炮台嘅特殊升級；仲可以用木同磚將路障改建做城牆，畀士兵上牆守。'));
     else {
       // the rampart: built by the builders, piece by piece, in wood and brick
@@ -1672,11 +1675,18 @@ function showHelp(after: () => void) {
 function newRun() {
   const maps = [...availableMaps(meta), 'real' as MapKind];
   menuOpen = true;
-  hud.sheet(
-    '揀地圖',
-    maps.map((k) => `${MAP_LABEL[k]}：${MAP_DESC[k]}`).join('\n'),
-    maps.map((k, i) => ({ label: MAP_LABEL[k], primary: i === 0, onClick: () => (k === 'real' ? void openRealPicker() : void startRun(k)) })),
-  );
+  const box = el('div', 'mapcards');
+  for (const k of maps) {
+    const card = el('button', 'mapcard');
+    card.append(art(MAP_THUMB[k], 'thumb'), el('b', undefined, MAP_LABEL[k]), el('span', 'muted', MAP_DESC[k]));
+    card.onclick = () => {
+      card.closest('.sheet')?.remove();
+      if (k === 'real') void openRealPicker();
+      else void startRun(k);
+    };
+    box.append(card);
+  }
+  hud.sheet('揀地圖', '', [], box);
 }
 
 /** Real-city map: presets, a place name to search, or a map downloaded before. */
@@ -1790,6 +1800,14 @@ function openCampaign() {
   const svg = mk('svg', { viewBox: `0 0 ${VW} ${VH}` });
   svg.style.width = `${VW * campZoom}px`;
   svg.style.height = `${VH * campZoom}px`;
+  // Victoria Harbour, between Tsim Sha Tsui's row and the Island line's
+  {
+    const y0 = Y(21.1), y1 = Y(22.3);
+    svg.append(mk('path', { d: `M0,${y0} Q${VW * 0.26},${y0 - 9} ${VW * 0.5},${y0} T${VW},${y0 - 6} L${VW},${y1 - 2} Q${VW * 0.72},${y1 + 6} ${VW * 0.5},${y1} T0,${y1 + 3} Z`, fill: '#0f2538', 'fill-opacity': 0.82 }));
+    const sea = mk('text', { x: VW - 12, y: (y0 + y1) / 2 + 3, 'text-anchor': 'end', class: 'sea' });
+    sea.textContent = '維 多 利 亞 港';
+    svg.append(sea);
+  }
   const seen = new Map<string, number>();
   for (const [a, b, li, straightFirst] of LINKS) {
     const key = `${Math.min(a, b)}-${Math.max(a, b)}`;
@@ -2051,6 +2069,13 @@ function startScreen(hasSave: boolean, savedText: string) {
         { label: '❔ 點樣玩', onClick: () => showHelp(() => startScreen(hasSave, savedText)) },
       ];
   hud.sheet('Just Try to Survive', `你嘅兵會自己生存。你做指揮官：空投支援、定優先次序。\n一隻手指拖動，兩隻手指縮放。\n版本：${__BUILD__}`, buttons);
+  // title banner in place of the plain heading
+  const card = document.querySelector('.sheet .card');
+  const h = card?.querySelector('h1');
+  if (card && h) {
+    h.classList.add('sr');
+    card.prepend(art(BANNER, 'banner'));
+  }
 }
 
 // ── lifecycle: pause + save when the app is hidden (landing, locking the phone) ──

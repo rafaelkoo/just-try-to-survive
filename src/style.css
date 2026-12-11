@@ -341,3 +341,18 @@ html, body {
 /* a log shown as part of a longer sheet scrolls with the sheet, not inside its own box */
 .loglist.flat { max-height: none; overflow: visible; }
 .loglist p { overflow-wrap: anywhere; }
+
+/* art from the art folder: title banner, map cards, emblems */
+.sheet .card .banner { margin: -6px -6px 10px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.sheet .card .banner svg { display: block; width: 100%; height: auto; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.mapcards { display: grid; gap: 10px; margin-top: 6px; }
+.mapcard { display: grid; gap: 4px; padding: 0 0 10px; text-align: left; color: var(--text); background: rgba(255,255,255,0.03); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font: inherit; cursor: pointer; }
+.mapcard:active { border-color: var(--line-hi); }
+.mapcard .thumb svg { display: block; width: 100%; height: auto; }
+.mapcard b { padding: 4px 12px 0; font-size: 15px; }
+.mapcard span { padding: 0 12px; font-size: 12.5px; line-height: 1.4; }
+.crest { width: 56px; height: 56px; margin: 2px auto 8px; }
+.crest svg { display: block; width: 100%; height: 100%; }
+.crest.small { width: 34px; height: 34px; margin: 0 0 4px; }
+.cmap text.sea { font-size: 9px; font-weight: 500; fill: #3b6e94; stroke: none; letter-spacing: 2px; }

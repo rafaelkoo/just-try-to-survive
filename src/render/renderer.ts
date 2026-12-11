@@ -129,6 +129,8 @@ export class Renderer {
   private bridges: Rect[] = [];
   private bridgeTile = new Uint8Array(0);
   private lanes: { v: number[]; h: number[] } = { v: [], h: [] };
+  // open country round the town: patches of scrub / dry earth, rocks and scrub trees, scattered once per map
+  private wild: { patches: [number, number, number, number][]; rocks: [number, number, number][]; trees: [number, number, number][] } = { patches: [], rocks: [], trees: [] };
 
   // renderer-side effects
   private angles = new Map<number, number>();
@@ -239,6 +241,36 @@ export class Renderer {
     if (map.kind !== 'real') {
       for (let k = 0; k * BLOCK < map.w; k++) this.lanes.v.push((k * BLOCK + 1) * TILE);
       for (let k = 0; k * BLOCK < map.h; k++) this.lanes.h.push((k * BLOCK + 1) * TILE);
+    }
+    // the country outside the town (its own dice, so the town's look does not change)
+    this.wild = { patches: [], rocks: [], trees: [] };
+    if (map.city) {
+      const wr = new Rng(map.w * 4099 + map.h * 131 + 7);
+      const c = map.city;
+      const MWp = map.w * TILE, MHp = map.h * TILE;
+      const X0 = c.x0 * TILE, Y0 = c.y0 * TILE, X1 = c.x1 * TILE, Y1 = c.y1 * TILE;
+      const area = map.w * map.h - (c.x1 - c.x0) * (c.y1 - c.y0); // tiles of country
+      const spot = (pad: number, offTrack: number): [number, number] | null => {
+        for (let tries = 0; tries < 12; tries++) {
+          const x = pad + wr.next() * (MWp - 2 * pad), y = pad + wr.next() * (MHp - 2 * pad);
+          if (x > X0 - pad && x < X1 + pad && y > Y0 - pad && y < Y1 + pad) continue; // in town
+          if (offTrack > 0 && (this.lanes.h.some((ly) => Math.abs(ly - y) < offTrack && (x < X0 || x > X1)) || this.lanes.v.some((lx) => Math.abs(lx - x) < offTrack && (y < Y0 || y > Y1)))) continue; // on a track
+          return [x, y];
+        }
+        return null;
+      };
+      for (let k = 0; k < area / 70; k++) {
+        const s = spot(10, 0);
+        if (s) this.wild.patches.push([s[0], s[1], 18 + wr.next() * 26, wr.next() < 0.55 ? 0 : 1]);
+      }
+      for (let k = 0; k < area / 230; k++) {
+        const s = spot(8, TILE * 1.6);
+        if (s) this.wild.rocks.push([s[0], s[1], 3 + wr.next() * 3.5]);
+      }
+      for (let k = 0; k < area / 75; k++) {
+        const s = spot(10, TILE * 1.8);
+        if (s) this.wild.trees.push([s[0], s[1], 5 + wr.next() * 5]);
+      }
     }
     this.fires = [];
     this.ripples = [];
@@ -372,23 +404,70 @@ export class Renderer {
       ctx.restore();
     }
 
-    // 1b. open country round the town: scrub and dirt, with the roads running on out as worn tracks
+    // 1b. open country round the town (after Rafael's art, section 6): grassy scrub with patches of greener
+    // growth and dry earth, the roads running on out as worn tracks with two wheel ruts, a gravel shoulder and
+    // a dashed boundary line where the town ends, rocks. (Scrub trees stand up with the buildings, below.)
     if (map.city) {
       const c = map.city;
       const X0 = c.x0 * TILE, Y0 = c.y0 * TILE, X1 = c.x1 * TILE, Y1 = c.y1 * TILE;
-      const dirt = isNight ? '#2a2c22' : '#6f7350';
+      const dirt = isNight ? '#20251c' : '#525d40';
       this.rect(0, 0, MW, Y0, 0, dirt);
       this.rect(0, Y1, MW, MH - Y1, 0, dirt);
       this.rect(0, Y0, X0, Y1 - Y0, 0, dirt);
       this.rect(X1, Y0, MW - X1, Y1 - Y0, 0, dirt);
-      const track = isNight ? 'rgba(20,20,18,0.55)' : 'rgba(96,90,72,0.7)';
+      const scrub = isNight ? 'rgba(42,56,36,0.55)' : 'rgba(104,118,72,0.55)';
+      const dry = isNight ? 'rgba(48,42,32,0.55)' : 'rgba(116,102,74,0.48)';
+      for (const [x, y, r, kind] of this.wild.patches) {
+        const q = P.project(x, y, 0);
+        if (!this.onScreen(q, r * q.s + 20)) continue;
+        ctx.fillStyle = kind ? dry : scrub;
+        this.ellipse(q, r);
+        ctx.fill();
+      }
+      const track = isNight ? 'rgba(34,31,26,0.85)' : 'rgba(108,98,76,0.78)';
+      const rut = isNight ? 'rgba(18,16,13,0.65)' : 'rgba(72,64,48,0.55)';
+      const ruts: [number, number, number, number][] = [];
       for (const y of this.lanes.h) if (y >= Y0 && y <= Y1) {
         this.rect(0, y - TILE, X0, 2 * TILE, 0, track);
         this.rect(X1, y - TILE, MW - X1, 2 * TILE, 0, track);
+        for (const o of [-5, 5]) ruts.push([0, y + o, X0, y + o], [X1, y + o, MW, y + o]);
       }
       for (const x of this.lanes.v) if (x >= X0 && x <= X1) {
         this.rect(x - TILE, 0, 2 * TILE, Y0, 0, track);
         this.rect(x - TILE, Y1, 2 * TILE, MH - Y1, 0, track);
+        for (const o of [-5, 5]) ruts.push([x + o, 0, x + o, Y0], [x + o, Y1, x + o, MH]);
+      }
+      ctx.strokeStyle = rut;
+      ctx.lineWidth = Math.max(1, 3 * cam.zoom);
+      ctx.beginPath();
+      for (const [ax, ay, bx, by] of ruts) {
+        const a = P.project(ax, ay), b = P.project(bx, by);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      ctx.stroke();
+      // where the town ends: a gravel shoulder and a dashed amber line
+      const sh = isNight ? '#2f3235' : '#76746c';
+      this.rect(X0 - 5, Y0 - 5, X1 - X0 + 10, 5, 0, sh);
+      this.rect(X0 - 5, Y1, X1 - X0 + 10, 5, 0, sh);
+      this.rect(X0 - 5, Y0, 5, Y1 - Y0, 0, sh);
+      this.rect(X1, Y0, 5, Y1 - Y0, 0, sh);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(240,180,67,0.45)';
+      ctx.lineWidth = Math.max(1, 1.6 * cam.zoom);
+      ctx.setLineDash([8 * cam.zoom, 10 * cam.zoom]);
+      const e = [P.project(X0 - 2, Y0 - 2), P.project(X1 + 2, Y0 - 2), P.project(X1 + 2, Y1 + 2), P.project(X0 - 2, Y1 + 2)];
+      ctx.beginPath();
+      ctx.moveTo(e[0].x, e[0].y);
+      for (const k of [1, 2, 3, 0]) ctx.lineTo(e[k].x, e[k].y);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = isNight ? '#33383d' : '#6c7278';
+      for (const [x, y, r] of this.wild.rocks) {
+        const q = P.project(x, y, 1.5);
+        if (!this.onScreen(q)) continue;
+        this.ellipse(q, r);
+        ctx.fill();
       }
     }
 
@@ -548,6 +627,7 @@ export class Renderer {
     for (const b of this.blds) push(b.x + b.w / 2, b.y + b.h / 2, () => this.drawBuilding(world, b, phase, isOwned.has(b.i), b.i === mainBase));
     for (const e of this.extras) push(e.poly[0], e.poly[1], () => this.polyBlock(e.poly, e.height, FACADES[e.seed % FACADES.length], ROOFS[e.seed % ROOFS.length], 'rgba(40,36,32,0.55)', 1, isNight, false, e.seed));
     for (const p of this.parks) for (const t of p.trees) push(t[0], t[1], () => this.drawTree(t, isNight, cam.pitch));
+    for (const t of this.wild.trees) push(t[0], t[1], () => this.drawTree(t, isNight, cam.pitch));
     const wallI = Math.min(3, lvl);
     const oil = !!base?.specials?.includes('oil');
     for (const w of state.barricades) {

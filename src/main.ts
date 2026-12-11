@@ -60,12 +60,12 @@ import { VIEW_PRESETS, ViewMode } from './render/projection';
 import { Hud, Speed, el } from './ui/hud';
 import { logText, logTime, ACTION_LABEL } from './ui/logText';
 import { squadOf, ROLE_LABEL } from './sim/squads';
-import { CLASSES, ELITE, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_DESC } from './sim/classes';
+import { CLASSES, ELITE, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_LEVELS } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map';
 import { getRealMap, getRealMapAt, placeName, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
-import { PERKS, PERK_COST, MAX_PERK, PERK_CAT } from './sim/perks';
+import { PERKS, PERK_COST, MAX_PERK, PERK_CAT, PERK_LEVELS } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { foodPerDay, buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, WALL_HP, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, moveTurret, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
+import { foodPerDay, buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, wallMax, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, moveTurret, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
 import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/territory';
 import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
@@ -87,6 +87,10 @@ const hudRoot = document.getElementById('hud')!;
 
 let world: World;
 let settings: Settings;
+/** A store figure short enough for its box: whole below ten thousand, then 12.3k / 2.18M. */
+const big = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)}k` : String(Math.floor(n)));
+/** The three levels of an upgrade, one to a line: bought ones ticked, the next one pointed at. */
+const ladderText = (levels: readonly string[], have: number) => levels.map((s, i) => `${i < have ? '✅' : i === have ? '➡' : '　'} ${i + 1} 級：${s}`).join('\n');
 let meta: Meta = { ...EMPTY_META };
 let speed: Speed = 0;
 let acc = 0;
@@ -1171,16 +1175,16 @@ function openBase(back: () => void) {
   const st = section('存貨');
   const tiles = el('div', 'tiles');
   tiles.append(
-    tile('🥫 糧', `${stock.food}/${cap.food}`, stock.food / cap.food),
-    tile('🔫 彈藥', `${stock.ammo}/${cap.ammo}`, stock.ammo / cap.ammo),
-    tile('✚ 藥', `${stock.med}/${cap.med}`, stock.med / cap.med),
+    tile('🥫 糧', `${big(stock.food)}/${big(cap.food)}`, stock.food / cap.food),
+    tile('🔫 彈藥', `${big(stock.ammo)}/${big(cap.ammo)}`, stock.ammo / cap.ammo),
+    tile('✚ 藥', `${big(stock.med)}/${big(cap.med)}`, stock.med / cap.med),
   );
   st.append(tiles);
   if (b.fed === false) st.append(el('div', 'warn', '⚠️ 冇糧：平民做嘢慢一半'));
 
   // walls
   const wl = section('路障');
-  const max = WALL_HP[b.level ?? 1];
+  const max = wallMax(world); // (with every strengthening counted, not the bare figure for the wall's grade)
   const standing = s.barricades.filter((w) => w.hp > 0).length;
   const avg = s.barricades.reduce((a, w) => a + w.hp, 0) / Math.max(1, s.barricades.length) / max;
   wl.append(el('div', 'line', `${standing}/${s.barricades.length} 個企得穩　·　每個最多 ${max} 血`), meter(avg));
@@ -1627,10 +1631,10 @@ function openShop(after: () => void) {
         }
         const lv = meta.upgrades[c] ?? 0;
         const maxed = lv >= MAX_UPGRADE;
-        row(name, '', UPGRADE_DESC[c], maxed ? '滿級' : `🎖${UPGRADE_COST[lv]}`, maxed || meta.medals < UPGRADE_COST[lv], () => {
+        row(name, '', ladderText(UPGRADE_LEVELS[c], lv), maxed ? '滿級' : `🎖${UPGRADE_COST[lv]}`, maxed || meta.medals < UPGRADE_COST[lv], () => {
           meta.medals -= UPGRADE_COST[lv];
           meta.upgrades[c] = lv + 1;
-          hud.toast(`${CLASSES[c].label} 升到 ${lv + 1} 級（下一局生效）`);
+          hud.toast(`${CLASSES[c].label} ${lv + 1} 級：${UPGRADE_LEVELS[c][lv]}（下一局生效）`);
         }, [lv, MAX_UPGRADE]);
       }
     } else if (shopTab === 'kit') {
@@ -1692,10 +1696,10 @@ function openShop(after: () => void) {
       for (const p of PERKS.filter((x) => PERK_CAT[x.id] === shopTab)) {
         const lv = meta.perks[p.id] ?? 0;
         const maxed = lv >= MAX_PERK;
-        row(p.label, '', p.desc, maxed ? '滿級' : `🎖${PERK_COST[lv]}`, maxed || meta.medals < PERK_COST[lv], () => {
+        row(p.label, '', `${p.desc}\n${ladderText(PERK_LEVELS[p.id], lv)}`, maxed ? '滿級' : `🎖${PERK_COST[lv]}`, maxed || meta.medals < PERK_COST[lv], () => {
           meta.medals -= PERK_COST[lv];
           meta.perks[p.id] = lv + 1;
-          hud.toast(`${p.label} 升到 ${lv + 1} 級（下一局生效）`);
+          hud.toast(`${p.label} ${lv + 1} 級：${PERK_LEVELS[p.id][lv]}（下一局生效）`);
         }, [lv, MAX_PERK]);
       }
     }

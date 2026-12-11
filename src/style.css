@@ -327,7 +327,7 @@ html, body {
 .tilebar { display: flex; gap: 3px; }
 .tilebar i { flex: 1; height: 5px; border-radius: 3px; background: rgba(148,163,184,0.18); }
 .tilebar i.on { background: var(--accent); }
-.tiledesc { font-size: 12.5px; line-height: 1.4; }
+.tiledesc { font-size: 12.5px; line-height: 1.45; white-space: pre-line; }
 .shoptile .btn { margin-top: auto; min-height: 44px; padding: 0 4px; font-size: 14px; border-radius: 10px; }
 .shoptile .btn.on .t-ico { color: #1a1405; filter: none; }
 .shoptile .btn { box-shadow: none; }

@@ -117,16 +117,28 @@ export const ZOMBIES: Record<ZombieKind, ZombieStats> = {
 export const BLAST = { radius: 1.6 * TILE, soldier: 0.35, civilian: 0.6, zombie: 3, wall: 20 };
 
 // ── out-of-game upgrades (bought with medals, kept between runs) ─────────
-export const MAX_UPGRADE = 5;
-export const UPGRADE_COST = [2, 4, 6, 9, 12]; // medals for level 1–5
+export const MAX_UPGRADE = 3;
+export const UPGRADE_COST = [6, 12, 15]; // medals for level 1–3
+/** A level's worth in the old five-level units the numbers below are written in (as for perks). */
+const UP_STRENGTH = [0, 2, 4, 5];
 
 export const UPGRADE_DESC: Record<SoldierClass, string> = {
-  rifle: '每級：命中 +3%、受傷 −4%',
-  sniper: '每級：射程 +半格、射快少少',
-  medic: '每級：多帶 1 個醫療包、醫人多 +5%',
-  engineer: '每級：修路障快 20%、命中 +3%',
-  warrior: '每級：命中 +3%、畀咬再少 5% 傷',
+  rifle: '步兵升級',
+  sniper: '狙擊手升級',
+  medic: '醫護兵升級',
+  engineer: '工程兵升級',
+  warrior: '近戰兵升級',
 };
+/** What each level gives, in real numbers; level 3 also brings a skill of its own (★). */
+export const UPGRADE_LEVELS: Record<SoldierClass, [string, string, string]> = {
+  rifle: ['命中 +6%、受傷少 8%', '命中 +12%、受傷少 16%', '命中 +15%、受傷少 20%　★ 掃射：打中嗰陣，隔籬 1 格內多一隻一齊中'],
+  sniper: ['射程 +1 格、射快啲', '射程 +2 格、再快啲', '射程 +2.5 格　★ 爆頭：打中細隻嘅有一半機會即死'],
+  medic: ['多帶 2 個醫療包、醫人多 +10%', '多 4 個、+20%', '多 5 個、+25%　★ 戰地救護：3 格內嘅兵慢慢回血'],
+  engineer: ['修路障快 40%、命中 +6%', '快 80%、+12%', '快 100%、+15%　★ 重裝炮台：所有炮台血 +50%'],
+  warrior: ['命中 +6%、畀咬少 10%', '+12%、少 20%', '+15%、少 25%　★ 橫掃：一下打埋身邊另外兩隻'],
+};
+/** Has this run the level-3 skill of a class? */
+export const capstone = (ups: Upgrades | undefined, cls: SoldierClass) => (ups?.[cls] ?? 0) >= MAX_UPGRADE;
 
 /**
  * Mid-game re-equipment (armoury research 'elite'): a soldier who has earned his first stripe is turned into the
@@ -147,7 +159,7 @@ export type Upgrades = Partial<Record<SoldierClass, number>>;
 /** Class stats with this run's upgrades applied. */
 export function upgradedStats(cls: SoldierClass, ups: Upgrades | undefined): ClassStats & { armor: number; healBonus: number } {
   const base = CLASSES[cls];
-  const lv = Math.min(MAX_UPGRADE, ups?.[cls] ?? 0);
+  const lv = UP_STRENGTH[Math.max(0, Math.min(MAX_UPGRADE, Math.floor(ups?.[cls] ?? 0)))];
   const s = { ...base, armor: base.armor ?? 0, healBonus: 0 };
   if (cls === 'rifle') {
     s.hit += 0.03 * lv;

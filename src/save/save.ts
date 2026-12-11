@@ -3,6 +3,7 @@
 import { SAVE_VERSION, WorldState } from '../sim/world';
 import type { GameMap } from '../sim/map';
 import { Meta, EMPTY_META } from '../sim/meta';
+import { FROM_FIVE } from '../sim/perks';
 
 const DB_NAME = 'just-try-to-survive';
 const STORE = 'kv';
@@ -111,6 +112,21 @@ export const loadMeta = async (): Promise<Meta> => {
   const m = { ...EMPTY_META, ...(await get<Meta>('meta')) };
   m.upgrades = { ...(m.upgrades ?? {}) };
   m.perks = { ...(m.perks ?? {}) };
+  if (m.ladder !== 3) {
+    // the shop went from five small levels to three big ones: nothing bought gets weaker, and a level that
+    // cost more than its new rung is paid back (old level 4 = 21 medals, new level 2 = 18)
+    const conv = (o: Record<string, number | undefined>) => {
+      for (const k of Object.keys(o)) {
+        const old = Math.max(0, Math.min(5, Math.floor(o[k] ?? 0)));
+        if (old === 4) m.medals += 3;
+        o[k] = FROM_FIVE[old];
+      }
+    };
+    conv(m.upgrades as Record<string, number | undefined>);
+    conv(m.perks as Record<string, number | undefined>);
+    m.ladder = 3;
+    await put('meta', m); // (at once: converting twice would take levels away)
+  }
   return m;
 };
 

@@ -949,7 +949,9 @@ function buildOrder(world: World) {
       armory: lineDone ? 0.65 : 0,
       // sinks for a rich zone: only once there's far more than they cost
       fort: lineDone && base.materials! > 3 * projectCost(world, 'fort') ? 0.5 : 0,
-      arms: lineDone && base.metal! > 60 ? 0.5 : 0,
+      // (heavy weapons only as far as they still help: every soldier's aim is at its ceiling well before 15 —
+      //  a commander left to it took them past 700 and spent every piece of metal the armour and re-equipment needed)
+      arms: lineDone && base.metal! > 60 && (base.arms ?? 0) < 15 ? 0.5 : 0,
       plate: lineDone && base.metal! > 200 ? 0.5 : 0,
       armor: 0.6,
       mags: 0.5,

@@ -4,6 +4,7 @@
 import { TILE } from './map';
 import { tileCenter, tileIndex, walkableTile } from './nav';
 import type { World } from './world';
+import { capstone } from './classes';
 import { alertZombies, insideBase } from './world';
 import { hasTech } from './research';
 import { perk, AUTOFEED_TICKS } from './perks';
@@ -74,7 +75,7 @@ export function turretStats(world: World) {
   const lv = perk(world.state.perks, 'turret');
   return {
     mk,
-    hp: (mk >= 3 ? 80 : mk >= 2 ? 60 : TURRET_HP) * (1 + 0.2 * lv) * (hasTech(world, 'alloy') ? 1.25 : 1),
+    hp: (mk >= 3 ? 80 : mk >= 2 ? 60 : TURRET_HP) * (1 + 0.2 * lv) * (hasTech(world, 'alloy') ? 1.25 : 1) * (capstone(world.state.upgrades, 'engineer') ? 1.5 : 1), // (★ level-3 engineers: heavier mounts)
     range: (mk >= 2 ? 6 : 5) * TILE,
     cooldown: Math.max(4, Math.round(Math.max(6, (mk >= 2 ? 10 : TURRET_COOLDOWN) - lv) * (world.state.base?.specials?.includes('twin') ? 0.6 : 1))),
     hit: (mk >= 3 ? 0.65 : TURRET_HIT) + 0.05 * lv,

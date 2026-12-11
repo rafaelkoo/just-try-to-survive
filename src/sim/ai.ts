@@ -2,6 +2,7 @@
 // Every 0.5 s each soldier scores every action from its needs, then does the best one.
 import { TILE } from './map';
 import { perk } from './perks';
+import { capstone } from './classes';
 import { nearestWalkable, tileCenter, tileIndex, walkableTile } from './nav';
 import {
   say,
@@ -475,6 +476,17 @@ function shoot(world: World, h: Human, z: Zombie) {
       z.hp -= cls.damage;
       z.lastHitBy = h.id;
       state.stats.melee = (state.stats.melee ?? 0) + 1;
+      // ★ sweep (level-3 warrior): the same swing catches two more within reach
+      if (capstone(state.upgrades, 'warrior')) {
+        let more = 2;
+        for (const o of state.zombies) {
+          if (!more) break;
+          if (o === z || o.hp <= 0 || Math.abs(o.x - h.x) > MELEE || Math.abs(o.y - h.y) > MELEE) continue;
+          o.hp -= cls.damage;
+          if (o.lastHitBy < 0 || o.hp <= 0) o.lastHitBy = h.id;
+          more--;
+        }
+      }
     }
     return;
   }
@@ -482,6 +494,19 @@ function shoot(world: World, h: Human, z: Zombie) {
   if (rng.next() < cls.hit + towerHit(world, h)) {
     z.hp -= cls.damage + (z.kind === 'brute' || z.kind === 'titan' ? gear(state, 'focus') : 0);
     z.lastHitBy = h.id;
+    const c = h.cls ?? 'rifle';
+    if (c === 'sniper' && capstone(state.upgrades, 'sniper')) {
+      // ★ head shot (level-3 sniper): half his hits on anything but the big ones kill outright
+      if (z.kind !== 'brute' && z.kind !== 'titan' && rng.next() < 0.5) z.hp = Math.min(z.hp, 0);
+    } else if (c === 'rifle' && capstone(state.upgrades, 'rifle')) {
+      // ★ burst (level-3 rifleman): the hit carries into one more standing within a tile of the first
+      for (const o of state.zombies) {
+        if (o === z || o.hp <= 0 || Math.abs(o.x - z.x) > TILE || Math.abs(o.y - z.y) > TILE) continue;
+        o.hp -= cls.damage;
+        if (o.lastHitBy < 0 || o.hp <= 0) o.lastHitBy = h.id;
+        break;
+      }
+    }
   }
   if (!gear(state, 'laser')) alertZombies(world, h.x, h.y, 12 * TILE, state.tick + 100); // gunfire carries: everything within 12 tiles turns towards it
 }
@@ -796,5 +821,19 @@ export function actSoldier(world: World, h: Human) {
         pathTo(world, h, t);
       }
       break;
+  }
+}
+
+/** ★ Field care (level-3 medic): soldiers within 3 tiles of a medic mend slowly. Every 10 ticks. */
+export function fieldCare(world: World) {
+  const { state } = world;
+  if (!capstone(state.upgrades, 'medic')) return;
+  const sol = soldiers(state);
+  for (const m of sol) {
+    if (m.cls !== 'medic' || m.hp <= 0) continue;
+    for (const o of sol) {
+      if (o.hp <= 0 || o.hp >= 1 || Math.abs(o.x - m.x) > 3 * TILE || Math.abs(o.y - m.y) > 3 * TILE) continue;
+      o.hp = Math.min(1, o.hp + 0.01);
+    }
   }
 }

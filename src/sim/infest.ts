@@ -6,7 +6,7 @@
 //    The dead that reach a door with people behind it can break in; then they bite whoever is
 //    inside until soldiers come and clear them out again.
 import type { World, Human } from './world';
-import { log, statsOf, gameClock, isNight, humanById } from './world';
+import { log, statsOf, gameClock, isNight, soldiers } from './world';
 import { tileIndex } from './nav';
 import { TILE, sizeFactor, placeFloors } from './map';
 import { perk } from './perks';
@@ -132,10 +132,16 @@ export function infestTick(world: World) {
   // that door break in for him as they do for people sheltering, and once inside they are his to fight off.
   // (He used to be untouchable for good: a base down to its last sniper could neither be saved nor lost.)
   let roof: Map<number, Human> | null = null;
-  for (const t of base?.towers ?? []) {
-    if (!t.nest || t.guard < 0) continue;
-    const g = humanById(state, t.guard);
-    if (g && g.hp > 0 && tileIndex(map, g.x, g.y) === t.tile) (roof ??= new Map()).set(t.tile, g);
+  // (whoever is standing there, posted or not: the dead cannot bite anyone on that tile, so the same test decides
+  //  who has to face them on the stairs — going by the post's own roster left an unlisted man untouchable)
+  let posts: Set<number> | null = null;
+  for (const t of base?.towers ?? []) if (t.nest) (posts ??= new Set()).add(t.tile);
+  if (posts) {
+    for (const g of soldiers(state)) {
+      if (g.hp <= 0) continue;
+      const at = tileIndex(map, g.x, g.y);
+      if (posts.has(at) && !roof?.has(at)) (roof ??= new Map()).set(at, g);
+    }
   }
   if (roof) {
     for (const i of ownedPlaces(world)) {

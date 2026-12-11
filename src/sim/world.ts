@@ -4,7 +4,7 @@ import { GameMap, MapKind, TILE, generateMap, mapThreat } from './map';
 import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableAt, walkableTile } from './nav';
 import { LogEvent, pushLog } from './log';
 import { NAMES } from './names';
-import { decideSoldier, actSoldier } from './ai';
+import { decideSoldier, actSoldier, fieldCare } from './ai';
 import { autoCommand } from './commander';
 import { Squad, Role, updateSquads, assignRoles, shareSupplies } from './squads';
 import { CLASSES, SoldierClass, ZOMBIES, ZombieKind, BLAST, Upgrades, upgradedStats } from './classes';
@@ -324,7 +324,8 @@ export interface WorldState {
   marker: { x: number; y: number } | null;
   nextSpawn: number;
   soldiersBought: number;
-  noSoldierSince: number; // tick the last soldier died, or -1
+  noSoldierSince: number;
+  overrunSince?: number; // tick since which the zone has been overrun with one soldier or none left (a day of it ends the run) // tick the last soldier died, or -1
   squads: Squad[];
   base: Base | null;
   /** soldiers founding a base: which building, and work done so far */
@@ -1457,6 +1458,7 @@ export function step(world: World): void {
     turretsTick(world);
     tentsTick(world);
     if (state.tick % 5 === 2) soldierFeedTick(world);
+    if (state.tick % 10 === 4) fieldCare(world);
     // (a very big zone is re-staffed half as often: handing out three thousand jobs is a tick three times the usual length)
     if (state.tick % (state.humans.length > 1500 ? 60 : 30) === 15) assignJobs(world);
     if (state.tick % 60 === 45) fitOutRooms(world);
@@ -1575,6 +1577,21 @@ export function step(world: World): void {
   } else if (state.tick - state.noSoldierSince >= NO_SOLDIER_GRACE || !state.humans.some((h) => h.recruited)) {
     state.phase = 'over';
     log(world, { type: 'over', level: 'major', data: { day: gameClock(state.tick).day } });
+  }
+  // Lose, the other way: the zone is overrun. One soldier or none left, next to nobody behind him, and the dead
+  // standing thirty deep inside the walls for a whole day: nothing is coming back from that, and a run must be
+  // able to end (a last man the dead could not get at once kept a lost base "alive" for ten days).
+  if (state.base && state.phase === 'play' && state.tick % 30 === 13) {
+    let sol = 0, civ = 0;
+    for (const h of state.humans) h.kind === 'soldier' ? sol++ : h.recruited ? civ++ : 0;
+    let inside = 0;
+    if (sol <= 1 && civ <= 3) for (const z of state.zombies) if (z.hp > 0 && insideBase(world, z.x, z.y) && ++inside >= 30) break;
+    if (inside < 30) state.overrunSince = undefined;
+    else if (state.overrunSince === undefined) state.overrunSince = state.tick;
+    else if (state.tick - state.overrunSince >= TICKS_PER_DAY) {
+      state.phase = 'over';
+      log(world, { type: 'over', level: 'major', data: { day: gameClock(state.tick).day } });
+    }
   }
   state.rng = rng.state;
 }

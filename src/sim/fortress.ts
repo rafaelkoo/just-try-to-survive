@@ -83,6 +83,43 @@ export function commanderRamparts(world: World) {
   const going = rampartsOrdered(world);
   if (going < 12 && (b.materials ?? 0) >= 150 && (b.brick ?? 0) >= 30) orderRamparts(world, 24 - going);
 }
+/** Reinforcements: once the specials are in, points keep buying men. A veteran rifleman is flown in to the main door. */
+// (each one called makes the next dearer: at a flat price a big late base bought six men a day)
+export const reinforceCost = (world: World) => 25 + 5 * (world.state.base?.reinforced ?? 0);
+export function reinforceProblem(world: World): string | null {
+  const b = world.state.base;
+  if (!b) return '未有據點';
+  if (!fortressOn(world.state)) return '要佔晒成區、或者入咗無盡模式先有';
+  if ((b.points ?? 0) < reinforceCost(world)) return `防守點數唔夠（要 ${reinforceCost(world)}，有 ${Math.floor(b.points ?? 0)}）`;
+  return null;
+}
+export function callReinforcement(world: World): string | null {
+  const why = reinforceProblem(world);
+  if (why) return why;
+  const { state, map } = world;
+  const b = state.base!;
+  b.points = (b.points ?? 0) - reinforceCost(world);
+  b.reinforced = (b.reinforced ?? 0) + 1;
+  const c = tileCenter(map, b.door);
+  state.drops.push({ at: state.tick + 20, x: c.x, y: c.y, what: 'soldier', cls: 'rifle' });
+  log(world, { type: 'special', level: 'minor', data: { id: 'reinforce' } });
+  return null;
+}
+/** Commander: spends defence points as they come in — the specials in a sensible order, then men. */
+const BUY_ORDER: Special[] = ['searchlight', 'twin', 'tesla', 'oil', 'mortar'];
+export function commanderSpecials(world: World) {
+  const b = world.state.base;
+  if (!b || !fortressOn(world.state)) return;
+  for (const id of BUY_ORDER) {
+    if (b.specials?.includes(id)) continue;
+    if (id === 'twin' && !(b.turrets ?? []).some((t) => t.hp > 0)) continue; // nothing to fit it to
+    if (id === 'oil' && !hasRampart(world)) continue;
+    buySpecial(world, id); // (not enough yet: it waits for this one instead of skipping ahead)
+    return;
+  }
+  // everything bought (or not applicable): men, keeping a little in hand
+  if ((b.points ?? 0) >= reinforceCost(world) + 10) callReinforcement(world);
+}
 /** Saves from the one version where the rampart was bought whole with points: every piece becomes one. */
 export function legacyRampart(state: WorldState) {
   const sp = state.base?.specials as string[] | undefined;

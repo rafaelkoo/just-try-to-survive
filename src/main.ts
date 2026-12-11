@@ -39,6 +39,9 @@ import {
   soldiers as liveSoldiers,
   Carry,
   endlessDays,
+  siegeNight,
+  greatAssault,
+  hordeFactor,
   airstrike,
   KIT,
   MASTERY_MAX,
@@ -46,7 +49,7 @@ import {
 } from './sim/world';
 import { LogEvent } from './sim/log';
 import { Renderer, SKINS, SKIN_COST } from './render/renderer';
-import { SPECIALS, fortressOn, specialProblem, buySpecial, rampartsLeft, rampartsOrdered, orderRamparts } from './sim/fortress';
+import { SPECIALS, fortressOn, specialProblem, buySpecial, rampartsLeft, rampartsOrdered, orderRamparts, reinforceCost, reinforceProblem, callReinforcement } from './sim/fortress';
 import { tileIndex } from './sim/nav';
 import { CameraController } from './ui/camera';
 import { VIEW_PRESETS, ViewMode } from './render/projection';
@@ -157,7 +160,7 @@ function startWorld(w: World) {
 function updateTopbar() {
   const s = world.state;
   const c = gameClock(s.tick);
-  hud.setClock(`第 ${c.day} 日 ${c.hh}:${c.mm}${s.endless !== undefined ? ` ♾️${endlessDays(s)}` : s.holdDays && !s.held ? ` 🚩${s.holdDays}` : ''}`);
+  hud.setClock(`第 ${c.day} 日 ${c.hh}:${c.mm}${s.endless !== undefined ? ` ♾️${endlessDays(s)}` : s.holdDays && !s.held ? ` 🚩${s.holdDays}` : ''}${s.siege !== undefined ? ` 🏯${siegeNight(s)}` : ''}`);
   const sol = s.humans.filter((h) => h.kind === 'soldier').length;
   const fol = s.humans.filter((h) => h.recruited).length;
   hud.setMoney(s.money, `🪖${sol} 👥${fol} 🧟${s.zombies.length}`);
@@ -1197,6 +1200,26 @@ function openBase(back: () => void) {
           row.append(btn);
         }
         fz.append(row);
+      }
+      // points keep their use once everything is bought: men
+      {
+        const why = reinforceProblem(world);
+        const row = el('div', 'siterow');
+        row.append(el('span', undefined, '🪖 援軍：一個步兵空降去主門口（每叫一次貴 5 點）'));
+        const btn = el('button', why ? 'btn' : 'btn on', `⭐${reinforceCost(world)}`);
+        btn.disabled = !!why;
+        btn.onclick = () => {
+          const r = callReinforcement(world);
+          if (r) hud.toast(`✖ ${r}`);
+          dirty = true;
+          openBase(back);
+        };
+        row.append(btn);
+        fz.append(row);
+      }
+      if (s.siege !== undefined) {
+        const big = 3 - (siegeNight(s) % 3);
+        fz.append(el('div', 'line muted', `🏯 攻防戰第 ${siegeNight(s)} 晚${s.endless === undefined ? `（屍潮 +${Math.round((hordeFactor(s) - 1) * 100)}%）` : ''}　· ${greatAssault(s) ? '今晚大攻勢：兩面夾攻' : `仲有 ${big} 晚到大攻勢`}${s.auto ? '　· 指揮官會自己用點數（升級先，之後叫援軍）' : ''}`));
       }
     }
   }

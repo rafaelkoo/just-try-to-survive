@@ -753,6 +753,37 @@ export class Renderer {
     // 13. emissive pass
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    // tesla coils: arcs jump from each tower to the dead it is slowing (up to three at a time, flickering)
+    if (base?.specials?.includes('tesla') && state.zombies.length) {
+      const reach = 3 * TILE;
+      const flick = Math.floor(now / 70);
+      for (const t of towers) {
+        const c = tileCenter(map, t.tile);
+        const top = P.project(c.x, c.y, TOWER_Z);
+        let n = 0;
+        for (const z of state.zombies) {
+          if (z.hp <= 0 || Math.abs(z.x - c.x) > reach || Math.abs(z.y - c.y) > reach) continue;
+          if ((z.id + flick) % 3 === 0) continue; // not every one, every frame
+          const zp = P.project(z.x, z.y, 8);
+          ctx.strokeStyle = 'rgba(150,215,255,0.8)';
+          ctx.lineWidth = Math.max(1, 1.4 * top.s);
+          ctx.beginPath();
+          ctx.moveTo(top.x, top.y);
+          for (let k = 1; k < 4; k++) {
+            const q = k / 4;
+            const j = (((z.id * 31 + flick * 17 + k * 7) % 11) - 5) * 1.6 * top.s;
+            ctx.lineTo(top.x + (zp.x - top.x) * q + j, top.y + (zp.y - top.y) * q - j);
+          }
+          ctx.lineTo(zp.x, zp.y);
+          ctx.stroke();
+          if (++n >= 3) break;
+        }
+        if (n) {
+          ctx.fillStyle = 'rgba(190,230,255,0.9)';
+          ctx.beginPath(); ctx.arc(top.x, top.y, Math.max(2, 3.2 * top.s), 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
     const coneBoost = isNight ? 0.4 : isDusk ? 0.22 : 0; // torches and searchlights only show after dark
     for (const s of soldierPos) {
       if (s.z > 0 || !coneBoost) continue;
@@ -762,7 +793,9 @@ export class Renderer {
     for (const t of towers) {
       if (t.guard < 0 || !coneBoost) continue;
       const c = tileCenter(map, t.tile);
-      this.cone(c.x, c.y, TOWER_Z, this.towerAngle(t.tile, now), 355, 0.23, 0.28 * coneBoost, '200,238,255', true);
+      // searchlight battery: a longer, harder beam
+      const sl = !!base?.specials?.includes('searchlight');
+      this.cone(c.x, c.y, TOWER_Z, this.towerAngle(t.tile, now), sl ? 470 : 355, sl ? 0.19 : 0.23, (sl ? 0.34 : 0.28) * coneBoost, sl ? '235,246,255' : '200,238,255', true);
     }
     if (isNight || isDusk) {
       ctx.globalAlpha = (isNight ? 0.22 : 0.12) * Math.min(1, 8 / Math.max(1, lights.length));

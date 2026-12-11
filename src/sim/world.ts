@@ -19,7 +19,7 @@ import type { Expedition } from './expedition';
 import { initInfested, infestTick, shelterFor } from './infest';
 import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
 import { runnerStep, soldierFeedTick } from './supply';
-import { earnKill, earnDawn, hasSpecial, nearTower, onRampart, mortarTick, commanderRamparts, legacyRampart } from './fortress';
+import { earnKill, earnDawn, hasSpecial, nearTower, onRampart, mortarTick, commanderRamparts, commanderSpecials, legacyRampart } from './fortress';
 import { Alarm, towerWatch, wallWatch, nearAlarm, ALARM_FLEE } from './alarm';
 import { Blueprint, Site, BuildKind, rebuildTerritory, planWalls, dropOldWalls, insideTerritory, spotInTerritory, nextJobFor, workOn, wallCoverage, workSpot, freeRoom } from './territory';
 
@@ -200,6 +200,7 @@ export interface Base {
   fort?: number; // 🏗 fortification works done (repeatable project): +10% wall HP each
   arms?: number; // 🔫 heavy weapons issued (repeatable project): +2% hit each
   points?: number; // ⭐ defence points earned beating hordes off once the district is freed / in endless mode
+  reinforced?: number; // men called in with defence points so far (each makes the next dearer)
   specials?: import('./fortress').Special[]; // special upgrades bought with them
   plate?: number; // 🦾 armour plating added (repeatable, needs mech armour): bites hurt 5% less each time, on top of everything
   scrap?: number; // workshop scrap towards the next metal
@@ -297,7 +298,7 @@ export interface WorldState {
   siege?: number; // tick the base came to hold enough of the district: the fortress phase (ramparts, defence points) starts there
   district?: number; // campaign: districts freed before this one (each makes the dead 25% worse)
   carry?: Carry; // campaign: what came along from the last district
-  incoming?: { at: number; anchor: number; side: string; n: number }; // tonight's horde, as reported two hours ahead
+  incoming?: { at: number; anchor: number; side: string; n: number; anchor2?: number; side2?: string }; // tonight's horde, as reported two hours ahead (a great assault has a second column)
   ring?: number; // blocks of open country round the town (generated maps from v0.0.58; older saves: none)
   strikes?: number; // air strikes left to call in (bought kit)
   mastery?: number; // mastery levels in force this run
@@ -809,6 +810,20 @@ function hordeGate(world: World, anchor?: number): { tiles: number[]; side: stri
   return { tiles: tiles.length ? tiles : e, side: SIDE[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8], anchor: a };
 }
 
+/** A second road in, as far round the rim from the first as there is one. */
+function farGate(world: World, anchor: number): { tiles: number[]; side: string; anchor: number } | undefined {
+  const { map } = world;
+  const e = openEdge(world);
+  if (!e.length || anchor < 0) return;
+  const ax = anchor % map.w, ay = Math.floor(anchor / map.w);
+  let best = e[0], bestD = -1;
+  for (const t of e) {
+    const d = Math.abs((t % map.w) - ax) + Math.abs(Math.floor(t / map.w) - ay);
+    if (d > bestD) (best = t), (bestD = d);
+  }
+  return hordeGate(world, best);
+}
+
 /** The whole rim of the map as one wide gate. */
 function rimGate(world: World): { tiles: number[]; side: string; anchor: number } | undefined {
   const e = openEdge(world);
@@ -846,6 +861,15 @@ export function endlessDays(s: WorldState) {
 
 /** Endless: every horde is 15% bigger for each day held after the vaccine. */
 export const endlessFactor = (s: WorldState) => 1 + 0.15 * endlessDays(s);
+
+/** Nights of siege so far, tonight included (0 until the base holds the district). */
+export function siegeNight(s: WorldState) {
+  return s.siege === undefined ? 0 : Math.floor((s.tick - s.siege) / TICKS_PER_DAY) + 1;
+}
+/** Every third night of a siege the dead come from two sides at once. */
+export const greatAssault = (s: WorldState) => siegeNight(s) > 0 && siegeNight(s) % 3 === 0;
+/** How much bigger the nightly horde is: endless has its own count (15% a day); a siege before that adds 8% a night. */
+export const hordeFactor = (s: WorldState) => (s.endless !== undefined ? endlessFactor(s) : 1 + 0.08 * siegeNight(s));
 
 /** After the vaccine: keep the zone going for as long as it lasts. */
 /** What a freed district sends on to the next: its 4 best soldiers and a fifth of its stores. */
@@ -1222,7 +1246,7 @@ function pickKind(world: World, day: number, wave: boolean): ZombieKind {
 /** How many walk in with tonight's horde. */
 function hordeSize(world: World, day: number): number {
   const { state } = world;
-  return Math.round((8 + day * 7) * (day >= 8 ? 0.85 : 1) * (hasMod(state, 'swarm') ? 1.3 : 1) * threat(world) * endlessFactor(state)) + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
+  return Math.round((8 + day * 7) * (day >= 8 ? 0.85 : 1) * (hasMod(state, 'swarm') ? 1.3 : 1) * threat(world) * hordeFactor(state)) + Math.floor(state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length / 6);
 }
 /** How long before the nightly horde the scouts' report comes in. */
 export const HORDE_WARNING = 120;
@@ -1242,8 +1266,11 @@ function spawning(world: World) {
   if (minuteOfDay === 20 * 60 - HORDE_WARNING) {
     const gate = day >= 8 ? hordeGate(world) : rimGate(world);
     const est = hordeSize(world, day);
-    state.incoming = { at: state.tick + HORDE_WARNING, anchor: gate?.anchor ?? -1, side: gate?.side ?? '', n: est };
-    log(world, { type: 'incoming', level: 'major', data: { n: Math.max(10, Math.round(est / 10) * 10), side: gate?.side ?? '', hours: HORDE_WARNING / 60 } });
+    // siege, every third night: a second column, half as big again, from the far side
+    const second = greatAssault(state) && gate ? farGate(world, gate.anchor) : undefined;
+    const all = est + (second ? Math.round(est / 2) : 0);
+    state.incoming = { at: state.tick + HORDE_WARNING, anchor: gate?.anchor ?? -1, side: gate?.side ?? '', n: all, anchor2: second?.anchor, side2: second?.side };
+    log(world, { type: 'incoming', level: 'major', data: { n: Math.max(10, Math.round(all / 10) * 10), side: gate?.side ?? '', side2: second?.side ?? '', night: siegeNight(state), hours: HORDE_WARNING / 60 } });
   }
   if (minuteOfDay === 20 * 60) {
     // a crowded zone is a loud one: every 6 people sheltered draw one more
@@ -1252,12 +1279,22 @@ function spawning(world: World) {
     // the nightly horde may go past the normal cap
     // the first week they drift in from every side (a young base can't take a column yet); after that, one road
     const gate = day >= 8 ? hordeGate(world, state.incoming?.anchor) : rimGate(world);
+    const a2 = state.incoming?.anchor2;
+    const second = greatAssault(state) ? (a2 !== undefined && a2 >= 0 ? hordeGate(world, a2) : gate ? farGate(world, gate.anchor) : undefined) : undefined;
     state.incoming = undefined;
     for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, day, true), gate);
-    const brutes = (Math.floor(day / 2) + endlessDays(state)) * (hasMod(state, 'brutes') ? 2 : 1);
+    let brutes = (Math.floor(day / 2) + endlessDays(state)) * (hasMod(state, 'brutes') ? 2 : 1);
     for (let i = 0; i < brutes; i++) spawnAtGate(world, 'brute', gate);
+    let extra = 0;
+    if (second) {
+      extra = Math.round(n / 2);
+      for (let i = 0; i < extra; i++) spawnAtGate(world, pickKind(world, day, true), second);
+      const more = Math.floor(siegeNight(state) / 3) * (hasMod(state, 'brutes') ? 2 : 1);
+      for (let i = 0; i < more; i++) spawnAtGate(world, 'brute', second);
+      brutes += more;
+    }
     alertZombies(world, 0, 0, 1e9, state.tick + HORDE_DRAW);
-    log(world, { type: 'wave', level: 'major', data: { n: n + brutes, day, brutes, side: gate?.side ?? '' } });
+    log(world, { type: 'wave', level: 'major', data: { n: n + extra + brutes, day, brutes, side: gate?.side ?? '', side2: second?.side ?? '', night: siegeNight(state) } });
   }
   // endless, from the 3rd day: a second pack before dawn
   if (endlessDays(state) >= 3 && minuteOfDay === 3 * 60) {
@@ -1335,7 +1372,10 @@ export function step(world: World): void {
     if (state.tick % 240 === 160) planDepots(world);
     if (state.tick % 60 === 30) salvageTick(world);
     mortarTick(world);
-    if (state.auto && state.tick % 240 === 200) commanderRamparts(world);
+    if (state.auto && state.tick % 240 === 200) {
+      commanderRamparts(world);
+      commanderSpecials(world);
+    }
     // heaps settle and rot a little by themselves (one body an hour); burning oil on a rampart eats them away much faster
     if (state.tick % 30 === 11) {
       const oil = hasSpecial(world, 'oil');

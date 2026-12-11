@@ -77,13 +77,15 @@ export function logText(e: LogEvent): string {
         : `🧟 ${e.who}清咗${d.place}第 ${d.floor} 層（${d.zombies} 隻），搵到 2 份木、1 份磚${d.metal ? '、1 份金屬' : ''}同${loot}${ppl}`;
     }
     case 'incoming':
-      return `📡 偵察報告：${d.side ? `${d.side}面` : '四面八方'}有約 ${d.n} 隻喪屍集結緊，${d.hours} 個鐘後到`;
+      if (d.side2) return `📡 攻防戰第 ${d.night} 晚・大攻勢！約 ${d.n} 隻喪屍分兩路，由${d.side}面同${d.side2}面夾攻，${d.hours} 個鐘後到`;
+      return `📡 ${Number(d.night) > 0 ? `攻防戰第 ${d.night} 晚：` : '偵察報告：'}${d.side ? `${d.side}面` : '四面八方'}有約 ${d.n} 隻喪屍集結緊，${d.hours} 個鐘後到`;
     case 'siege':
       return `🏯 佔晒成區（${d.n} 座大廈）！攻防戰開始：打退喪屍有防守點數，可以起城牆、買要塞升級（據點詳情 → ⭐ 要塞）`;
     case 'pile':
       return `🧟 屍堆疊到同牆一樣高，喪屍踩住爬入嚟！派人清走（建築工會去）`;
     case 'wave':
       if (d.dawn) return `🌘 天光前第二波！${d.n} 隻喪屍${d.side ? `由${d.side}面` : ''}殺到`;
+      if (d.side2) return `🌙 大攻勢！${d.n} 隻喪屍由${d.side}面同${d.side2}面兩路殺到${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬）` : ''}`;
       return `🌙 屍潮來襲！${d.n} 隻喪屍${d.side ? `由${d.side}面` : ''}湧入城市${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬）` : ''}`;
     case 'kills':
       return `🎯 ${e.who} 殺咗第 ${d.n} 隻喪屍`;
@@ -112,6 +114,7 @@ export function logText(e: LogEvent): string {
     case 'founding':
       return `🔨 ${e.who} 決定喺${d.place}起據點，開始搬嘢封路`;
     case 'special':
+      if (d.id === 'reinforce') return '🪖 用防守點數叫咗援軍：一個步兵空降緊去主門口';
       if (d.id === 'rampartDone') return `🏯 城牆起好：${d.n} 段，士兵可以企喺牆邊守`;
       if (d.id === 'rampart') return `🏯 落單起城牆：${d.n} 段路障改建（每段 🪵6 🧱4）`;
       return `⭐ 特殊升級：${SPECIALS.find((x) => x.id === d.id)?.label ?? d.id}`;

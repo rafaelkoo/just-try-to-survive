@@ -1183,11 +1183,12 @@ export class Renderer {
         ctx.lineWidth = 3.5 * Math.min(1.5, p1.s);
         ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
         ctx.lineCap = 'butt';
-        const n = 7;
+        const n = 9;
         for (let k = 1; k <= n; k++) {
           const f = k / n;
-          const r = (3 + 12 * f) * fl(k) * Math.min(1.5, p2.s);
-          ctx.fillStyle = f < 0.3 ? `rgba(255,205,80,${a * 0.9})` : f < 0.7 ? `rgba(255,118,26,${a * 0.85})` : `rgba(214,50,26,${a * 0.75})`;
+          // (as wide on screen as the cone it burns: the jet's half-width grows with the distance it has gone)
+          const r = Math.min(16 * Math.min(1.3, p2.s), Math.max(3, Math.hypot(dx, dy) * f * 0.14)) * fl(k);
+          ctx.fillStyle = f < 0.3 ? `rgba(255,205,80,${a * 0.8})` : f < 0.7 ? `rgba(255,118,26,${a * 0.6})` : `rgba(214,50,26,${a * 0.45})`;
           ctx.beginPath(); ctx.arc(p1.x + dx * f, p1.y + dy * f - 2 * f * p2.s, r, 0, Math.PI * 2); ctx.fill();
         }
         ctx.globalAlpha = a;

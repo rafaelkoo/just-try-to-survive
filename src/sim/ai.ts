@@ -504,11 +504,23 @@ function shoot(world: World, h: Human, z: Zombie) {
   if (fl && state.base && (state.base.oil ?? 0) >= flameOil && (flDoc > 0 || Math.hypot(z.x - h.x, z.y - h.y) <= FLAME_REACH)) {
     state.base.oil! -= flameOil;
     h.shootCd = Math.max(5, cls.cooldown); // (a burst, not a stream of single shots: the same pace whatever the gun)
-    for (const o of zombiesWithin(world, z.x, z.y, (1 + 0.2 * fl) * TILE)) {
+    // a jet of fire is a cone: it is aimed at this one, but everything inside the cone burns — those in front of it,
+    // beside it and up to a couple of tiles behind it. It widens as it goes (half-angle 0.22 rad, +0.03 per tier).
+    const d = Math.hypot(z.x - h.x, z.y - h.y) || 1;
+    const ux = (z.x - h.x) / d, uy = (z.y - h.y) / d;
+    const reach = d + (2 + 0.3 * fl) * TILE;
+    const half = Math.tan(0.22 + 0.03 * fl);
+    for (const o of zombiesWithin(world, h.x, h.y, reach)) {
+      const ax = o.x - h.x, ay = o.y - h.y;
+      const along = ax * ux + ay * uy;
+      if (along <= 0) continue;
+      const side = Math.abs(ax * uy - ay * ux);
+      if (side > along * half + 0.5 * TILE) continue; // (half a tile of width at the nozzle: the front rank)
       o.hp -= cls.damage;
       if (o.lastHitBy < 0 || o.hp <= 0) o.lastHitBy = h.id;
     }
-    world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, beam: 'flame' });
+    const ex = h.x + ux * reach, ey = h.y + uy * reach;
+    world.fx.shots.push({ x1: h.x, y1: h.y, x2: ex, y2: ey, t: state.tick, beam: 'flame' });
     lightFire(world, z.x, z.y, 10 * (3 + fl) * (fused(state, 'napalm') ? 2 : 1), h.id);
     return;
   }

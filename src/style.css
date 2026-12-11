@@ -127,27 +127,44 @@ html, body {
 .btn.on { background: var(--accent); color: #17130a; border-color: var(--accent); }
 .btn.menu { flex: 0 0 52px; }
 
+/* A sheet takes the whole screen: nothing behind it can be tapped while it is up, so there is no point
+   showing a sliver of map round a small card. (On a wide screen it is a full-height column in the middle.) */
 .sheet {
   position: absolute;
   inset: 0;
   display: grid;
-  place-items: center;
-  background: rgba(8, 10, 11, 0.78);
+  justify-items: center;
+  background: #0d1014;
 }
 .sheet .card {
-  width: min(440px, 90vw);
-  max-height: 82dvh;
+  width: min(520px, 100vw);
+  height: 100dvh;
+  align-content: start;
   overflow-y: auto;
   /* one scroll bar, down the side, and nothing wider than the card (its single column may not grow past it) */
   overflow-x: hidden;
   grid-template-columns: minmax(0, 1fr);
   overscroll-behavior: contain;
-  padding: 20px;
-  border-radius: 14px;
+  padding: calc(18px + env(safe-area-inset-top)) 18px calc(22px + env(safe-area-inset-bottom));
+  border-radius: 0;
   background: #161a1d;
-  border: 1px solid var(--line);
+  border: 0;
   display: grid;
   gap: 10px;
+}
+.sheet .card.closable > h1:first-child { padding-right: 48px; }
+.sheetx {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top));
+  right: max(10px, calc(50vw - 250px));
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 18px;
 }
 .sheet h1 { margin: 0 0 4px; font-size: 22px; }
 .sheet p { margin: 0 0 6px; color: var(--muted); font-size: 14px; line-height: 1.45; }
@@ -246,7 +263,7 @@ html, body {
 .ticker { border-left: 3px solid var(--cyan); }
 .panel .doing { color: var(--cyan); }
 .panel .bar { background: rgba(148, 163, 184, 0.16); }
-.sheet .card { background: #151921; border-color: var(--line-hi); }
+.sheet .card { background: #151921; }
 
 .cambar {
   position: absolute;
@@ -288,7 +305,7 @@ html, body {
 /* medal shop: tabs + compact rows (fits a 360px-wide phone) */
 .shop { display: grid; gap: 8px; }
 .shopmedals { font-weight: 700; color: var(--accent); }
-.shoptabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.shoptabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .shoptabs .btn { min-height: 44px; padding: 0 2px; font-size: 12px; white-space: nowrap; }
 .shoprow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,0.03); }
 .shoptxt { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
@@ -343,7 +360,7 @@ html, body {
 .loglist p { overflow-wrap: anywhere; }
 
 /* art from the art folder: title banner, map cards, emblems */
-.sheet .card .banner { margin: -6px -6px 10px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.sheet .card .banner { margin: 0 0 10px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
 .sheet .card .banner svg { display: block; width: 100%; height: auto; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .mapcards { display: grid; gap: 10px; margin-top: 6px; }

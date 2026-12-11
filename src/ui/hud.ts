@@ -214,12 +214,15 @@ export class Hud {
       card.append(btn);
     }
     if (onDismiss) {
-      wrap.onclick = (e) => {
-        if (e.target === wrap) {
-          close();
-          onDismiss();
-        }
+      // the sheet fills the screen, so there is no "outside" to tap: a close button in the corner instead
+      const x = el('button', 'sheetx', '✕');
+      x.setAttribute('aria-label', '關閉');
+      x.onclick = () => {
+        close();
+        onDismiss();
       };
+      card.classList.add('closable');
+      wrap.append(x);
     }
     wrap.append(card);
     this.root.append(wrap);

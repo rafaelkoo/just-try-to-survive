@@ -1686,7 +1686,9 @@ function newRun() {
     };
     box.append(card);
   }
-  hud.sheet('揀地圖', '', [], box);
+  hud.sheet('揀地圖', '', [], box, () => {
+    menuOpen = false;
+  });
 }
 
 /** Real-city map: presets, a place name to search, or a map downloaded before. */

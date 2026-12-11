@@ -79,11 +79,12 @@ export function autoCommand(world: World) {
  * Which class the next reinforcement should be. Every class gets a score: how far the army is below the share of
  * it that suits this stage of the run, plus whatever the situation right now calls for (walls down, heavy dead about,
  * men hurt, turrets wrecked, posts empty). The highest score is dropped, with the reason in the log.
+ * The same choice is made for a civilian who finishes militia training (`prefer` = the class his old trade suits).
  */
-function pickClass(world: World, sols: Human[], allowed: SoldierClass[]): { cls: SoldierClass; why: string } {
+export function pickClass(world: World, sols: Human[], allowed: SoldierClass[], prefer?: SoldierClass): { cls: SoldierClass; why: string } {
   const { state } = world;
   const base = state.base;
-  const n = sols.length;
+  const n = Math.max(1, sols.length);
   const has = (c: SoldierClass) => sols.filter((h) => (h.cls ?? 'rifle') === c).length;
   const ok = (c: SoldierClass) => allowed.includes(c);
   const blocks = base?.places?.length ?? 1;
@@ -104,7 +105,7 @@ function pickClass(world: World, sols: Human[], allowed: SoldierClass[]): { cls:
     if (b.hp <= 0) down++;
     if ((b.pile ?? 0) >= 12) heaps++;
   }
-  const avgHp = sols.reduce((a, h) => a + h.hp, 0) / n;
+  const avgHp = sols.length ? sols.reduce((a, h) => a + h.hp, 0) / n : 1;
   const hurt = sols.filter((h) => h.hp < 0.5).length;
   const empty = (base?.towers ?? []).filter((t) => t.guard < 0).length;
   const wrecked = (base?.turrets ?? []).filter((t) => t.hp <= 0).length;
@@ -131,6 +132,8 @@ function pickClass(world: World, sols: Human[], allowed: SoldierClass[]): { cls:
   // men hurt: a medic for every dozen or so
   add('medic', (avgHp < 0.6 || hurt >= 3) && has('medic') < Math.ceil(n / 12) ? 0.5 : 0, `有 ${hurt} 個兵傷得重，要醫護兵`);
   add('medic', lineDone && tentRoom && has('medic') === 0 ? 0.3 : 0, '要醫護兵起醫療帳篷');
+  // a trainee's old trade counts for something (a nurse makes a medic sooner than a stranger does)
+  if (prefer) score[prefer] += 0.3;
   // never more specialists than there is work for
   if (has('engineer') >= Math.max(2, Math.ceil(blocks / 2) + 1)) score.engineer = -1;
   if (has('medic') >= Math.max(1, Math.ceil(n / 8))) score.medic = -1;

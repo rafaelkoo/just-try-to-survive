@@ -13,6 +13,8 @@ import { tileCenter, tileIndex } from './nav';
 import type { World, Human, Base } from './world';
 import { log, rankOfSoldier, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
 import { ELITE_COST } from './classes';
+import type { SoldierClass } from './classes';
+import { pickClass } from './commander';
 import { perk } from './perks';
 import { supplyTargets, selfFed } from './supply';
 import { gear } from './gear';
@@ -750,10 +752,10 @@ function finishTraining(world: World) {
   const { state } = world;
   for (const h of state.humans) {
     if (h.kind !== 'civilian' || h.job !== 'train' || h.trainDone === undefined || state.tick < h.trainDone) continue;
-    let want = SKILL_CLASS[skillOf(h)];
-    // no engineer in the base: the next trainee learns the tools so turrets can go up
-    if (!want && !hasEngineer(world) && (state.base?.turrets?.length ?? 0) < maxTurrets(world)) want = 'engineer';
-    const cls = want && state.classes?.includes(want) ? want : 'rifle';
+    // what he becomes is the commander's call, the same one as for a reinforcement: what the army is short of and
+    // what the situation asks for, with his old trade weighing in (a nurse leans medic, a mechanic engineer)
+    const allowed = state.classes?.length ? state.classes : (['rifle'] as SoldierClass[]);
+    const { cls } = pickClass(world, state.humans.filter((o) => o.kind === 'soldier'), allowed, SKILL_CLASS[skillOf(h)]);
     promoteToSoldier(world, h, cls);
   }
 }

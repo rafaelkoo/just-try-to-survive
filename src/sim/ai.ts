@@ -3,6 +3,7 @@
 import { TILE } from './map';
 import { perk } from './perks';
 import { capstone } from './classes';
+import { boon } from './boons';
 import { nearestWalkable, tileCenter, tileIndex, walkableTile } from './nav';
 import {
   say,
@@ -555,6 +556,16 @@ function shoot(world: World, h: Human, z: Zombie) {
   const arc = gear(state, 'arc');
   world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, sniper: h.cls === 'sniper', beam: lz ? 'laser' : undefined });
   if (rng.next() < cls.hit + towerHit(world, h)) {
+    // 💥 field upgrade: now and then a round bursts and catches everything within a tile of the one it hit
+    const bl = boon(state, 'blast');
+    if (bl && rng.next() < 0.05 * bl) {
+      for (const o of zombiesWithin(world, z.x, z.y, TILE)) {
+        if (o === z) continue;
+        o.hp -= cls.damage;
+        if (o.lastHitBy < 0 || o.hp <= 0) o.lastHitBy = h.id;
+      }
+      world.fx.burns.push({ x: z.x, y: z.y, t: state.tick });
+    }
     // 🔴 laser rifle: the beam goes on through — up to `tier` more of the dead standing on its line take the same hit
     if (lz) {
       const reach = cls.range + towerBonus(world, h);

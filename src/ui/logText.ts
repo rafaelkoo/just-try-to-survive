@@ -4,6 +4,7 @@ import { gameClock } from '../sim/world';
 import { NEED_LABEL } from '../sim/ai';
 import { ROLE_LABEL, Role } from '../sim/squads';
 import { CLASSES, ELITE, SoldierClass } from '../sim/classes';
+import { boonOf } from '../sim/boons';
 import { PROJECTS, Project, JOB_LABEL, Job } from '../sim/base';
 import { SPECIALS } from '../sim/fortress';
 import { SKILL_LABEL, Skill } from '../sim/skills';
@@ -81,6 +82,10 @@ export function logText(e: LogEvent): string {
       return `📡 ${Number(d.night) > 0 ? `攻防戰第 ${d.night} 晚：` : '偵察報告：'}${d.side ? `${d.side}面` : '四面八方'}有約 ${d.n} 隻喪屍集結緊，${d.hours} 個鐘後到`;
     case 'elite':
       return `🎖 ${e.who} 換裝做${ELITE[d.cls as SoldierClass].label}`;
+    case 'boon': {
+      const b = boonOf(String(d.id));
+      return b ? `⬆ 戰場強化：${b.label}${b.max ? ` Lv ${d.lv}（${b.stat(Number(d.lv))}）` : ''}` : '⬆ 戰場強化';
+    }
     case 'loot':
       return `🎁 守到第 ${d.day} 日！戰利品：三件 ${['', 'I', 'II', 'III', 'IV', 'V'][Number(d.tier)]} 階裝備揀一件`;
     case 'tier':

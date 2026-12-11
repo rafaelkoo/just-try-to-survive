@@ -1,5 +1,6 @@
 import { Rng } from './rng';
 import { gear, GearId, GEAR, lootAt } from './gear';
+import { boon, boonTick } from './boons';
 import { GameMap, MapKind, TILE, generateMap, mapThreat } from './map';
 import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableAt, walkableTile } from './nav';
 import { LogEvent, pushLog } from './log';
@@ -329,6 +330,9 @@ export interface WorldState {
   nextSpawn: number;
   soldiersBought: number;
   noSoldierSince: number;
+  boons?: Partial<Record<import('./boons').BoonId, number>>; // field upgrades taken in this run, with levels
+  boonLevel?: number; // battle levels reached (each one offered a choice)
+  boonPick?: { t: number; options: string[] }; // …and the choice of three waiting
   lootTaken?: number; // spoils for holding out that have been offered so far (gear.ts LOOT)
   loot?: { day: number; tier: number; options: string[] }; // …and the choice of three waiting for the player
   fires?: { x: number; y: number; until: number; by: number }[]; // ground set alight by flamethrowers: burns whatever walks through
@@ -988,6 +992,12 @@ export const statsOf = (world: World, h: Human) => {
   if (h.militia && !world.state.base?.facilities?.includes('range')) st.hit = Math.max(0.2, st.hit - MILITIA_HIT_PENALTY);
   if (hasTech(world, 'powder')) st.hit += 0.05;
   st.hit += 0.02 * (world.state.base?.arms ?? 0);
+  if (h.kind === 'soldier' && world.state.boons) {
+    // field upgrades picked in this run
+    st.hit += 0.04 * boon(world.state, 'aim');
+    const rp = boon(world.state, 'rapid');
+    if (rp) st.cooldown = Math.max(2, Math.round(st.cooldown / (1 + 0.08 * rp)));
+  }
   if (h.elite) {
     const c = h.cls ?? 'rifle';
     if (c === 'rifle') (st.cooldown = Math.max(2, Math.round(st.cooldown * 0.4))), (st.ammoPerShot *= 0.6), (st.hit -= 0.08);
@@ -1506,6 +1516,8 @@ export function step(world: World): void {
     if (state.tick % 240 === 160) commanderBuilds(world, freeRoom(world) >= 0);
     if (state.tick % 30 === 7) fundOrders(world);
     if (state.tick % 30 === 19) reequip(world);
+    if (state.tick % 30 === 23) boonTick(world);
+    if (state.boons?.mend && state.tick % 10 === 6) for (const h of soldiers(state)) if (h.hp < 1 && h.hp > 0 && insideBase(world, h.x, h.y)) h.hp = Math.min(1, h.hp + 0.002 * state.boons.mend);
   }
 
   landDrops(world);
@@ -2125,7 +2137,7 @@ function actZombie(world: World, z: Zombie) {
       const onTower = target.kind === 'soldier' && towerAt(world, target);
       const towerCut = onTower ? (onTower.nest ? 0 : 0.5 * (1 - 0.1 * perk(state.perks, 'lookout'))) : target.kind === 'soldier' && onRampart(world, target) ? 0.5 : 1; // a rooftop nest is out of reach; the rampart halves it
       const braced = target.kind === 'soldier' && target.action === 'alarm' ? 1 - 0.12 * perk(state.perks, 'defence') : 1;
-      const plated = (target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) : 1) * (holdingGap(world, target) ? (target.elite && target.eliteKind !== 'axe' ? 0.35 : 0.5) : 1);
+      const plated = (target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) * (1 - 0.08 * boon(state, 'hide')) : 1) * (holdingGap(world, target) ? (target.elite && target.eliteKind !== 'axe' ? 0.35 : 0.5) : 1);
       target.hp -= bite * towerCut * braced * (1 - armor) * plated * waveMight(state);
       z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
     }

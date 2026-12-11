@@ -63,6 +63,7 @@ import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, ELITE, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_LEVELS } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map';
 import { getRealMap, getRealMapAt, placeName, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
+import { boon, boonOf, boonKills, takeBoon } from './sim/boons';
 import { PERKS, PERK_COST, MAX_PERK, PERK_CAT, PERK_LEVELS } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
 import { foodPerDay, buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, wallMax, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, moveTurret, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
@@ -201,6 +202,8 @@ function updateTopbar() {
       ['🪖 士兵', String(sol)],
       ['👥 平民', String(civ), `🛏 ${baseCapacity(world)}`],
       ...(mags.length ? [['🔫 炮台', String(mags.length), `冇彈 ${mags.filter((t) => (t.mag ?? 1) <= 0).length}`] as [string, string, string]] : []),
+      // field upgrades taken in this run
+      ...(Object.keys(s.boons ?? {}).length ? [['⬆ 戰場強化'] as [string], ...Object.entries(s.boons ?? {}).map(([id, lv]) => { const bn = boonOf(id); return [bn?.label ?? id, bn?.max ? `Lv ${lv}` : `×${lv}`, bn?.max ? bn.stat(lv ?? 1) : ''] as [string, string, string]; })] : []),
       // what the commander is wearing this run (fixed when the run started)
       ['⭐ 指揮官裝備'],
       ...(wornGear().length ? wornGear().map(([g, tier]) => [g.label, ROMAN[tier], g.stat(tier)] as [string, string, string]) : [['冇裝備', '—', '勳章頁 → 指揮'] as [string, string, string]]),
@@ -301,6 +304,7 @@ function frame(now: number) {
     const ev = world.state.event;
     if (ev && !settings.radioAuto && ev.tick !== eventShown) showEvent();
     else if (world.state.loot && !document.querySelector('.sheet')) showLoot();
+    else if (world.state.boonPick && !document.querySelector('.sheet')) showBoons();
   }
 
   if (selectedId >= 0 && now - lastPanel > 250) {
@@ -1098,6 +1102,29 @@ function liberateText() {
 
 let eventShown = -1;
 /** A radio call from one of the other groups: the game waits while the player answers. */
+/** A battle level reached: three field upgrades, the player takes one (they last for this run only). */
+function showBoons() {
+  const pick = world.state.boonPick!;
+  const s = world.state;
+  menuOpen = true;
+  const done = (id: string) => {
+    takeBoon(world, id);
+    menuOpen = false;
+    dirty = true;
+    updateTopbar();
+    checkNewLog();
+  };
+  hud.sheet(
+    `⬆ 戰場等級 ${s.boonLevel}：揀一樣強化`,
+    `殺敵 ${s.stats.kills}。強化只喺今局有效，同指揮官裝備係兩套嘢，可以疊埋。\n下一級：殺夠 ${boonKills((s.boonLevel ?? 0) + 1)} 隻。`,
+    pick.options.map((id) => {
+      const b = boonOf(id)!;
+      const lv = boon(s, b.id);
+      return { label: b.max ? `${b.label}　Lv ${lv} → ${lv + 1}：${b.stat(lv + 1)}` : `${b.label}：${b.stat(1)}`, onClick: () => done(id) };
+    }),
+  );
+}
+
 /** Spoils for holding out: three pieces at the tier that day brings; the player keeps one (it cannot be skipped). */
 function showLoot() {
   const loot = world.state.loot!;

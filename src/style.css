@@ -365,6 +365,8 @@ html, body {
 .drawerbody th { text-align: left; padding: 6px 6px 2px; font-size: 11px; opacity: 0.6; font-weight: 600; }
 .drawerbody td.num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 .drawerbody td.note { opacity: 0.6; font-size: 11px; white-space: normal; max-width: 130px; }
+.skillbtn { margin-top: 10px; min-height: 52px; font-size: 13px; line-height: 1.2; white-space: pre-line; border-width: 2px; }
+.skillbtn.cool { opacity: 0.55; }
 .drawertab { flex: none; width: 44px; min-height: 44px; font-size: 18px; border-radius: 0 10px 10px 0; border-left: 0; }
 
 .shopsec { margin: 12px 0 4px; font-size: 12px; font-weight: 700; opacity: 0.75; border-top: 1px solid var(--line); padding-top: 8px; }
@@ -404,7 +406,7 @@ html, body {
 .cmdcard b { font-size: 17px; color: var(--accent); }
 .cmdcard .muted { font-size: 12.5px; line-height: 1.4; }
 .cmdcard .savebar { flex: none; width: 100%; }
-.sheet .card > .btn { height: auto; min-height: 48px; white-space: normal; padding: 8px 12px; line-height: 1.35; }
+.sheet .card > .btn { height: auto; min-height: 48px; white-space: pre-line; padding: 8px 12px; line-height: 1.35; }
 .sheet .card { display: flex; flex-direction: column; }
 .sheet .card > * { flex: none; }
 

@@ -19,6 +19,7 @@ import { pickClass } from './commander';
 import { perk } from './perks';
 import { supplyTargets, selfFed } from './supply';
 import { gear, setOn } from './gear';
+import { needsCore, coreRate } from './doctrine';
 import { owedForOrders } from './parks';
 import { onBelt } from './turrets';
 import { turretStats, tentStats } from './turrets';
@@ -28,10 +29,10 @@ import { onRampart, hasSpecial } from './fortress';
 import { skillOf, SKILL_JOB, SKILL_BONUS, SKILL_CLASS, TRAIN_TICKS, TRAIN_TICKS_GUARD, TRAIN_COST } from './skills';
 import { annexCandidates, towerSite, facilitySite, freeRoom, freeRooms, placeOfTile, workSpot, INDOOR, wallCoverage, ownedPlaces, BUILD_COST, BUILD_WORK, SITE_SLOTS, SITE_JOB, Site, SiteKind } from './territory';
 
-export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train' | 'supply' | 'mats' | 'research' | 'metal' | 'brick' | 'oil';
-export type Project = 'elite' | 'exo' | 'mech' | 'battery' | 'plate' | 'walls2' | 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'forge' | 'kiln' | 'refinery' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3' | 'tent' | 'tent2' | 'nest' | 'nest2' | 'armory' | 'armor' | 'mags' | 'ap' | 'kitchen' | 'bunks' | 'gates' | 'range' | 'fort' | 'arms';
+export type Job = 'farm' | 'ammo' | 'build' | 'med' | 'train' | 'supply' | 'mats' | 'research' | 'metal' | 'brick' | 'oil' | 'core';
+export type Project = 'elite' | 'exo' | 'mech' | 'battery' | 'plate' | 'walls2' | 'farm' | 'workshop' | 'clinic' | 'yard' | 'lab' | 'forge' | 'kiln' | 'refinery' | 'core' | 'walls3' | 'annex' | 'tower' | 'turret' | 'turret2' | 'turret3' | 'tent' | 'tent2' | 'nest' | 'nest2' | 'armory' | 'armor' | 'mags' | 'ap' | 'kitchen' | 'bunks' | 'gates' | 'range' | 'fort' | 'arms';
 
-export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫 整子彈', build: '🔨 起嘢 / 修路障', med: '⛑ 整藥', train: '🪖 受訓做民兵', supply: '🎒 送彈藥', mats: '🪵 做建材', research: '🔬 研究', metal: '🔩 煉金屬', brick: '🧱 燒磚', oil: '🛢 煉火油' };
+export const JOB_LABEL: Record<Job, string> = { farm: '🌱 種菜', ammo: '🔫 整子彈', build: '🔨 起嘢 / 修路障', med: '⛑ 整藥', train: '🪖 受訓做民兵', supply: '🎒 送彈藥', mats: '🪵 做建材', research: '🔬 研究', metal: '🔩 煉金屬', brick: '🧱 燒磚', oil: '🛢 煉火油', core: '🏳 整流派資源' };
 
 export const PROJECTS: Record<Project, { label: string; cost: number; desc: string }> = {
   walls2: { label: '🧱 加固路障', cost: 15, desc: '所有路障 30 → 50 滴血' },
@@ -39,6 +40,7 @@ export const PROJECTS: Record<Project, { label: string; cost: number; desc: stri
   workshop: { label: '🔧 工場', cost: 12, desc: `平民去起；${SITE_SLOTS} 個位，喺度整子彈產量 ×2。每兩個街區一個` },
   yard: { label: '🪵 建材房', cost: 10, desc: `平民去起；${SITE_SLOTS} 個位，平民喺度拆料做建材（快一倍），儲夠就可以買多啲地` },
   forge: { label: '🔩 熔爐', cost: 14, desc: `平民去起；${SITE_SLOTS} 個位，平民喺度將廢鐵煉做金屬（冇熔爐就冇人做）` },
+  core: { label: '🏳 流派核心', cost: 14, desc: `平民去起；${SITE_SLOTS} 個位，平民喺度整據點流派用嘅資源（電力 / 符紙 / 毒劑）` },
   refinery: { label: '🛢 煉油房', cost: 14, desc: `平民去起；${SITE_SLOTS} 個位，平民喺度煉火油（冇煉油房就冇人做）。火焰噴射器用火油，唔用子彈` },
   kiln: { label: '🧱 磚窯', cost: 12, desc: `平民去起；${SITE_SLOTS} 個位，平民喺度燒磚（冇磚窯就冇人做）` },
   lab: { label: '🔬 實驗室', cost: 15, desc: `平民去起；${SITE_SLOTS} 個位，研究科技同疫苗（要遠征帶返樣本）。擁有醫院快 50%` },
@@ -115,6 +117,7 @@ export const EXTRA: Partial<Record<Project, { metal?: number; brick?: number }>>
   forge: { brick: 4 },
   kiln: { metal: 2 },
   refinery: { metal: 4 },
+  core: { metal: 4, brick: 2 },
   clinic: { brick: 3 },
   annex: { brick: 4 },
   lab: { metal: 4, brick: 3 },
@@ -246,10 +249,11 @@ export function normaliseBase(b: Base) {
   b.facilities ??= [];
   b.project ??= null;
   b.orders ??= [];
-  b.work ??= { farm: 0, ammo: 0, build: 0, med: 0, train: 0, supply: 0, mats: 0, research: 0, metal: 0, brick: 0, oil: 0 };
+  b.work ??= { farm: 0, ammo: 0, build: 0, med: 0, train: 0, supply: 0, mats: 0, research: 0, metal: 0, brick: 0, oil: 0, core: 0 };
   b.work.train ??= 0;
   b.work.supply ??= 0;
   b.work.oil ??= 0;
+  b.work.core ??= 0;
   b.work.mats ??= 0;
   b.work.metal ??= 0;
   b.work.brick ??= 0;
@@ -291,7 +295,7 @@ export const siteLimit = (world: World, k: SiteKind) => (k === 'farm' ? 2 * owne
 export { freeRooms };
 const sitesPlanned = (world: World, k: SiteKind) =>
   (world.state.base?.sites ?? []).filter((x) => x.kind === k).length + (world.state.base?.blueprints ?? []).filter((b) => b.kind === k).length;
-const isSiteKind = (p: string): p is SiteKind => p === 'farm' || p === 'workshop' || p === 'clinic' || p === 'yard' || p === 'lab' || p === 'forge' || p === 'kiln' || p === 'refinery';
+const isSiteKind = (p: string): p is SiteKind => p === 'farm' || p === 'workshop' || p === 'clinic' || p === 'yard' || p === 'lab' || p === 'forge' || p === 'kiln' || p === 'refinery' || p === 'core';
 export const SITE_MODE_LABEL: Record<Site['mode'], string> = { auto: '🤖 自動', on: '✅ 長開', off: '⏸ 停用' };
 
 /** Player: cycle a work building auto → always on → off. */
@@ -421,7 +425,7 @@ export function assignJobs(world: World) {
   const blueprints = (base.blueprints ?? []).length - saving - ramps + Math.min(12, ramps);
   const wallsHurt = state.barricades.filter((b) => b.hp < wallMax(world) * 0.75).length;
   const projectCostNow = base.project ? projectCost(world, base.project) : 0;
-  const count: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0, supply: 0, mats: 0, research: 0, metal: 0, brick: 0, oil: 0 };
+  const count: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0, supply: 0, mats: 0, research: 0, metal: 0, brick: 0, oil: 0, core: 0 };
   const prev = new Map(workers.map((w) => [w.id, w.job]));
   const hasClinic = (base.sites ?? []).some((x) => x.kind === 'clinic' && x.mode !== 'off');
   const supplyNeed = supplyTargets(world).length + ((base.turrets ?? []).some((t) => t.hp > 0 && !onBelt(world, t)) && !selfFed(world) ? 1 : 0);
@@ -444,7 +448,9 @@ export function assignJobs(world: World) {
     metal: (base.sites ?? []).some((x) => x.kind === 'forge' && x.mode !== 'off') ? ((base.metal ?? 0) < STORE_MARK ? 0.15 + 0.4 * (1 - (base.metal ?? 0) / STORE_MARK) : -1) : -1,
     brick: (base.sites ?? []).some((x) => x.kind === 'kiln' && x.mode !== 'off') ? ((base.brick ?? 0) < STORE_MARK ? 0.15 + 0.4 * (1 - (base.brick ?? 0) / STORE_MARK) : -1) : -1,
     // oil: only with a refinery, and only while something burns it (the flamethrower) and the tank is under its mark
-    oil: gear(state, 'flame') && (base.sites ?? []).some((x) => x.kind === 'refinery' && x.mode !== 'off') ? ((base.oil ?? 0) < OIL_MARK ? 0.2 + 0.5 * (1 - (base.oil ?? 0) / OIL_MARK) : -1) : -1,
+    oil: (gear(state, 'flame') || state.doctrine === 'fire') && (base.sites ?? []).some((x) => x.kind === 'refinery' && x.mode !== 'off') ? ((base.oil ?? 0) < OIL_MARK ? 0.2 + 0.5 * (1 - (base.oil ?? 0) / OIL_MARK) : -1) : -1,
+    // the doctrine's resource: only with its core room, while the store is under 300
+    core: needsCore(state) && (base.sites ?? []).some((x) => x.kind === 'core' && x.mode !== 'off') ? ((base.essence ?? 0) < 300 ? 0.25 + 0.5 * (1 - (base.essence ?? 0) / 300) : -1) : -1,
     // researchers: only with a lab; steady demand until the vaccine is done
     // (only a trickle when the lab already has the points and just waits for samples)
     research: (base.sites ?? []).some((x) => x.kind === 'lab' && x.mode !== 'off') && currentTech(world) ? ((base.research?.points ?? 0) >= currentTech(world)!.cost ? 0.05 : 0.45) : -1,
@@ -529,12 +535,12 @@ export function assignJobs(world: World) {
   if (owed.wood > 0) want.mats = Math.max(want.mats, 1.6);
   if (owed.metal > 0 && want.metal >= 0) want.metal = Math.max(want.metal, 1.6);
   if (owed.brick > 0 && want.brick >= 0) want.brick = Math.max(want.brick, 1.6);
-  const most: Record<Job, number> = { train: 0, build: 3 + blueprints + down + Math.ceil(wallsHurt / 2), supply: Math.min(Math.ceil(supplyNeed / 3) + (supplyNeed ? 1 : 0), 2 + Math.floor(sols / 10)), farm: room('farm'), ammo: room('ammo'), med: room('med'), mats: room('mats'), research: room('research'), metal: room('metal') - 4, brick: room('brick') - 4, oil: room('oil') - 4 };
+  const most: Record<Job, number> = { train: 0, build: 3 + blueprints + down + Math.ceil(wallsHurt / 2), supply: Math.min(Math.ceil(supplyNeed / 3) + (supplyNeed ? 1 : 0), 2 + Math.floor(sols / 10)), farm: room('farm'), ammo: room('ammo'), med: room('med'), mats: room('mats'), research: room('research'), metal: room('metal') - 4, brick: room('brick') - 4, oil: room('oil') - 4, core: room('core') - 4 };
   // first how many hands each job gets (handed out one by one to whatever the base needs most just then)…
   const jobs = Object.keys(want) as Job[];
   const slots: Record<string, number> = {};
   for (const x of sites) if (x.mode === 'auto') slots[SITE_JOB[x.kind]] = (slots[SITE_JOB[x.kind]] ?? 0) + (free.get(x.tile) ?? 0);
-  const quota: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0, supply: 0, mats: 0, research: 0, metal: 0, brick: 0, oil: 0 };
+  const quota: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0, supply: 0, mats: 0, research: 0, metal: 0, brick: 0, oil: 0, core: 0 };
   // Food and bullets: once the store reaches its reserve the job shuts until it is down to nine tenths, and
   // meanwhile only hands nothing else wants keep stocking up. (Shutting at the mark and opening again a bite
   // later swung hundreds of people between jobs every half hour.)
@@ -658,11 +664,11 @@ export function baseTick(world: World) {
       base.fed = true;
     } else base.fed = false;
   }
-  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.15 * perk(state.perks, 'produce')) * (1 + 0.1 * boon(state, 'harvest')) * (1 + 0.08 * gear(state, 'logistics')) * (gear(state, 'potluck') ? 1 + 0.05 * Math.floor(civs.length / 100) : 1) * crowdFactor(world, civs.length);
+  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.15 * perk(state.perks, 'produce')) * (1 + 0.1 * boon(state, 'harvest')) * (1 + 0.08 * gear(state, 'logistics')) * (state.doctrine === 'stealth' ? 0.9 : 1) * (gear(state, 'potluck') ? 1 + 0.05 * Math.floor(civs.length / 100) : 1) * crowdFactor(world, civs.length);
 
   // production by workers on the land. Builders only make materials while they have
   // nothing to build (they are off building walls otherwise — see world.ts actCivilian).
-  const now: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0, supply: 0, mats: 0, research: 0, metal: 0, brick: 0, oil: 0 };
+  const now: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0, supply: 0, mats: 0, research: 0, metal: 0, brick: 0, oil: 0, core: 0 };
   for (const h of state.humans) {
     if (!insideBase(world, h.x, h.y)) continue;
     if (h.kind === 'civilian' && h.recruited && h.job) {
@@ -689,6 +695,7 @@ export function baseTick(world: World) {
   work.metal = (work.metal ?? 0) + now.metal;
   work.brick = (work.brick ?? 0) + now.brick;
   work.oil = (work.oil ?? 0) + now.oil;
+  work.core = (work.core ?? 0) + now.core * coreRate(state);
   work.research += now.research;
 
   // owning a supermarket / police station / hospital adds ×1.5 (work buildings' ×2 is per worker, above)
@@ -734,6 +741,10 @@ export function baseTick(world: World) {
   while ((work.oil ?? 0) >= matsTicks) {
     work.oil! -= matsTicks;
     base.oil = (base.oil ?? 0) + 1;
+  }
+  while ((work.core ?? 0) >= matsTicks) {
+    work.core! -= matsTicks;
+    base.essence = (base.essence ?? 0) + 1;
   }
 
   const resRate = RESEARCH_TICKS / (ownsKind(world, 'hospital') ? 1.5 : 1) / (1 + 0.2 * perk(state.perks, 'lab')) / (1 + 0.15 * (state.buffs?.research ?? 0));
@@ -1010,7 +1021,8 @@ function buildOrder(world: World) {
       forge: lineDone && (base.metal ?? 0) < STORE_MARK / 2 ? (sitesPlanned(world, 'forge') === 0 ? 0.45 : sitesFull(world, 'forge') ? 0.2 : 0) : 0,
       kiln: lineDone && (base.brick ?? 0) < STORE_MARK / 2 ? (sitesPlanned(world, 'kiln') === 0 ? 0.45 : sitesFull(world, 'kiln') ? 0.2 : 0) : 0,
       // a refinery only when the commander carries the flamethrower; more of them while the tank stays low
-      refinery: lineDone && gear(state, 'flame') && (base.oil ?? 0) < OIL_MARK / 2 ? (sitesPlanned(world, 'refinery') === 0 ? 0.6 : sitesFull(world, 'refinery') ? 0.3 : 0) : 0,
+      core: lineDone && needsCore(state) && (base.essence ?? 0) < 150 ? (sitesPlanned(world, 'core') === 0 ? 0.75 : sitesFull(world, 'core') ? 0.3 : 0) : 0,
+      refinery: lineDone && (gear(state, 'flame') || state.doctrine === 'fire') && (base.oil ?? 0) < OIL_MARK / 2 ? (sitesPlanned(world, 'refinery') === 0 ? 0.6 : sitesFull(world, 'refinery') ? 0.3 : 0) : 0,
       yard: sitesPlanned(world, 'yard') === 0 ? (lineDone ? 0.5 : 0.2) : sitesFull(world, 'yard') ? 0.2 : 0,
       // grow when people are queuing for work, once the current land is safe
       // (a base with materials to spare doesn't wait for the last wall pieces: 80% of the line is enough)
@@ -1019,7 +1031,7 @@ function buildOrder(world: World) {
     };
     // empty rooms while people have no workplace for their job: fit one out for the job with the most of them
     if (freeRoom(world) >= 0) {
-      const KIND: Partial<Record<Job, SiteKind>> = { farm: 'farm', ammo: 'workshop', med: 'clinic', mats: 'yard', research: 'lab', metal: 'forge', brick: 'kiln', oil: 'refinery' };
+      const KIND: Partial<Record<Job, SiteKind>> = { farm: 'farm', ammo: 'workshop', med: 'clinic', mats: 'yard', research: 'lab', metal: 'forge', brick: 'kiln', oil: 'refinery', core: 'core' };
       const noSite = new Map<SiteKind, number>();
       for (const h of state.humans) {
         if (h.kind !== 'civilian' || !h.recruited || !h.job || (h.site !== undefined && h.site >= 0)) continue;
@@ -1264,7 +1276,7 @@ export function fitOutRooms(world: World) {
   if (!base) return;
   const pending = (base.blueprints ?? []).filter((b) => isSiteKind(b.kind as Project)).length;
   if (pending >= 4) return;
-  const KIND: Partial<Record<Job, SiteKind>> = { farm: 'farm', ammo: 'workshop', med: 'clinic', mats: 'yard', research: 'lab', metal: 'forge', brick: 'kiln', oil: 'refinery' };
+  const KIND: Partial<Record<Job, SiteKind>> = { farm: 'farm', ammo: 'workshop', med: 'clinic', mats: 'yard', research: 'lab', metal: 'forge', brick: 'kiln', oil: 'refinery', core: 'core' };
   const noSite = new Map<SiteKind, number>();
   let resting = 0;
   for (const h of state.humans) {

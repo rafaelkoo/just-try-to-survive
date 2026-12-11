@@ -2,6 +2,7 @@ import { Rng } from './rng';
 import { gear, GearId, setOn } from './gear';
 import { boon, boonTick, fused, fusionTick } from './boons';
 import { stylesTick } from './styles';
+import { doctrineTick, commanderSkill, chooseDoctrine, trench, raiseThrall, acidBurst, dinFactor, facility } from './doctrine';
 import { GameMap, MapKind, TILE, generateMap, mapThreat } from './map';
 import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableAt, walkableTile } from './nav';
 import { LogEvent, pushLog } from './log';
@@ -128,7 +129,10 @@ export interface Human {
   trainDone?: number; // tick militia training finishes
   eliteKind?: 'shield' | 'axe'; // a re-equipped close-quarters man: holds the line behind a shield, or cuts through them with a two-handed axe
   chargeAt?: number; // tick of his last charge (close-quarters men)
-  rallyUntil?: number; // within a close-quarters man's war cry until this tick
+  rallyUntil?: number;
+  thrall?: boolean; // one of the dead raised by the talisman (magic doctrine): withers away
+  lastShot?: number; // (fire doctrine: the burst ramp)
+  streak?: number; // within a close-quarters man's war cry until this tick
   elite?: boolean; // re-equipped as the heavy version of his class (ELITE)
   militia?: boolean; // a civilian who was trained to fight
   site?: number; // tile of the farm / workshop / clinic they work at (-1 / undefined: none)
@@ -157,7 +161,9 @@ export interface Zombie {
   /** a decoy tower is calling it: where, and until when */
   lx?: number;
   ly?: number;
-  stunUntil?: number; // pinned by a precision shot: does not move until this tick
+  stunUntil?: number;
+  acidUntil?: number; // marked by acid rounds (bio doctrine): +1 from every hit, poisoned, slowed
+  acidBy?: number; // pinned by a precision shot: does not move until this tick
   shockUntil?: number; // caught by an arc rifle: half speed until this tick
   lureUntil?: number;
   near?: number; // heading for the living this tick (others nearby fall in behind)
@@ -220,6 +226,7 @@ export interface Base {
   plate?: number; // 🦾 armour plating added (repeatable, needs mech armour): bites hurt 5% less each time, on top of everything
   scrap?: number; // workshop scrap towards the next metal
   metal?: number; // 🔩 metal: turrets, steel walls, armory research (scavenged, cleared storeys, workshop scrap)
+  essence?: number; // the doctrine's own resource (power, talismans, toxin), made in the core work room
   oil?: number; // 🛢 oil from the refineries: what the flamethrower burns instead of bullets
   brick?: number; // 🧱 bricks: reinforced walls, workplaces, new land (from rubble: cleared storeys, material makers)
   facilities?: Project[];
@@ -340,6 +347,13 @@ export interface WorldState {
   boonLevel?: number; // battle levels reached (each one offered a choice)
   boonPick?: { t: number; options: string[] }; // …and the choice of three waiting
   lootTier?: number; // the tier of the equipment reward already taken for this run (the result sheet offers one by days survived)
+  doctrine?: import('./doctrine').DoctrineId; // the base's doctrine for this run (picked at founding)
+  docLevel?: number; // …and its level (from docXp when picked)
+  docXp?: Partial<Record<string, number>>; // experience of every doctrine, brought in from the medal shop
+  docDefault?: import('./doctrine').DoctrineId; // picked for the player if nobody chooses (the last one used)
+  skillAt?: number; // tick the doctrine's active skill was last used
+  gas?: { x: number; y: number; until: number }[]; // clouds of the gas shell (bio skill)
+  smokeUntil?: number; // smoke screen (stealth skill): the zone's din carries nowhere until this tick
   mines?: { x: number; y: number }[]; // laid outside the wall (equipment 'mines')
   medevacAt?: number; // tick of the last medical-helicopter lift
   fires?: { x: number; y: number; until: number; by: number }[]; // ground set alight by flamethrowers: burns whatever walks through
@@ -538,6 +552,8 @@ export interface NewRunOptions {
   kit?: Kit; // bought for this run with medals
   mastery?: number; // mastery levels bought (each: +1% aim, +1% wall strength)
   gear?: Partial<Record<GearId, number>>; // the commander's equipment, with tiers
+  docXp?: Partial<Record<string, number>>; // every doctrine's experience (medal shop)
+  docDefault?: import('./doctrine').DoctrineId;
   contract?: boolean; // the special conditions were taken on by choice, for a bigger medal payout
   dayShift?: number; // war for Hong Kong: days of head start for the dead
   buffs?: Buffs; // war for Hong Kong: what the stations held give
@@ -635,6 +651,8 @@ export function newWorld(seed: number, opts: NewRunOptions = {}): World {
     roster: [],
     auto: opts.auto ?? false,
     classes: opts.classes ?? ['rifle'],
+    docXp: opts.docXp,
+    docDefault: opts.docDefault,
     upgrades: opts.upgrades ?? {},
     perks: opts.perks ?? {},
     stats: { kills: 0, rescued: 0, soldiersLost: 0, civiliansLost: 0, peakZombies: 0, spent: 0, brutes: 0 },
@@ -1024,6 +1042,7 @@ export const statsOf = (world: World, h: Human) => {
     if ((h.cls ?? 'rifle') === 'warrior' && gear(s, 'chainsaw')) st.damage += gear(s, 'chainsaw');
     if (setOn(s, 'fire')) st.cooldown = Math.max(2, Math.round(st.cooldown / 1.15));
     if (setOn(s, 'elite')) st.damage += 1;
+    if (facility(s, 'stealth', 2)) { const m = (s.tick + 480) % 1440; if (m >= 1200 || m < 300) st.hit += 0.15; } // night hawk
   }
   if (h.kind === 'soldier' && world.state.boons) {
     // field upgrades picked in this run
@@ -1186,7 +1205,7 @@ export function replanWalls(world: World, prebuilt = false) {
 /** Log a finished piece; announce when the whole wall line is closed. */
 export function builtLog(world: World, kind: BuildKind, tile: number, by: string) {
   const c = tileCenter(world.map, tile);
-  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic' || kind === 'forge' || kind === 'kiln' || kind === 'refinery' || kind === 'turret' || kind === 'tent' || kind === 'depot' || kind === 'nest' || kind === 'armory') {
+  if (kind === 'farm' || kind === 'workshop' || kind === 'clinic' || kind === 'forge' || kind === 'kiln' || kind === 'refinery' || kind === 'core' || kind === 'turret' || kind === 'tent' || kind === 'depot' || kind === 'nest' || kind === 'armory') {
     log(world, { type: 'built', level: 'major', who: by, x: c.x, y: c.y, data: { project: kind } });
     return;
   }
@@ -1540,6 +1559,10 @@ export function step(world: World): void {
     if (state.tick % 30 === 23) boonTick(world);
     if (state.fusions?.length && state.tick % 10 === 8) fusionTick(world);
     if (state.tick % 10 === 5) stylesTick(world);
+    if (state.tick % 10 === 7) doctrineTick(world);
+    if (state.tick % 30 === 17) commanderSkill(world);
+    // nobody chose a doctrine (the choice is offered on screen at founding): the one used last
+    if (!state.doctrine && state.tick - state.base.built >= 120) chooseDoctrine(world, state.docDefault ?? 'tech');
     // field medical kit: every medic patches up the men within two tiles as he goes (late on, nobody waits for a medic
     // to walk over — they mend at the base — so the kit works where the medics are, not only when one is called)
     const mk = gear(state, 'medkit');
@@ -2045,6 +2068,7 @@ function zombieMove(world: World, z: Zombie, tx: number, ty: number, speed: numb
       if (z.atkCd === 0) {
         hitWall(world, wall, ZOMBIES[z.kind].wallDamage * waveMight(world.state));
         if (hasSpecial(world, 'oil')) (z.hp -= 1), (z.lastHitBy = TURRET_SHOOTER); // burning oil down the wall
+        if (world.state.doctrine === 'fire') { const wc = tileCenter(world.map, wall.tile); trench(world, z, wc.x, wc.y); }
         z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
         if (z.kind === 'bomber') explode(world, z);
       }
@@ -2099,7 +2123,7 @@ function actZombie(world: World, z: Zombie) {
   if (z.hp <= 0) return;
   const stats = ZOMBIES[z.kind];
   if ((z.stunUntil ?? 0) > state.tick) return; // pinned by a precision shot
-  const speed = stats.speed * (hasSpecial(world, 'tesla') && nearTower(world, z.x, z.y) ? 0.5 : 1) * ((z.shockUntil ?? 0) > state.tick ? 0.5 : 1);
+  const speed = ((z.acidUntil ?? 0) > state.tick ? 0.72 : 1) * stats.speed * (hasSpecial(world, 'tesla') && nearTower(world, z.x, z.y) ? 0.5 : 1) * ((z.shockUntil ?? 0) > state.tick ? 0.5 : 1);
   if (z.atkCd > 0) z.atkCd--;
 
   // nearest human
@@ -2256,7 +2280,7 @@ function inZoneDin(world: World, x: number, y: number): boolean {
   const b = world.state.base;
   if (!b) return false;
   const c = tileCenter(world.map, b.door);
-  const r = zoneDin(world) * TILE;
+  const r = zoneDin(world) * TILE * dinFactor(world.state);
   return (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y) <= r * r;
 }
 
@@ -2314,6 +2338,8 @@ function resolveDeaths(world: World) {
     for (const z of deadZ) {
       world.fx.corpses.push({ x: z.x, y: z.y, t: state.tick, big: z.kind === 'brute' || z.kind === 'titan' });
       heapAgainstWall(world, z);
+      if (state.doctrine === 'magic') raiseThrall(world, z);
+      else if (state.doctrine === 'bio') acidBurst(world, z);
       if (z.lastHitBy === TURRET_SHOOTER) {
         state.money += ZOMBIES[z.kind].reward;
         state.stats.kills++;

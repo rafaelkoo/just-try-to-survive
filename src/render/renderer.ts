@@ -61,7 +61,7 @@ const shade = (hex: string, k: number) => {
   const c = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
   return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`;
 };
-const JOB_COLOR: Record<string, string> = { farm: '#6fe38a', ammo: '#cfd6dd', build: '#f5b841', med: '#ff8fae', supply: '#38d6f5', mats: '#b98a55', metal: '#8fa3b5', brick: '#c8643c', oil: '#7a66c2', research: '#b58cf5', train: '#7d8c5a' };
+const JOB_COLOR: Record<string, string> = { farm: '#6fe38a', ammo: '#cfd6dd', build: '#f5b841', med: '#ff8fae', supply: '#38d6f5', mats: '#b98a55', metal: '#8fa3b5', brick: '#c8643c', oil: '#7a66c2', core: '#e8e2ff', research: '#b58cf5', train: '#7d8c5a' };
 const WALL_TOP = ['#8b6a45', '#8b6a45', '#b1aca2', '#7f8a93'];
 const WALL_SIDE = ['#5c4329', '#5c4329', '#7c786f', '#545d65'];
 const WALL_H = [8, 8, 12, 16];
@@ -792,6 +792,16 @@ export class Renderer {
       push(d.x, d.y, () => (d.what === 'soldier' ? this.drawParaSoldier(d.x, d.y, z) : this.drawCrate(d.x, d.y, z, typeof d.what === 'string' && d.what !== 'base' ? d.what : 'food')));
     }
     for (const f of this.fires) push(f.x, f.y, () => this.drawFire(f, now));
+    // the gas shell's clouds (bio doctrine)
+    for (const g of state.gas ?? []) {
+      const pt = P.project(g.x, g.y, 2);
+      if (!this.onScreen(pt, 200)) continue;
+      push(g.x, g.y, () => {
+        ctx.fillStyle = `rgba(110,255,90,${0.10 + 0.04 * Math.sin(now / 300)})`;
+        this.ellipse(pt, 5 * TILE);
+        ctx.fill();
+      }, 2);
+    }
     // mines laid outside the wall: a small dark disc with a red light
     for (const m of state.mines ?? []) {
       const pt = P.project(m.x, m.y, 1);
@@ -1884,7 +1894,7 @@ export class Renderer {
     const x0 = b.x + (b.w - (cols * (sz + gap) - gap)) / 2;
     const yTop = b.y + 6;
     const z = b.height + 0.6;
-    const COL: Record<string, string> = { farm: '#5fbf5a', workshop: '#f0b443', clinic: '#ff5a7e', yard: '#c48a52', lab: '#9fd8ff', armory: '#a8c070', forge: '#9aa7b8', kiln: '#d2693c', refinery: '#5b4a8a' };
+    const COL: Record<string, string> = { farm: '#5fbf5a', workshop: '#f0b443', clinic: '#ff5a7e', yard: '#c48a52', lab: '#9fd8ff', armory: '#a8c070', forge: '#9aa7b8', kiln: '#d2693c', refinery: '#5b4a8a', core: '#e8e2ff' };
     const night = phase === 'night';
     cells.forEach((c, k) => {
       const x = x0 + (k % cols) * (sz + gap);

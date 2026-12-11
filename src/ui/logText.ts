@@ -5,6 +5,7 @@ import { NEED_LABEL } from '../sim/ai';
 import { ROLE_LABEL, Role } from '../sim/squads';
 import { CLASSES, ELITE, SoldierClass } from '../sim/classes';
 import { boonOf, FUSIONS } from '../sim/boons';
+import { doctrineOf } from '../sim/doctrine';
 import { PROJECTS, Project, JOB_LABEL, Job } from '../sim/base';
 import { SPECIALS } from '../sim/fortress';
 import { SKILL_LABEL, Skill } from '../sim/skills';
@@ -86,6 +87,14 @@ export function logText(e: LogEvent): string {
       const b = boonOf(String(d.id));
       return b ? `⬆ 戰場強化：${b.label}${b.max ? ` Lv ${d.lv}（${b.stat(Number(d.lv))}）` : ''}` : '⬆ 戰場強化';
     }
+    case 'doctrine': {
+      const dc = doctrineOf(String(d.id));
+      return dc ? `🏳 據點流派：${dc.label}——${dc.modeLabel}` : '🏳 據點流派';
+    }
+    case 'skill': {
+      const dc = doctrineOf(String(d.id));
+      return dc ? `${dc.skill.label}！${dc.skill.desc}` : '主動技';
+    }
     case 'fusion': {
       const f = FUSIONS.find((x) => x.id === d.id);
       return f ? `✨ 融合！${f.label}：${f.desc}` : '✨ 融合';
@@ -158,7 +167,7 @@ export function logText(e: LogEvent): string {
       if (d.project === 'tent') return `⛺ ${e.who ?? '醫護兵'}起好一個野戰醫療帳篷`;
       if (d.project === 'nest') return `🎯 ${e.who ?? '狙擊手'}喺天台起好狙擊點`;
       if (d.project === 'armory') return `🛡 ${e.who ?? '平民'}起好軍械庫，可以研究步兵裝備`;
-      if (d.project === 'farm' || d.project === 'workshop' || d.project === 'clinic' || d.project === 'yard' || d.project === 'forge' || d.project === 'kiln' || d.project === 'refinery') return `🏗 ${e.who ?? '平民'}起好${PROJECTS[d.project as Project].label}，缺嘢或者有閒人就會派人去做`;
+      if (d.project === 'farm' || d.project === 'workshop' || d.project === 'clinic' || d.project === 'yard' || d.project === 'forge' || d.project === 'kiln' || d.project === 'refinery' || d.project === 'core') return `🏗 ${e.who ?? '平民'}起好${PROJECTS[d.project as Project].label}，缺嘢或者有閒人就會派人去做`;
       return `✅ 據點完成：${PROJECTS[d.project as Project].label}——${PROJECTS[d.project as Project].desc}`;
     case 'materials':
       return d.metal ? `🔩 ${e.who} 喺${d.place}執到金屬帶返據點` : `🪵 ${e.who} 喺${d.place}執到木料帶返據點`;

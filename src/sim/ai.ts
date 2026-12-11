@@ -3,6 +3,7 @@
 import { TILE } from './map';
 import { perk } from './perks';
 import { capstone } from './classes';
+import { burstCooldown, hitBonus, afterHit, silent } from './doctrine';
 import { boon, fused } from './boons';
 import { nearestWalkable, tileCenter, tileIndex, walkableTile } from './nav';
 import {
@@ -507,7 +508,8 @@ function shoot(world: World, h: Human, z: Zombie) {
     return;
   }
   if (h.ammo < cls.ammoPerShot) return;
-  h.shootCd = cls.cooldown;
+  const bc = burstCooldown(world, h, cls.cooldown); // (fire doctrine: the longer the burst, the faster)
+  h.shootCd = bc.cd;
   h.ammo -= cls.ammoPerShot;
   if (cls.melee) {
     // hand to hand: no muzzle flash, and nothing for the horde to hear
@@ -605,7 +607,9 @@ function shoot(world: World, h: Human, z: Zombie) {
         cur = best;
       }
     }
-    z.hp -= (cls.damage + (z.kind === 'brute' || z.kind === 'titan' ? gear(state, 'focus') : 0)) * (fused(state, 'execute') && (z.kind === 'brute' || z.kind === 'titan' || z.kind === 'armored' || z.kind === 'charger') ? 2 : 1);
+    const dealt = (cls.damage + (z.kind === 'brute' || z.kind === 'titan' ? gear(state, 'focus') : 0)) * (fused(state, 'execute') && (z.kind === 'brute' || z.kind === 'titan' || z.kind === 'armored' || z.kind === 'charger') ? 2 : 1);
+    z.hp -= dealt + hitBonus(world, z, dealt) + (bc.extra ? cls.damage : 0); // (doctrine: acid, crits; every 4th of a burst doubled)
+    afterHit(world, h, z, dealt, cls.range + towerBonus(world, h));
     z.lastHitBy = h.id;
     const c = h.cls ?? 'rifle';
     // precision scope: a sniper's hit throws the target back a tile and pins it for two seconds (giants only pinned)
@@ -632,7 +636,7 @@ function shoot(world: World, h: Human, z: Zombie) {
       }
     }
   }
-  if (!gear(state, 'laser')) alertZombies(world, h.x, h.y, 12 * TILE, state.tick + 100); // gunfire carries: everything within 12 tiles turns towards it
+  if (!gear(state, 'laser') && !silent(state)) alertZombies(world, h.x, h.y, 12 * TILE, state.tick + 100); // gunfire carries: everything within 12 tiles turns towards it
 }
 
 /** Flamethrower: how close the target must be, and the oil one burst takes. */

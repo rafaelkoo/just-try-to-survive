@@ -50,6 +50,8 @@ export class Hud {
   private toastEl = el('div', 'toast');
   private priorityBtn = el('button', 'btn wide', PRIORITY_LABEL.balanced);
   private viewBtn = el('button', 'btn view', '3D 航拍');
+  /** The base doctrine's active skill (hidden until a doctrine is chosen). */
+  readonly skillBtn = el('button', 'btn skillbtn hidden', '');
   private speedBtns = new Map<Speed, HTMLButtonElement>();
   private toastTimer = 0;
   private tickerTimer = 0;
@@ -87,7 +89,7 @@ export class Hud {
     rotR.setAttribute('aria-label', '向右轉');
     rotR.onclick = () => h.onRotate(1);
     this.viewBtn.onclick = h.onView;
-    camBar.append(this.viewBtn, rotL, rotR);
+    camBar.append(this.viewBtn, rotL, rotR, this.skillBtn);
 
     const row2 = el('div', 'row');
     const labels: [Speed, string][] = [

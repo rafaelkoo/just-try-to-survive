@@ -63,6 +63,7 @@ import { squadOf, ROLE_LABEL } from './sim/squads';
 import { CLASSES, ELITE, SoldierClass, MAX_UPGRADE, UPGRADE_COST, UPGRADE_LEVELS } from './sim/classes';
 import { MAP_LABEL, MAP_DESC, MapKind, placeFloors, placeRooms } from './sim/map';
 import { getRealMap, getRealMapAt, placeName, restoreRealMap, PRESETS, REAL_W, REAL_H } from './ui/realmap';
+import { DOCTRINES, DOC_LEVELS, DoctrineId, docLevelOf, chooseDoctrine, doctrine, docLevel, needsCore, skillProblem, skillCd, useSkill } from './sim/doctrine';
 import { boon, boonOf, boonKills, takeBoon, FUSIONS, fusionsFor, fused, fuseAt } from './sim/boons';
 import { PERKS, PERK_COST, MAX_PERK, PERK_CAT, PERK_LEVELS } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
@@ -196,6 +197,8 @@ function updateTopbar() {
       ['🔩 金屬', n(b.metal ?? 0)],
       ['🧱 磚', n(b.brick ?? 0)],
       ...(b.oil !== undefined || s.gear?.flame ? [['🛢 火油', n(b.oil ?? 0), s.gear?.flame ? '火焰噴射器用' : ''] as [string, string, string]] : []),
+      ...(doctrine(s) ? [[`${doctrine(s)!.label}`, `Lv ${docLevel(s)}`, doctrine(s)!.modeLabel] as [string, string, string]] : []),
+      ...(needsCore(s) ? [[doctrine(s)!.res, n(b.essence ?? 0), '流派核心整'] as [string, string, string]] : []),
       ['🧪 樣本', n(b.samples ?? 0)],
       ...(fortressOn(s) ? [['⭐ 防守點數', n(b.points ?? 0)] as [string, string]] : []),
       ['人手'],
@@ -210,6 +213,27 @@ function updateTopbar() {
       ...(wornGear().length ? wornGear().map(([g, tier]) => [g.label, ROMAN[tier], g.stat(tier)] as [string, string, string]) : [['冇裝備', '—', '勳章頁 → 指揮'] as [string, string, string]]),
       ...(Object.keys(STYLES) as StyleId[]).filter((sid) => setOn(s, sid)).map((sid) => [`${STYLES[sid].label} 套裝`, '✅', STYLES[sid].bonus] as [string, string, string]),
     ]);
+  }
+  {
+    // the doctrine's active skill on its button
+    const d = doctrine(s);
+    const sb = hud.skillBtn;
+    if (!d) sb.classList.add('hidden');
+    else {
+      sb.classList.remove('hidden');
+      const why = skillProblem(world);
+      const left = (s.skillAt ?? -99999) + skillCd(s) - s.tick;
+      const txt = `${d.skill.label}\n${left > 0 ? `${Math.ceil(left / 60)}h` : d.skill.cost ? `${d.res.split(' ')[0]}${d.skill.cost}` : '可以用'}`;
+      if (sb.dataset.t !== txt) (sb.dataset.t = txt), (sb.textContent = txt);
+      sb.classList.toggle('cool', !!why);
+      sb.style.borderColor = d.color;
+      sb.onclick = () => {
+        const no = useSkill(world);
+        hud.toast(no ? `✖ ${no}` : `${d.skill.label}！`);
+        dirty = true;
+        updateTopbar();
+      };
+    }
   }
   const cur = currentTech(world);
   const hasLab = (b.sites ?? []).some((x) => x.kind === 'lab');
@@ -305,6 +329,7 @@ function frame(now: number) {
     world.state.radioAuto = !!settings.radioAuto;
     const ev = world.state.event;
     if (ev && !settings.radioAuto && ev.tick !== eventShown) showEvent();
+    else if (world.state.base && !world.state.doctrine && !document.querySelector('.sheet')) showDoctrines();
     else if (world.state.boonPick && !document.querySelector('.sheet')) showBoons();
   }
 
@@ -550,6 +575,7 @@ function openDropMenu(x: number, y: number) {
       ['forge', '🔩 熔爐'],
       ['kiln', '🧱 磚窯'],
       ['refinery', '🛢 煉油房'],
+      ['core', '🏳 流派核心'],
       ['lab', '🔬 實驗室'],
     ] as const;
     const free = floorsFree(place);
@@ -850,7 +876,7 @@ function updatePanel() {
   };
   actions.append(followBtn);
   if (h.kind === 'civilian' && h.recruited && world.state.base && h.job !== 'train') {
-    const order: (Job | undefined)[] = [undefined, 'farm', 'ammo', 'build', 'mats', 'metal', 'brick', 'oil', 'med', 'research', 'supply'];
+    const order: (Job | undefined)[] = [undefined, 'farm', 'ammo', 'build', 'mats', 'metal', 'brick', 'oil', 'core', 'med', 'research', 'supply'];
     const jobBtn = el('button', h.jobLock ? 'btn on' : 'btn', h.jobLock ? `📌 ${JOB_LABEL[h.jobLock]}` : '🤖 指揮官派工');
     jobBtn.onclick = () => {
       let next = order[(order.indexOf(h.jobLock) + 1) % order.length];
@@ -874,7 +900,7 @@ function missingExtra(p: Project) {
   const k = Math.max(0, (x.brick ?? 0) - (b.brick ?? 0));
   return m || k ? `　· 仲欠${m ? ` ${m} 🔩` : ''}${k ? ` ${k} 🧱` : ''}` : '';
 }
-const SITE_NAME = { farm: '🌱 菜園', workshop: '🔧 工場', clinic: '⛑ 醫療站', yard: '🪵 建材房', lab: '🔬 實驗室', forge: '🔩 熔爐', kiln: '🧱 磚窯', refinery: '🛢 煉油房' } as const;
+const SITE_NAME = { farm: '🌱 菜園', workshop: '🔧 工場', clinic: '⛑ 醫療站', yard: '🪵 建材房', lab: '🔬 實驗室', forge: '🔩 熔爐', kiln: '🧱 磚窯', refinery: '🛢 煉油房', core: '🏳 流派核心' } as const;
 function siteName(tile: number) {
   const st = world.state.base?.sites?.find((x) => x.tile === tile);
   const i = placeOfTile(world.map, tile);
@@ -1004,6 +1030,8 @@ function showResult() {
     s.medalsPaid = medals.total;
     meta.medals += due;
     meta.earned += due;
+    // the doctrine played gains what the run earned
+    if (s.doctrine) meta.docXp = { ...(meta.docXp ?? {}), [s.doctrine]: (meta.docXp?.[s.doctrine] ?? 0) + due };
     meta.bestDays = Math.max(meta.bestDays, s.tick / 1440);
     if (s.liberated && !s.freedCounted) {
       s.freedCounted = true;
@@ -1108,6 +1136,35 @@ function liberateText() {
 
 let eventShown = -1;
 /** A radio call from one of the other groups: the game waits while the player answers. */
+/** The base is founded: pick its doctrine for this run (each has its own level from earlier runs). */
+function showDoctrines() {
+  const s = world.state;
+  menuOpen = true;
+  const done = (id: DoctrineId) => {
+    chooseDoctrine(world, id);
+    meta.lastDoctrine = id;
+    void saveMeta(meta);
+    menuOpen = false;
+    dirty = true;
+    updateTopbar();
+    checkNewLog();
+  };
+  const order = [...DOCTRINES].sort((a, b) => (a.id === meta.lastDoctrine ? -1 : b.id === meta.lastDoctrine ? 1 : 0));
+  hud.sheet(
+    '🏳 揀據點流派',
+    '一局一種。每種有自己嘅傷害方式、三樣設施（流派 Lv 1 / 3 / 5 開）同一個主動技（右邊個掣）。流派等級跟你用佢玩過嘅局數升。戴住佢配對嗰派嘅裝備套裝，資源出得快 50%、主動技冷卻短三成。',
+    order.map((d) => {
+      const lv = docLevelOf(s.docXp?.[d.id] ?? 0);
+      const fac = d.facilities.map((f, k) => (lv >= [1, 3, 5][k] ? f : `🔒 Lv ${[1, 3, 5][k]}：${f}`));
+      return {
+        label: `${d.label}　Lv ${lv}\n${d.modeLabel}：${d.modeDesc}\n${fac.join('\n')}\n主動技 ${d.skill.label}：${d.skill.desc}${d.skill.cost ? `（${d.res} ${d.skill.cost}）` : ''}\n${d.res ? `資源：${d.res}` : '唔使資源'}　·　配 ${STYLES[d.pair].label}${d.cost ? `\n⚠ 代價：${d.cost}` : ''}`,
+        primary: d.id === meta.lastDoctrine,
+        onClick: () => done(d.id),
+      };
+    }),
+  );
+}
+
 /** A battle level reached: three field upgrades, the player takes one (they last for this run only). */
 function showBoons() {
   const pick = world.state.boonPick!;
@@ -1488,7 +1545,7 @@ function openBase(back: () => void) {
 
   const pp = section(`平民　${civN} 人　🛏 床位 ${beds}${civN > beds ? `（${civN - beds} 人瞓走廊，做嘢慢一半）` : ''}`);
   const jobs = el('div', 'chips2');
-  for (const j of ['farm', 'ammo', 'build', 'mats', 'metal', 'brick', 'oil', 'med', 'research', 'supply', 'train'] as Job[]) {
+  for (const j of ['farm', 'ammo', 'build', 'mats', 'metal', 'brick', 'oil', 'core', 'med', 'research', 'supply', 'train'] as Job[]) {
     const n = workers.filter((h) => h.job === j).length;
     if (n) jobs.append(chip(`${JOB_LABEL[j]} ×${n}`));
   }
@@ -1740,6 +1797,11 @@ function openShop(after: () => void) {
         } });
        }
       }
+      box.append(el('div', 'shopsec', '🏳 據點流派等級（用佢玩嘅局賺幾多勳章，佢就升幾多）'));
+      const dl = el('div', 'muted');
+      dl.style.whiteSpace = 'pre-line';
+      box.append(dl);
+      dl.append(DOCTRINES.map((d) => { const xp = meta.docXp?.[d.id] ?? 0; const lv = docLevelOf(xp); return `${d.label} Lv ${lv}${lv < DOC_LEVELS.length ? `（${xp}/${DOC_LEVELS[lv]}）` : '（最高）'}`; }).join('\n'));
       box.append(el('div', 'muted', `🎁 獎勵：一局完咗，按守咗幾多日有三件裝備揀一件——10 日 II 階、20 日 III 階、50 日 IV 階、100 日 V 階。`));
     } else if (shopTab === 'class') {
       for (const c of ALL) {
@@ -2088,7 +2150,7 @@ async function startRun(mapKind: MapKind, realKey?: string, campaign?: { distric
     void saveMeta(meta);
   }
   startWorld(
-    newWorld(randomSeed(), { kit, mastery: meta.mastery, gear: loadout(meta.earned, meta.equip, meta.gearLv), contract: !!contracts, mapKind, realKey, holdDays: war?.holdDays, dayShift: war?.dayShift, mods: war?.mods ?? contracts, buffs: war?.buffs, defence: war?.defence, factions: war?.factions, raidHome: war?.raidHome, campaign: war?.at, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
+    newWorld(randomSeed(), { kit, mastery: meta.mastery, gear: loadout(meta.earned, meta.equip, meta.gearLv), docXp: { ...(meta.docXp ?? {}) }, docDefault: (meta.lastDoctrine as DoctrineId | undefined) ?? 'tech', contract: !!contracts, mapKind, realKey, holdDays: war?.holdDays, dayShift: war?.dayShift, mods: war?.mods ?? contracts, buffs: war?.buffs, defence: war?.defence, factions: war?.factions, raidHome: war?.raidHome, campaign: war?.at, district: campaign?.district, carry: campaign?.carry, bonusMoney: hasUnlock(meta, 'cash') ? 100 : 0, auto: settings.auto, classes: availableClasses(meta), upgrades: { ...meta.upgrades }, perks: { ...meta.perks } }),
   );
   menuOpen = false;
   speed = 0;
@@ -2466,6 +2528,9 @@ registerSW({
     loaded.state.auto ??= settings.auto;
     loaded.state.classes = availableClasses(meta);
     loaded.state.upgrades ??= { ...meta.upgrades };
+    // (a run saved before doctrines: they come from the medal shop as it stands)
+    loaded.state.docXp ??= { ...(meta.docXp ?? {}) };
+    loaded.state.docDefault ??= (meta.lastDoctrine as DoctrineId | undefined) ?? 'tech';
     startWorld(loaded);
     const c = gameClock(saved.state.tick);
     startScreen(true, saved.state.phase === 'deploy' ? '未落地' : `第 ${c.day} 日 ${c.hh}:${c.mm}`);

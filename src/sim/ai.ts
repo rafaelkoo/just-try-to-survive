@@ -300,8 +300,11 @@ export function decideSoldier(world: World, h: Human) {
   const goHome = !!state.base && isNight(state.tick) && !t.sheltered;
   if (goHome) s.order = Math.max(s.order, 0.55 * w.order);
   // fortress phase: by night the army stands to along the rampart (each soldier has his own stretch)
-  const garrison = !!state.base && isNight(state.tick) && fortressOn(state) && hasRampart(world);
-  if (garrison) s.order = Math.max(s.order, 0.6 * w.order);
+  // Once the whole district is held (the siege) they keep to the wall by day as well, at a lower pull: clearing
+  // floors, repairs, alarms and anything inside the walls still come first, but nobody mills about the streets.
+  const held = state.siege !== undefined;
+  const garrison = !!state.base && fortressOn(state) && (isNight(state.tick) ? hasRampart(world) || held : held) && world.walls.size > 0;
+  if (garrison) s.order = Math.max(s.order, (isNight(state.tick) ? 0.6 : 0.32) * w.order);
 
   if (s[h.action] > 0) s[h.action] += INERTIA;
 
@@ -364,7 +367,7 @@ export function decideSoldier(world: World, h: Human) {
     case 'order': {
       const post = garrison ? wallPost(world, h) : -1;
       const home = post >= 0 ? post : goHome && state.base ? nearestDoor(world, h) : -1;
-      h.reason = post >= 0 ? '夜晚，上城牆守' : home >= 0 ? '夜晚，返據點' : '去集合點';
+      h.reason = post >= 0 ? (isNight(state.tick) ? '夜晚，上城牆守' : '攻防戰，守城牆') : home >= 0 ? '夜晚，返據點' : '去集合點';
       const dest = home >= 0 ? home : tileIndex(world.map, state.marker!.x, state.marker!.y);
       if (prev !== 'order' || h.path.length === 0 || h.path[h.path.length - 1] !== dest) pathTo(world, h, dest);
       break;

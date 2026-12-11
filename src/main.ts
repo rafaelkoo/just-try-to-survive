@@ -67,7 +67,7 @@ import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/t
 import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
 import { canSend } from './sim/expedition';
-import { BLOCK_TYPES, RAISE, parkLotAt, lotAt, claimCost, claimProblem, claimPark, blockProblem, orderBlock, raiseProblem, orderRaise } from './sim/parks';
+import { BLOCK_TYPES, RAISE, parkLotAt, lotAt, claimCost, claimProblem, claimPark, blockProblem, orderBlock, orderOn, cancelOrder, raiseProblem, orderRaise } from './sim/parks';
 import { Campaign, DISTRICTS, LINKS, LINES, HOLD_DAYS, DEFEND_DAYS, FORT_MAX, PACK, BUFFS, buffOf, buffsNow, holdChance, autoDefend, afterDefence, fortCost, fortify, rerollMods, reviveVets, MEDAL_FORT, MEDAL_REROLL, MEDAL_REVIVE, lineHeld, newCampaign, canAttack, afterBattle, startingCarry, districtLevel, held, factionOf } from './sim/campaign';
 import { eventText, eventChoices, chooseEvent, commanderPick, mood, FACTION_ICON } from './sim/events';
 import { SKILL_LABEL, SKILL_JOB, skillOf, TRAIN_COST } from './sim/skills';
@@ -75,6 +75,7 @@ import { saveRun, loadRun, clearRun, loadSettings, saveSettings, requestPersiste
 
 const AUTOSAVE_MS = 30_000;
 const TICK_MS = 1000 / TICKS_PER_SECOND;
+const PACE = 2;
 const MAX_TICKS_PER_FRAME = 20; // stop a long stall from freezing the phone
 const PRIORITY_ORDER: Priority[] = ['balanced', 'rescue', 'scavenge', 'defend'];
 
@@ -240,7 +241,9 @@ function frame(now: number) {
   lastTime = now;
 
   if (speed > 0 && !menuOpen && world.state.phase === 'play') {
-    acc += dt * speed;
+    // "1x" runs the clock at twice the sim's base rate (20 game minutes a second): the old 1x felt like half
+    // speed. So 1x / 2x / 5x are what used to be 2x / 4x / 10x.
+    acc += dt * speed * PACE;
     let n = 0;
     // A big late zone can cost a phone more per tick than a frame has to spare. The sim gets a share of each
     // frame and no more: past that the clock runs slower than asked, but the map still scrolls and taps still
@@ -373,20 +376,60 @@ function openBlockMenu(li: number, resume: () => void) {
   const lot = world.state.base?.lots?.[li];
   if (!lot) return resume();
   const size = (lot.w * lot.h) / 49;
+  // an order still saving up: how far it has got, and a way to call it off
+  const saving = orderOn(world, li);
+  if (saving) {
+    const { bp, type } = saving;
+    const got = (need: number, owe: number) => `${need - owe}/${need}`;
+    const box = el('div');
+    const bar = (label: string, need: number, owe: number) => {
+      if (!need) return;
+      const row = el('div', 'siterow');
+      const meter = el('div', 'savebar');
+      const fill = el('i');
+      fill.style.width = `${Math.round(((need - owe) / need) * 100)}%`;
+      meter.append(fill);
+      row.append(el('span', undefined, `${label} ${got(need, owe)}`), meter);
+      box.append(row);
+    };
+    bar('🪵 木', type.wood, bp.owe!.wood);
+    bar('🧱 磚', type.brick, bp.owe!.brick);
+    bar('🔩 金屬', type.metal, bp.owe!.metal);
+    hud.sheet(
+      `📋 預訂緊：${type.label}`,
+      '平民會優先做欠嗰啲料，倉入面一有就撥過嚟（木會留返少少修牆）。儲齊就自動開工。',
+      [
+        {
+          label: '✖ 取消預訂（已儲嘅料全部退返）',
+          onClick: () => {
+            cancelOrder(world, li);
+            hud.toast('已取消預訂，料退返入倉');
+            dirty = true;
+            resume();
+          },
+        },
+        { label: '返回', primary: true, onClick: resume },
+      ],
+      box,
+      resume,
+    );
+    return;
+  }
   hud.sheet(
     '🏗 起邊種樓？',
-    `塊地 ${lot.w} × ${lot.h} 格。新樓入面乾淨，唔使清，每層都可以做工作間同瞓人。即刻扣料，建築工會去起；愈高起得愈耐。`,
+    `塊地 ${lot.w} × ${lot.h} 格。新樓入面乾淨，唔使清，每層都可以做工作間同瞓人。夠料就即刻扣料開工；唔夠都可以預訂，平民會優先儲夠料先起。`,
     [
       ...BLOCK_TYPES.map((t) => {
-        const why = blockProblem(world, li, t);
+        const short = blockProblem(world, li, t);
+        const why = blockProblem(world, li, t, true); // (something other than materials in the way)
         const rooms = Math.max(1, Math.floor(t.floors * size));
         const beds = Math.round(t.floors * 6 * size);
         return {
-          label: `${t.label} ${t.floors} 層：${rooms} 間房、${beds} 張床　🪵${t.wood} 🧱${t.brick}${t.metal ? ` 🔩${t.metal}` : ''}${why ? `　✖ ${why}` : ''}`,
+          label: `${why ? '' : short ? '📋 預訂 ' : ''}${t.label} ${t.floors} 層：${rooms} 間房、${beds} 張床　🪵${t.wood} 🧱${t.brick}${t.metal ? ` 🔩${t.metal}` : ''}${why ? `　✖ ${why}` : short ? `　（${short}）` : ''}`,
           disabled: !!why,
           onClick: () => {
             const err = orderBlock(world, li, t.id);
-            hud.toast(err ? `✖ ${err}` : `🏗 開工：${t.label}，建築工會去起`);
+            hud.toast(err ? `✖ ${err}` : short ? `📋 預訂咗：${t.label}，儲夠料就開工` : `🏗 開工：${t.label}，建築工會去起`);
             dirty = true;
             resume();
           },

@@ -14,6 +14,7 @@ import type { World, Human, Base } from './world';
 import { log, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
 import { perk } from './perks';
 import { supplyTargets, selfFed } from './supply';
+import { owedForOrders } from './parks';
 import { onBelt } from './turrets';
 import { turretStats, tentStats } from './turrets';
 import { clearedFloors } from './clearing';
@@ -400,7 +401,8 @@ export function assignJobs(world: World) {
   const sols = state.humans.filter((h) => h.kind === 'soldier').length || 1;
   // (a whole wall line ordered rebuilt as rampart is a long job, not an emergency: it never calls for more than a dozen builders)
   const ramps = (base.blueprints ?? []).filter((b) => b.kind === 'rampart').length;
-  const blueprints = (base.blueprints ?? []).length - ramps + Math.min(12, ramps);
+  const saving = (base.blueprints ?? []).filter((b) => b.owe).length; // ordered ahead, not startable yet
+  const blueprints = (base.blueprints ?? []).length - saving - ramps + Math.min(12, ramps);
   const wallsHurt = state.barricades.filter((b) => b.hp < wallMax(world) * 0.75).length;
   const projectCostNow = base.project ? projectCost(world, base.project) : 0;
   const count: Record<Job, number> = { farm: 0, ammo: 0, build: 0, med: 0, train: 0, supply: 0, mats: 0, research: 0, metal: 0, brick: 0 };
@@ -504,6 +506,11 @@ export function assignJobs(world: World) {
   const down = state.barricades.filter((b) => b.hp <= 0 || (b.pile ?? 0) >= 10).length; // fallen pieces, and pieces with a heap to clear
   const room = (j: Job) => sites.filter((x) => SITE_JOB[x.kind] === j && x.mode !== 'off').length * SITE_SLOTS + 4;
   // (runners: one serves about three soldiers, and never a crowd of them)
+  // a building ordered ahead: whatever it still lacks is the base's first call on its makers
+  const owed = owedForOrders(world);
+  if (owed.wood > 0) want.mats = Math.max(want.mats, 1.6);
+  if (owed.metal > 0 && want.metal >= 0) want.metal = Math.max(want.metal, 1.6);
+  if (owed.brick > 0 && want.brick >= 0) want.brick = Math.max(want.brick, 1.6);
   const most: Record<Job, number> = { train: 0, build: 3 + blueprints + down + Math.ceil(wallsHurt / 2), supply: Math.min(Math.ceil(supplyNeed / 3) + (supplyNeed ? 1 : 0), 2 + Math.floor(sols / 10)), farm: room('farm'), ammo: room('ammo'), med: room('med'), mats: room('mats'), research: room('research'), metal: room('metal') - 4, brick: room('brick') - 4 };
   // first how many hands each job gets (handed out one by one to whatever the base needs most just then)…
   const jobs = Object.keys(want) as Job[];
@@ -831,7 +838,7 @@ export function queueTrain(world: World): boolean {
 
 /** Materials the unbuilt blueprints still need: kept aside before starting anything else. */
 const blueprintDebt = (world: World) =>
-  (world.state.base?.blueprints ?? []).filter((b) => !b.paid).reduce((a, b) => a + BUILD_COST[b.kind], 0);
+  (world.state.base?.blueprints ?? []).filter((b) => !b.paid && !b.owe).reduce((a, b) => a + BUILD_COST[b.kind], 0);
 
 /** Projects available right now. */
 function available(world: World): Project[] {
@@ -841,7 +848,7 @@ function available(world: World): Project[] {
     if (p === 'annex') return base.places!.length < MAX_BASE_SIZE && pickAnnex(world) >= 0;
     if (p === 'tower') return towersPlanned(world) < maxTowers(world) && towerSite(world) >= 0;
     if (p === 'turret') return hasEngineer(world) && turretsPlanned(world) < maxTurrets(world) && towerSite(world) >= 0;
-    if (p === 'tent') return hasClass(world, 'medic') && tentsPlanned(world) < maxTents(world) && facilitySite(world) >= 0;
+    if (p === 'tent') return hasClass(world, 'medic') && tentsPlanned(world) < Math.max(1, Math.ceil(maxTents(world) / 4)) && facilitySite(world) >= 0;
     if (p === 'tent2') return (base.tents?.length ?? 0) > 0 && !built.includes('tent2');
     if (p === 'nest') return hasClass(world, 'sniper') && nestSpots(world).length > 0;
     if (p === 'nest2') return (base.towers ?? []).some((t) => t.nest) && !built.includes('nest2');

@@ -123,6 +123,8 @@ export function logText(e: LogEvent): string {
     case 'plan':
       if (d.project === 'park') return `🌳 ${d.player ? '你' : '指揮官'}收咗一個公園做地盤：可以喺上面起樓，或者擺哨塔炮台`;
       if (d.project === 'block') return `🏗 ${d.player ? '你' : '指揮官'}喺公園開工起一座 ${d.floors} 層嘅樓，建築工會去起`;
+      if (d.project === 'blockAhead') return `📋 預訂咗一座 ${d.floors} 層嘅樓：平民會優先儲夠料，儲齊就開工`;
+      if (d.project === 'blockFunded') return `🏗 預訂嗰座 ${d.floors} 層嘅樓儲齊料，建築工開工`;
       if (d.project === 'blockDone') return `🏢 ${d.name}（${d.floors} 層）起好咗！入面乾淨，即刻用得`;
       if (d.project === 'raise') return `🏗 ${d.player ? '你' : '指揮官'}喺${d.name}加建 ${d.floors} 層，建築工會去起`;
       if (d.project === 'raiseDone') return `🏢 ${d.name}加建完成：而家 ${d.floors} 層`;

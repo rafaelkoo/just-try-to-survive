@@ -141,7 +141,9 @@ export function onRampart(world: World, h: { x: number; y: number }): boolean {
 
 /** A soldier's own stretch of rampart for the night watch: the garrison spreads itself along the wall, one step inside it. */
 export function wallPost(world: World, h: Human): number {
-  const posts = world.state.barricades.filter((w) => w.ramp && w.hp > 0);
+  // (rampart pieces if there are any yet; before that, any standing piece of the line)
+  let posts = world.state.barricades.filter((w) => w.ramp && w.hp > 0);
+  if (!posts.length) posts = world.state.barricades.filter((w) => w.hp > 0 && !w.old);
   const b = world.state.base;
   if (!posts.length || !b) return -1;
   const w = posts[(h.id * 7919) % posts.length];

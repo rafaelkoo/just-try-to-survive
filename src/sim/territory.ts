@@ -39,6 +39,7 @@ export interface Blueprint {
   lot?: { x: number; y: number; w: number; h: number }; // a building on a park: the ground it will stand on
   floors?: number; // …and its storeys
   raise?: number; // storeys being added on top of this building of the zone (`floors` of them)
+  owe?: { wood: number; brick: number; metal: number }; // ordered ahead: what the store has still to put by before builders may start
 }
 
 export const BUILD_WORK: Record<BuildKind, number> = { wall: 40, tower: 90, turret: 100, tent: 90, depot: 90, nest: 80, armory: 140, block: 1400, farm: 120, workshop: 120, clinic: 150, yard: 100, lab: 160 , forge: 140, kiln: 120 , rampart: 80 };
@@ -439,6 +440,7 @@ export function nextJobFor(world: World, x: number, y: number, maxHp: number, cl
   for (const bp of base.blueprints ?? []) {
     const only = BUILDER_CLASS[bp.kind];
     if (only && only !== cls) continue; // class-only buildings: turret (engineer), tent (medic), sniper nest (sniper)
+    if (bp.owe) continue; // ordered ahead: the materials are still being saved up
     if (!bp.paid && (mat < BUILD_COST[bp.kind] || (bp.kind === 'rampart' && (base.brick ?? 0) < RAMPART.brick))) continue; // can't afford to start it
     const c = tileCenter(world.map, workSpot(world, bp.tile));
     // (a whole building takes a crowd — but the wall line comes first: while walls are still to build, it waits its turn)
@@ -517,6 +519,7 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
       base.blueprints = base.blueprints!.filter((b) => b !== bp); // the wall piece it was for has gone (the line moved)
       return 'stopped';
     }
+    if (bp.owe) return 'stopped';
     if (!bp.paid) {
       const metal = BUILD_METAL[bp.kind] ?? 0;
       const brick = bp.kind === 'rampart' ? RAMPART.brick : 0;

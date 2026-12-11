@@ -178,7 +178,7 @@ function doorFor(world: World, lot: Lot): number {
 }
 
 /** Why this kind of building can't go up on claimed lot `li` (null = it can). */
-export function blockProblem(world: World, li: number, type: BlockType): string | null {
+export function blockProblem(world: World, li: number, type: BlockType, ahead = false): string | null {
   const base = world.state.base;
   const lot = base?.lots?.[li];
   if (!base || !lot) return '呢塊地唔係你嘅';
@@ -186,6 +186,7 @@ export function blockProblem(world: World, li: number, type: BlockType): string 
   const on = (t: number) => inLot(lot, world.map, t);
   if ([...(base.towers ?? []), ...(base.turrets ?? []), ...(base.tents ?? [])].some((s) => on(s.tile)) || (base.blueprints ?? []).some((b) => b.kind !== 'wall' && on(b.tile))) return '塊地上面有哨塔 / 炮台 / 帳篷，要搬走先';
   if (doorFor(world, lot) < 0) return '四周冇路，起咗都入唔到';
+  if (ahead) return null; // ordered ahead: the materials are saved up afterwards
   const short: string[] = [];
   if ((base.materials ?? 0) < type.wood) short.push(`🪵${type.wood - Math.floor(base.materials ?? 0)}`);
   if ((base.brick ?? 0) < type.brick) short.push(`🧱${type.brick - (base.brick ?? 0)}`);
@@ -193,21 +194,83 @@ export function blockProblem(world: World, li: number, type: BlockType): string 
   return short.length ? `仲欠 ${short.join(' ')}` : null;
 }
 
-/** Start a building on a claimed lot: paid in full now, put up by the builders. */
+/** Kept back from an order's savings so the walls can still be mended. */
+const KEEP_WOOD = 25;
+
+/** What the buildings ordered ahead are still waiting for, in all. */
+export function owedForOrders(world: World) {
+  const o = { wood: 0, brick: 0, metal: 0 };
+  for (const b of world.state.base?.blueprints ?? []) if (b.owe) (o.wood += b.owe.wood), (o.brick += b.owe.brick), (o.metal += b.owe.metal);
+  return o;
+}
+
+/** Start a building on a claimed lot. With the materials in store it is paid in full now and the builders go.
+ *  Without, it is ordered ahead: the lot is marked out, the store puts by whatever comes in (all but a little
+ *  wood for the walls), the makers are turned to what is missing, and the builders start once it is all there. */
 export function orderBlock(world: World, li: number, typeId: BlockType['id'], byPlayer = true): string | null {
   const type = BLOCK_TYPES.find((t) => t.id === typeId)!;
-  const why = blockProblem(world, li, type);
+  const short = !!blockProblem(world, li, type) && !blockProblem(world, li, type, true);
+  const why = blockProblem(world, li, type, short && byPlayer);
   if (why) return why;
   const base = world.state.base!;
   const lot = base.lots![li];
+  const door = doorFor(world, lot);
+  const c = tileCenter(world.map, door);
+  if (short) {
+    (base.blueprints ??= []).push({ tile: door, kind: 'block', work: 0, paid: false, queued: true, need: type.work, lot: { ...lot }, floors: type.floors, owe: { wood: type.wood, brick: type.brick, metal: type.metal } });
+    log(world, { type: 'plan', level: 'major', x: c.x, y: c.y, data: { project: 'blockAhead', floors: type.floors } });
+    fundOrders(world);
+    return null;
+  }
   base.materials! -= type.wood;
   base.brick = (base.brick ?? 0) - type.brick;
   base.metal = (base.metal ?? 0) - type.metal;
-  const door = doorFor(world, lot);
   (base.blueprints ??= []).push({ tile: door, kind: 'block', work: 0, paid: true, queued: true, need: type.work, lot: { ...lot }, floors: type.floors });
-  const c = tileCenter(world.map, door);
   log(world, { type: 'plan', level: 'major', x: c.x, y: c.y, data: { project: 'block', floors: type.floors, player: byPlayer ? 1 : 0 } });
   return null;
+}
+
+/** Twice an hour: move what the store can spare into the buildings ordered ahead (first ordered, first served). */
+export function fundOrders(world: World) {
+  const base = world.state.base;
+  if (!base) return;
+  for (const b of base.blueprints ?? []) {
+    if (!b.owe) continue;
+    const wood = Math.min(b.owe.wood, Math.max(0, Math.floor((base.materials ?? 0) - KEEP_WOOD)));
+    const brick = Math.min(b.owe.brick, Math.max(0, Math.floor(base.brick ?? 0)));
+    const metal = Math.min(b.owe.metal, Math.max(0, Math.floor(base.metal ?? 0)));
+    base.materials = (base.materials ?? 0) - wood;
+    base.brick = (base.brick ?? 0) - brick;
+    base.metal = (base.metal ?? 0) - metal;
+    (b.owe.wood -= wood), (b.owe.brick -= brick), (b.owe.metal -= metal);
+    if (b.owe.wood <= 0 && b.owe.brick <= 0 && b.owe.metal <= 0) {
+      b.owe = undefined;
+      b.paid = true;
+      const c = tileCenter(world.map, b.tile);
+      log(world, { type: 'plan', level: 'major', x: c.x, y: c.y, data: { project: 'blockFunded', floors: b.floors ?? 0 } });
+    }
+  }
+}
+
+/** The order on this lot that is still saving up, if any (with what its type costs). */
+export function orderOn(world: World, li: number) {
+  const base = world.state.base;
+  const lot = base?.lots?.[li];
+  if (!base || !lot) return;
+  const bp = (base.blueprints ?? []).find((b) => b.kind === 'block' && b.owe && b.lot && overlap(b.lot, lot));
+  const type = bp && BLOCK_TYPES.find((t) => t.floors === bp.floors);
+  return bp && type ? { bp, type } : undefined;
+}
+/** Call an order off while it is still saving up: everything put by goes back to the store. */
+export function cancelOrder(world: World, li: number): boolean {
+  const o = orderOn(world, li);
+  if (!o) return false;
+  const base = world.state.base!;
+  base.materials = (base.materials ?? 0) + o.type.wood - o.bp.owe!.wood;
+  base.brick = (base.brick ?? 0) + o.type.brick - o.bp.owe!.brick;
+  base.metal = (base.metal ?? 0) + o.type.metal - o.bp.owe!.metal;
+  base.blueprints = base.blueprints!.filter((b) => b !== o.bp);
+  return true;
 }
 
 function addToMap(map: GameMap, b: Built): number {

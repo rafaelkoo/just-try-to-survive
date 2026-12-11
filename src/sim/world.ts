@@ -14,7 +14,7 @@ import type { TechId } from './research';
 import { hasTech, holdTick } from './research';
 import { expeditionTick, awaySoldiers } from './expedition';
 import { eventsTick, Faction, RadioEvent } from './events';
-import { Lot, Built, applyBuilt, commanderBuilds } from './parks';
+import { Lot, Built, applyBuilt, commanderBuilds, fundOrders } from './parks';
 import type { Expedition } from './expedition';
 import { initInfested, infestTick, shelterFor } from './infest';
 import { Turret, Tent, turretsTick, tentsTick, structureInReach, TURRET_SHOOTER } from './turrets';
@@ -1384,6 +1384,7 @@ export function step(world: World): void {
     if ((state.tick + 8 * 60) % TICKS_PER_DAY === 6 * 60) earnDawn(world);
     if (state.tick % 30 === 7) dropOldWalls(world);
     if (state.tick % 240 === 160) commanderBuilds(world, freeRoom(world) >= 0);
+    if (state.tick % 30 === 7) fundOrders(world);
   }
 
   landDrops(world);

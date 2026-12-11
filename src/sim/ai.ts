@@ -42,7 +42,7 @@ import {
 import { writeBoard, squadOf, knownThreatNear } from './squads';
 import { pickBaseSite, wallMax, towerBonus, towerAt, towerHit, FOUND_WORK } from './base';
 import { fortressOn, hasRampart, wallPost } from './fortress';
-import { gear } from './gear';
+import { gear, setOn } from './gear';
 import { nextJobFor, workOn, wallCoverage, workSpot, PILE_CLEAR_FROM } from './territory';
 import { alarmFor } from './alarm';
 import { clearTarget, clearedFloors, clearStep, atDoor } from './clearing';
@@ -142,7 +142,7 @@ export function decideSoldier(world: World, h: Human) {
   const range = cls.range + towerBonus(world, h);
   const trait = traitOf(h);
   // (a fighter with a blade goes for anything within 7 tiles, so long as it isn't a whole horde)
-  if (cls.melee && t.nearest && t.nd <= 7 * TILE && t.near <= 7) s.fight = (0.55 + 0.5 * h.hp) * w.fight;
+  if (cls.melee && t.nearest && t.nd <= (gear(state, 'chainsaw') ? 12 : 7) * TILE && (t.near <= 7 || gear(state, 'chainsaw'))) s.fight = (0.55 + 0.5 * h.hp) * w.fight;
   else if (t.nearest && t.nd <= range && canShoot) s.fight = (0.45 + 0.5 * h.hp) * (t.near > 8 ? 0.6 : 1) * w.fight;
   // a couple of ordinary ones and nothing else about: do it by hand — a shot would bring every zombie
   // within ten tiles. (Out on the streets only; not snipers, not when hurt, and only the slow ordinary ones.)
@@ -222,7 +222,7 @@ export function decideSoldier(world: World, h: Human) {
     // nobody likes going out alone: without a squad-mate near, a trip outside the walls has to be worth more
     if (!t.sheltered && squad && squad.members.length > 1 && !squad.members.some((id) => id !== h.id && near(state, id, h, 8 * TILE))) score *= 0.88;
     if (score > s.scavenge) {
-      s.scavenge = score;
+      s.scavenge = gear(state, 'mines') && state.base ? 0 : score; // (a minefield out there: nobody goes out to search)
       scav = { need, src };
     }
   }
@@ -322,7 +322,7 @@ export function decideSoldier(world: World, h: Human) {
   if (garrison) s.order = Math.max(s.order, (isNight(state.tick) || warned ? 0.6 : 0.32) * w.order);
   // a close-quarters man's place is the gap: wherever the wall is down he goes and stands in it, and nothing short
   // of being badly hurt takes him off it
-  const gap = cls.melee && h.hp > 0.35 ? nearestGap(world, h) : -1;
+  const gap = cls.melee && h.hp > 0.35 && !gear(state, 'chainsaw') ? nearestGap(world, h) : -1; // (with a chainsaw he hunts them instead)
   if (gap >= 0) s.order = Math.max(s.order, 1.25);
 
   if (s[h.action] > 0) s[h.action] += INERTIA;
@@ -513,7 +513,7 @@ function shoot(world: World, h: Human, z: Zombie) {
     // hand to hand: no muzzle flash, and nothing for the horde to hear
     if (rng.next() < cls.hit + 0.04 * perk(state.perks, 'melee')) {
       const heavy = z.kind === 'brute' || z.kind === 'titan' || z.kind === 'armored';
-      const axe = !!h.elite && h.eliteKind === 'axe';
+      const axe = (!!h.elite && h.eliteKind === 'axe') || !!gear(state, 'chainsaw');
       z.hp -= cls.damage + (axe && heavy ? 2 : 0); // (the axe bites deep into the big ones)
       z.lastHitBy = h.id;
       state.stats.melee = (state.stats.melee ?? 0) + 1;
@@ -531,7 +531,7 @@ function shoot(world: World, h: Human, z: Zombie) {
         }
       }
       // blood up: every one he puts down gives him a little back
-      if (felled) h.hp = Math.min(1, h.hp + 0.04 * felled);
+      if (felled) h.hp = Math.min(1, h.hp + 0.04 * felled * (setOn(state, 'melee') ? 2 : 1));
     }
     // the charge: with three or more on him, he throws them back a tile and a half and leaves them reeling
     // (once every two minutes; giants do not move)
@@ -780,7 +780,7 @@ export function actSoldier(world: World, h: Human) {
       // on the tower: shoot whatever is in (boosted) range; snipers pick the toughest
       const range = statsOf(world, h).range + towerBonus(world, h);
       let target = z && d <= range ? z : null;
-      if (h.cls === 'sniper') {
+      if (h.cls === 'sniper' || gear(state, 'watchnet')) {
         for (const o of state.zombies) if (o.hp > (target?.hp ?? 0) && Math.hypot(o.x - h.x, o.y - h.y) <= range) target = o;
       }
       if (target) shoot(world, h, target);

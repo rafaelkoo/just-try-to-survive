@@ -11,14 +11,14 @@ import type { Place } from './map';
 import { walkableTile } from './nav';
 import { tileCenter, tileIndex } from './nav';
 import type { World, Human, Base } from './world';
-import { log, rankOfSoldier, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
+import { log, rankFor, insideBase, replanWalls, promoteToSoldier, makeHuman, MAX_BASE_SIZE, TICKS_PER_DAY } from './world';
 import { ELITE_COST } from './classes';
 import { boon } from './boons';
 import type { SoldierClass } from './classes';
 import { pickClass } from './commander';
 import { perk } from './perks';
 import { supplyTargets, selfFed } from './supply';
-import { gear } from './gear';
+import { gear, setOn } from './gear';
 import { owedForOrders } from './parks';
 import { onBelt } from './turrets';
 import { turretStats, tentStats } from './turrets';
@@ -220,7 +220,7 @@ export function salvageTick(world: World) {
 export const foodPerDay = (world: World) => {
   const s = world.state;
   const civs = s.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
-  return (civs * (1 - 0.08 * perk(s.perks, 'ration')) * (s.base?.facilities?.includes('kitchen') ? 0.75 : 1)) / 2;
+  return (civs * (1 - 0.08 * perk(s.perks, 'ration')) * (s.base?.facilities?.includes('kitchen') ? 0.75 : 1) * (1 - 0.08 * gear(s, 'potluck'))) / 2;
 };
 /** The reserve the base aims to keep (it can hold more: nothing is thrown away). */
 export const stockCap = (world: World) => {
@@ -257,7 +257,7 @@ export function normaliseBase(b: Base) {
   b.trainOrders ??= 0;
 }
 
-export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')) * (hasTech(world, 'concrete') ? 1.25 : 1) * (1 + 0.1 * (world.state.base?.fort ?? 0)) * (1 + 0.1 * (world.state.buffs?.walls ?? 0)) * (1 + 0.01 * Math.min(30, world.state.mastery ?? 0)) * (1 + 0.08 * gear(world.state, 'ironwall')) * (1 + 0.12 * boon(world.state, 'walls')));
+export const wallMax = (world: World) => Math.round(WALL_HP[world.state.base?.level ?? 1] * (1 + 0.2 * perk(world.state.perks, 'walls')) * (hasTech(world, 'concrete') ? 1.25 : 1) * (1 + 0.1 * (world.state.base?.fort ?? 0)) * (1 + 0.1 * (world.state.buffs?.walls ?? 0)) * (1 + 0.01 * Math.min(30, world.state.mastery ?? 0)) * (1 + 0.08 * gear(world.state, 'ironwall')) * (1 + 0.12 * boon(world.state, 'walls')) * (setOn(world.state, 'fortress') ? 1.3 : 1));
 export const hasFacility = (world: World, f: Project) => !!world.state.base?.facilities?.includes(f);
 /** The tower this person is standing on, if any. */
 export function towerAt(world: World, h: { x: number; y: number }) {
@@ -269,11 +269,12 @@ export function towerAt(world: World, h: { x: number; y: number }) {
 /** Extra gun range for a soldier standing on a tower. */
 export const towerBonus = (world: World, h: Human) => {
   const t = towerAt(world, h);
-  const high = boon(world.state, 'reach') * TILE; // field upgrade: further from any height
+  // field upgrade, and the ranged set: further from any height
+  const high = (boon(world.state, 'reach') + (setOn(world.state, 'ranged') ? 2 : 0)) * TILE;
   if (!t) return onRampart(world, h) ? 2 * TILE + high : 0; // fighting from the rampart
   const optics = hasTech(world, 'optics') ? 1 : 0;
   if (t.nest) return (5 + optics + (world.state.base?.facilities?.includes('nest2') ? 2 : 0) + perk(world.state.perks, 'nest')) * TILE + high;
-  return high + (3 + optics + perk(world.state.perks, 'lookout') + (hasSpecial(world, 'searchlight') ? 2 : 0)) * TILE;
+  return high + gear(world.state, 'watchnet') * TILE + (3 + optics + perk(world.state.perks, 'lookout') + (hasSpecial(world, 'searchlight') ? 2 : 0)) * TILE;
 };
 /** Extra hit chance up on a tower / nest. */
 export const towerHit = (world: World, h: Human) => {
@@ -648,7 +649,7 @@ export function baseTick(world: World) {
 
   // civilians eat from the base: one meal each every 2 days; hungry workers do half the work
   const civs = state.humans.filter((h) => h.kind === 'civilian' && h.recruited);
-  const appetite = (1 - 0.08 * perk(state.perks, 'ration')) * (base.facilities!.includes('kitchen') ? 0.75 : 1);
+  const appetite = (1 - 0.08 * perk(state.perks, 'ration')) * (base.facilities!.includes('kitchen') ? 0.75 : 1) * (1 - 0.08 * gear(state, 'potluck'));
   base.hunger = (base.hunger ?? 0) + (civs.length * appetite) / (TICKS_PER_DAY * 2);
   while (base.hunger >= 1) {
     base.hunger -= 1;
@@ -657,7 +658,7 @@ export function baseTick(world: World) {
       base.fed = true;
     } else base.fed = false;
   }
-  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.15 * perk(state.perks, 'produce')) * (1 + 0.1 * boon(state, 'harvest')) * (1 + 0.08 * gear(state, 'logistics')) * crowdFactor(world, civs.length);
+  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.15 * perk(state.perks, 'produce')) * (1 + 0.1 * boon(state, 'harvest')) * (1 + 0.08 * gear(state, 'logistics')) * (gear(state, 'potluck') ? 1 + 0.05 * Math.floor(civs.length / 100) : 1) * crowdFactor(world, civs.length);
 
   // production by workers on the land. Builders only make materials while they have
   // nothing to build (they are off building walls otherwise — see world.ts actCivilian).
@@ -755,9 +756,9 @@ export function baseTick(world: World) {
 /** Soldiers the base wants for the land it holds. */
 const civCount = (world: World) => world.state.humans.filter((h) => h.kind === 'civilian' && h.recruited).length;
 /** Soldiers the base wants: 2 per block + 1, and one more for every 10 people it shelters. */
-export const soldiersWanted = (world: World) => Math.round((2 * (world.state.base?.places?.length ?? 1) + 1 + Math.floor(civCount(world) / 10)) * (1 + 0.1 * gear(world.state, 'conscript')));
+export const soldiersWanted = (world: World) => Math.round((gear(world.state, 'elitecorps') ? 0.5 : 1) * (2 * (world.state.base?.places?.length ?? 1) + 1 + Math.floor(civCount(world) / 10)) * (1 + 0.1 * gear(world.state, 'conscript')));
 /** Militia alive at once: one per block the base holds, plus one per 10 people sheltered (player orders included). */
-export const militiaCap = (world: World) => Math.round(((world.state.base?.places?.length ?? 1) + Math.floor(civCount(world) / 10)) * (1 + 0.1 * gear(world.state, 'conscript')));
+export const militiaCap = (world: World) => Math.round((gear(world.state, 'elitecorps') ? 0.5 : 1) * ((world.state.base?.places?.length ?? 1) + Math.floor(civCount(world) / 10)) * (1 + 0.1 * gear(world.state, 'conscript')));
 
 function finishTraining(world: World) {
   const { state } = world;
@@ -841,7 +842,7 @@ function recruitRule(world: World) {
   if (ordered ? stock.food < RECRUIT_FOOD : !spare) return;
   stock.food -= RECRUIT_FOOD;
   if (ordered) base.recruitOrders! -= 1;
-  base.recruitDone = state.tick + RECRUIT_TICKS - 40 * perk(state.perks, 'recruit');
+  base.recruitDone = state.tick + Math.round((RECRUIT_TICKS - 40 * perk(state.perks, 'recruit')) * (1 - 0.15 * gear(state, 'potluck')));
   const c = tileCenter(world.map, base.door);
   log(world, { type: 'recruit', level: 'minor', x: c.x, y: c.y, data: { food: RECRUIT_FOOD, player: ordered ? 1 : 0 } });
 }
@@ -1380,11 +1381,12 @@ export { available as availableProjects };
 export function reequip(world: World) {
   const { state } = world;
   const base = state.base;
-  if (!base?.facilities?.includes('elite') || (base.metal ?? 0) < ELITE_COST) return;
-  const due = state.humans.filter((h) => h.kind === 'soldier' && !h.elite && h.hp > 0 && rankOfSoldier(h) >= 1).sort((a, b) => b.kills - a.kills);
+  const price = gear(state, 'manual') ? 0 : ELITE_COST; // (the veterans' manual: re-equipment costs nothing)
+  if (!base?.facilities?.includes('elite') || (base.metal ?? 0) < price) return;
+  const due = state.humans.filter((h) => h.kind === 'soldier' && !h.elite && h.hp > 0 && rankFor(state, h) >= 1).sort((a, b) => b.kills - a.kills);
   for (const h of due.slice(0, 2)) {
-    if ((base.metal ?? 0) < ELITE_COST) break;
-    base.metal = (base.metal ?? 0) - ELITE_COST;
+    if ((base.metal ?? 0) < price) break;
+    base.metal = (base.metal ?? 0) - price;
     h.elite = true;
     // close-quarters men: shields and axes in turn, shields first (the player can swap a man over in his panel)
     if (h.cls === 'warrior') h.eliteKind = state.humans.filter((o) => o.elite && o.cls === 'warrior' && o.eliteKind === 'shield').length <= state.humans.filter((o) => o.elite && o.cls === 'warrior' && o.eliteKind === 'axe').length ? 'shield' : 'axe';

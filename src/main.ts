@@ -50,7 +50,7 @@ import {
 } from './sim/world';
 import { LogEvent } from './sim/log';
 import { Renderer, SKINS, SKIN_COST } from './render/renderer';
-import { GEAR, CMD_LEVELS, CMD_MAX, commanderLevel, toNextLevel, gearSlots, gearOf, gearTier, loadout, SLOT_LEVELS, GEAR_MAX, GEAR_COST, ROMAN, TIER_LEVEL, tierCap, heldTier, lootTier, lootMedals, LOOT, GEAR as ALL_GEAR } from './sim/gear';
+import { GEAR, CMD_LEVELS, CMD_MAX, commanderLevel, toNextLevel, gearSlots, gearOf, gearTier, loadout, SLOT_LEVELS, GEAR_MAX, GEAR_COST, ROMAN, TIER_LEVEL, tierCap, heldTier, lootTier, lootMedals, LOOT, GEAR as ALL_GEAR, STYLES, SET_SIZE, StyleId, setOn } from './sim/gear';
 import { MAP_THUMB, EMBLEM, BANNER, art } from './ui/art';
 import { TURRET_MOD, TurretMod, turretModProblem, refitTurret } from './sim/turrets';
 import { SPECIALS, fortressOn, specialProblem, buySpecial, rampartsLeft, rampartsOrdered, orderRamparts, reinforceCost, reinforceProblem, callReinforcement, AIR, airCost, airProblem, buyAir, TOWER_MOD, TowerMod, towerModProblem, refitTower } from './sim/fortress';
@@ -208,6 +208,7 @@ function updateTopbar() {
       // what the commander is wearing this run (fixed when the run started)
       ['⭐ 指揮官裝備'],
       ...(wornGear().length ? wornGear().map(([g, tier]) => [g.label, ROMAN[tier], g.stat(tier)] as [string, string, string]) : [['冇裝備', '—', '勳章頁 → 指揮'] as [string, string, string]]),
+      ...(Object.keys(STYLES) as StyleId[]).filter((sid) => setOn(s, sid)).map((sid) => [`${STYLES[sid].label} 套裝`, '✅', STYLES[sid].bonus] as [string, string, string]),
     ]);
   }
   const cur = currentTech(world);
@@ -1715,7 +1716,12 @@ function openShop(after: () => void) {
       bar.append(fill);
       card.append(el('b', undefined, `指揮官 Lv ${lv}`), el('span', 'muted', lv >= CMD_MAX ? '已經最高級' : `再攞 ${next} 個勳章升 Lv ${lv + 1}（累積 ${meta.earned}）`), bar, el('span', 'muted', `裝備位 ${worn.length}/${slots}${slots < SLOT_LEVELS.length ? `（Lv ${SLOT_LEVELS[slots]} 多一個，最多 ${SLOT_LEVELS.length} 個）` : ''}　· 每件裝備可以用勳章升階或者守城攞戰利品，最高 ${ROMAN[GEAR_MAX]} 階；而家等級用到 ${ROMAN[tierCap(lv)]} 階`));
       box.append(card);
-      for (const g of GEAR) {
+      for (const sid of Object.keys(STYLES) as StyleId[]) {
+       // one heading per way of playing: what three of its pieces worn together bring
+       const inSet = GEAR.filter((x) => x.style === sid);
+       const n = inSet.filter((x) => worn.includes(x.id)).length;
+       box.append(el('div', 'shopsec', `${STYLES[sid].label}　${n >= SET_SIZE ? '✅' : `${n}/${SET_SIZE}`} 套裝：${STYLES[sid].bonus}`));
+       for (const g of inSet) {
         const tier = gearTier(lv, g, meta.gearLv);
         const held = heldTier(g, meta.gearLv); // (may be above what the commander's level can use yet)
         const on = worn.includes(g.id);
@@ -1724,13 +1730,15 @@ function openShop(after: () => void) {
         const desc = tier
           ? `而家 ${ROMAN[tier]} 階：${g.stat(tier)}${held > tier ? `\n🔒 有 ${ROMAN[held]} 階，指揮官要 Lv ${TIER_LEVEL[held]} 先用得盡` : ''}${held < GEAR_MAX ? `\n➡ ${ROMAN[held + 1]} 階：${g.stat(held + 1)}（指揮官 Lv ${TIER_LEVEL[held + 1]}）` : ''}\n指揮方式：${g.script}`
           : `指揮官 Lv ${g.level} 解鎖。${g.stat(1)}。指揮方式：${g.script}`;
-        row(g.label, tier ? (on ? `裝備緊 ${ROMAN[tier]}` : `${ROMAN[tier]} 階`) : '未解鎖', desc, !tier ? `Lv ${g.level}` : on ? '卸下' : full ? '冇位' : '裝備', !tier || full, () => {
+        const descFull = `${desc}${g.cost ? `\n⚠ 代價：${g.cost}` : ''}`;
+        row(g.label, tier ? (on ? `裝備緊 ${ROMAN[tier]}` : `${ROMAN[tier]} 階`) : '未解鎖', descFull, !tier ? `Lv ${g.level}` : on ? '卸下' : full ? '冇位' : '裝備', !tier || full, () => {
           meta.equip = on ? worn.filter((x) => x !== g.id) : [...worn, g.id];
         }, undefined, !tier ? undefined : held >= GEAR_MAX ? { label: '✅ 滿階', disabled: true, buy: () => undefined } : { label: `⬆ ${ROMAN[held + 1]} 階 🎖${cost}`, disabled: meta.medals < cost, buy: () => {
           meta.medals -= cost;
           meta.gearLv = { ...(meta.gearLv ?? {}), [g.id]: held + 1 };
           hud.toast(`${g.label} 升到 ${ROMAN[held + 1]} 階${lv < TIER_LEVEL[held + 1] ? `（指揮官 Lv ${TIER_LEVEL[held + 1]} 先用得盡）` : `：${g.stat(held + 1)}`}（下一局生效）`);
         } });
+       }
       }
       box.append(el('div', 'muted', `🎁 獎勵：一局完咗，按守咗幾多日有三件裝備揀一件——10 日 II 階、20 日 III 階、50 日 IV 階、100 日 V 階。`));
     } else if (shopTab === 'class') {
@@ -1839,12 +1847,14 @@ function showGear(after: () => void) {
     for (const h of ['裝備', '階', '數值', '指揮方式']) head.append(el('th', undefined, h));
     for (const [g, tier] of worn) {
       const tr = table.insertRow();
-      tr.insertCell().textContent = g.label;
+      tr.insertCell().textContent = `${g.label}\n${STYLES[g.style].label}`;
       tr.insertCell().textContent = ROMAN[tier];
-      tr.insertCell().textContent = g.stat(tier);
+      tr.insertCell().textContent = g.stat(tier) + (g.cost ? `\n⚠ ${g.cost}` : '');
       tr.insertCell().textContent = g.script;
     }
     box.append(table);
+    const sets = (Object.keys(STYLES) as StyleId[]).filter((sid) => setOn(world.state, sid));
+    box.append(el('div', 'muted', sets.length ? `✅ 套裝效果：${sets.map((sid) => `${STYLES[sid].label}（${STYLES[sid].bonus}）`).join('；')}` : `套裝效果：同一派戴夠 ${SET_SIZE} 件先有`));
   }
   const lv = commanderLevel(meta.earned);
   hud.sheet('⭐ 指揮官裝備', `指揮官 Lv ${lv}　·　今局裝備 ${worn.length} 件（開局嗰陣定咗；喺勳章頁改嘅，下一局先生效）`, [{ label: '返回', primary: true, onClick: after }], box, after);

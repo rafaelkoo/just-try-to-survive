@@ -1,6 +1,7 @@
 import { Rng } from './rng';
-import { gear, GearId } from './gear';
+import { gear, GearId, setOn } from './gear';
 import { boon, boonTick, fused, fusionTick } from './boons';
+import { stylesTick } from './styles';
 import { GameMap, MapKind, TILE, generateMap, mapThreat } from './map';
 import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableAt, walkableTile } from './nav';
 import { LogEvent, pushLog } from './log';
@@ -127,6 +128,7 @@ export interface Human {
   trainDone?: number; // tick militia training finishes
   eliteKind?: 'shield' | 'axe'; // a re-equipped close-quarters man: holds the line behind a shield, or cuts through them with a two-handed axe
   chargeAt?: number; // tick of his last charge (close-quarters men)
+  rallyUntil?: number; // within a close-quarters man's war cry until this tick
   elite?: boolean; // re-equipped as the heavy version of his class (ELITE)
   militia?: boolean; // a civilian who was trained to fight
   site?: number; // tile of the farm / workshop / clinic they work at (-1 / undefined: none)
@@ -338,6 +340,8 @@ export interface WorldState {
   boonLevel?: number; // battle levels reached (each one offered a choice)
   boonPick?: { t: number; options: string[] }; // …and the choice of three waiting
   lootTier?: number; // the tier of the equipment reward already taken for this run (the result sheet offers one by days survived)
+  mines?: { x: number; y: number }[]; // laid outside the wall (equipment 'mines')
+  medevacAt?: number; // tick of the last medical-helicopter lift
   fires?: { x: number; y: number; until: number; by: number }[]; // ground set alight by flamethrowers: burns whatever walks through
   overrunSince?: number; // tick since which the zone has been overrun with one soldier or none left (a day of it ends the run) // tick the last soldier died, or -1
   squads: Squad[];
@@ -435,6 +439,8 @@ export const RANKS = ['新兵', '下士', '中士', '上士', '軍官'];
 const RANK_AT = [30, 100, 250, 600];
 export const rankOf = (kills: number) => RANK_AT.filter((k) => kills >= k).length;
 export const rankOfSoldier = (h: Human) => rankOf((h.vet ?? 0) + h.kills);
+/** A soldier's rank in this run (the veterans' manual makes kills count for more). */
+export const rankFor = (s: WorldState, h: Human) => rankOf(((h.vet ?? 0) + h.kills) * (1 + 0.25 * gear(s, 'manual')));
 
 /** What makes this fight different (war for Hong Kong: each station has its own). */
 export type ModId = 'fog' | 'brutes' | 'swarm' | 'dear' | 'hungry' | 'runners' | 'bombers' | 'siege';
@@ -987,10 +993,10 @@ export const classOf = (h: Human) => CLASSES[h.cls ?? 'rifle'];
 export const statsOf = (world: World, h: Human) => {
   const st = upgradedStats(h.cls ?? 'rifle', world.state.upgrades);
   // rank: experience tells
-  const rank = rankOfSoldier(h);
+  const rank = rankFor(world.state, h);
   st.hit += 0.02 * rank;
   if (h.kind === 'soldier' && traitOf(h) === 'marksman') st.hit += 0.05;
-  if (shaken(world.state, h)) st.hit -= 0.05;
+  if (shaken(world.state, h) && !((h.rallyUntil ?? 0) > world.state.tick)) st.hit -= 0.05;
   if (h.kind === 'soldier') st.hit += 0.01 * Math.min(MASTERY_MAX, world.state.mastery ?? 0);
   st.armor = Math.min(0.8, st.armor + 0.04 * rank);
   if (hasMod(world.state, 'fog')) st.range *= 0.75;
@@ -1005,6 +1011,19 @@ export const statsOf = (world: World, h: Human) => {
     if (c === 'medic' && mk) (st.healBonus += 0.15 * mk), (st.meds += mk);
     if (c === 'sniper' && mm) (st.range += 0.5 * mm * TILE), (st.damage += mm);
     if (c === 'warrior' && sh) st.armor = Math.min(0.85, st.armor + 0.06 * sh);
+  }
+  if (h.kind === 'soldier') {
+    const s = world.state;
+    // pieces of equipment that work on every soldier, and the style sets
+    const ec = gear(s, 'elitecorps');
+    if (ec) (st.hit += 0.04 * ec), (st.armor = Math.min(0.85, st.armor + 0.06 * ec)), (st.damage += ec >= 4 ? 2 : 1);
+    const wc = gear(s, 'warcry');
+    if (wc && (h.rallyUntil ?? 0) > s.tick) (st.hit += 0.04 * wc), (st.cooldown = Math.max(2, Math.round(st.cooldown / (1 + 0.05 * wc))));
+    const wn = gear(s, 'watchnet');
+    if (wn && towerAt(world, h)) st.damage += wn >= 3 ? 2 : 1;
+    if ((h.cls ?? 'rifle') === 'warrior' && gear(s, 'chainsaw')) st.damage += gear(s, 'chainsaw');
+    if (setOn(s, 'fire')) st.cooldown = Math.max(2, Math.round(st.cooldown / 1.15));
+    if (setOn(s, 'elite')) st.damage += 1;
   }
   if (h.kind === 'soldier' && world.state.boons) {
     // field upgrades picked in this run
@@ -1520,6 +1539,7 @@ export function step(world: World): void {
     if (state.tick % 30 === 19) reequip(world);
     if (state.tick % 30 === 23) boonTick(world);
     if (state.fusions?.length && state.tick % 10 === 8) fusionTick(world);
+    if (state.tick % 10 === 5) stylesTick(world);
     // field medical kit: every medic patches up the men within two tiles as he goes (late on, nobody waits for a medic
     // to walk over — they mend at the base — so the kit works where the medics are, not only when one is called)
     const mk = gear(state, 'medkit');
@@ -2155,7 +2175,7 @@ function actZombie(world: World, z: Zombie) {
       const onTower = target.kind === 'soldier' && towerAt(world, target);
       const towerCut = onTower ? (onTower.nest ? 0 : 0.5 * (1 - 0.1 * perk(state.perks, 'lookout'))) : target.kind === 'soldier' && onRampart(world, target) ? 0.5 : 1; // a rooftop nest is out of reach; the rampart halves it
       const braced = target.kind === 'soldier' && target.action === 'alarm' ? 1 - 0.12 * perk(state.perks, 'defence') : 1;
-      const plated = (target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) * (1 - 0.08 * boon(state, 'hide')) : 1) * (holdingGap(world, target) ? (target.elite && target.eliteKind !== 'axe' ? 0.35 : 0.5) : 1) * (fused(state, 'mountain') && target.kind === 'soldier' && (onRampart(world, target) || holdingGap(world, target)) ? 0.5 : 1) * (fused(state, 'bulwark') && target.cls === 'warrior' ? 0.3 : 1);
+      const plated = (target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) * (1 - 0.08 * boon(state, 'hide')) : 1) * (holdingGap(world, target) ? (target.elite && target.eliteKind !== 'axe' ? 0.35 : 0.5) : 1) * (fused(state, 'mountain') && target.kind === 'soldier' && (onRampart(world, target) || holdingGap(world, target)) ? 0.5 : 1) * (fused(state, 'bulwark') && target.cls === 'warrior' ? 0.3 : 1) * (setOn(state, 'melee') && target.cls === 'warrior' ? 0.7 : 1);
       target.hp -= bite * towerCut * braced * (1 - armor) * plated * waveMight(state);
       z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
     }
@@ -2318,6 +2338,9 @@ function resolveDeaths(world: World) {
     }
   }
 
+  // 🩸 blood bank: a fallen soldier may be pulled through
+  const bb = gear(state, 'bloodbank');
+  if (bb) for (const h of state.humans) if (h.kind === 'soldier' && h.hp <= 0 && world.rng.next() < 0.08 * bb) h.hp = 0.25;
   // ⚡ fusion: the first soldier to fall is shocked back onto his feet (once every 300 ticks)
   if (fused(state, 'defib') && state.tick - (state.defibAt ?? -999) >= 300) {
     const down = state.humans.find((h) => h.kind === 'soldier' && h.hp <= 0);
@@ -2336,7 +2359,7 @@ function resolveDeaths(world: World) {
       for (const o of state.humans) {
         if (o.kind !== 'soldier' || o.hp <= 0 || Math.abs(o.x - h.x) > 8 * TILE || Math.abs(o.y - h.y) > 8 * TILE) continue;
         const tr = traitOf(o);
-        if (tr === 'steady') continue;
+        if (tr === 'steady' || gear(state, 'bloodbank')) continue; // (a blood bank behind them: they keep their nerve)
         o.shakenUntil = state.tick + (tr === 'brave' ? 40 : 90);
         say(world, o, [`${h.name}！`, '唔好呀…', '佢冇咗…頂住！', '醫護兵！']);
       }

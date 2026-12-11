@@ -792,6 +792,18 @@ export class Renderer {
       push(d.x, d.y, () => (d.what === 'soldier' ? this.drawParaSoldier(d.x, d.y, z) : this.drawCrate(d.x, d.y, z, typeof d.what === 'string' && d.what !== 'base' ? d.what : 'food')));
     }
     for (const f of this.fires) push(f.x, f.y, () => this.drawFire(f, now));
+    // mines laid outside the wall: a small dark disc with a red light
+    for (const m of state.mines ?? []) {
+      const pt = P.project(m.x, m.y, 1);
+      if (!this.onScreen(pt)) continue;
+      push(m.x, m.y, () => {
+        ctx.fillStyle = 'rgba(20,22,20,0.9)';
+        this.ellipse(pt, 3.2);
+        ctx.fill();
+        ctx.fillStyle = (now + m.x * 13) % 1200 < 300 ? '#ff4f4f' : '#7a2a2a';
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 1.3 * pt.s, 0, Math.PI * 2); ctx.fill();
+      }, -1);
+    }
 
     const gScale = isNight ? 1.1 : isDusk ? 0.92 : 0.72;
     const leaders = new Set(state.squads.filter((sq) => sq.members.length > 1).map((sq) => sq.leader));

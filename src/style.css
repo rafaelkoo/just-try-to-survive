@@ -411,6 +411,6 @@ html, body {
 /* the commander's equipment worn this run (menu) */
 .geartable { width: 100%; border-collapse: collapse; font-size: 13px; }
 .geartable th { text-align: left; font-size: 11px; opacity: 0.6; font-weight: 600; padding: 6px 6px 4px; border-bottom: 1px solid var(--line); }
-.geartable td { padding: 8px 6px; vertical-align: top; border-bottom: 1px solid var(--line); line-height: 1.4; }
-.geartable td:nth-child(1) { white-space: nowrap; font-weight: 600; }
+.geartable td { padding: 8px 6px; vertical-align: top; border-bottom: 1px solid var(--line); line-height: 1.4; white-space: pre-line; }
+.geartable td:nth-child(1) { white-space: pre-line; font-weight: 600; }
 .geartable td:nth-child(2) { color: #f0b440; font-weight: 700; white-space: nowrap; }

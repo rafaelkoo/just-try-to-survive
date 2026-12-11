@@ -4,7 +4,8 @@ import { dropPrice } from './world';
 import { CLASSES, SoldierClass } from './classes';
 import { TILE } from './map';
 import { tileCenter } from './nav';
-import { pickBaseSite } from './base';
+import { pickBaseSite, soldiersWanted } from './base';
+import { gear } from './gear';
 import {
   World,
   Human,
@@ -67,6 +68,8 @@ export function autoCommand(world: World) {
   }
 
   // 4. reinforcements, picking the class the team lacks
+  // (the elite corps: only up to the number the base wants, never more)
+  if (gear(state, 'elitecorps') && sols.length >= soldiersWanted(world)) return;
   const want = pickClass(world, sols, allowed);
   const price = soldierPrice(state, want.cls);
   if (state.money >= price + RESERVE && !pending('soldier')) {

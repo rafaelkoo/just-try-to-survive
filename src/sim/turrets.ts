@@ -4,7 +4,7 @@
 import { TILE } from './map';
 import { tileCenter } from './nav';
 import type { World } from './world';
-import { alertZombies } from './world';
+import { alertZombies, insideBase } from './world';
 import { hasTech } from './research';
 import { perk, AUTOFEED_TICKS } from './perks';
 
@@ -47,6 +47,15 @@ export function turretStats(world: World) {
 /** With the autofeed perk, the belt starts refilling a turret once its magazine is below this. */
 export const AUTOFEED_BELOW = 0.6;
 
+/** Reload time for a turret on the base's own land when the autofeed perk is not bought. */
+export const BELT_TICKS = 120;
+/** Does this turret reload itself from the store? With the autofeed perk: all of them. Without: those on base land. */
+export function onBelt(world: World, t: Turret): boolean {
+  if (perk(world.state.perks, 'autofeed') > 0) return true;
+  const c = tileCenter(world.map, t.tile);
+  return insideBase(world, c.x, c.y);
+}
+
 export function turretsTick(world: World) {
   const { state, map, rng } = world;
   const base = state.base;
@@ -58,7 +67,9 @@ export function turretsTick(world: World) {
     // With it, a belt from the base's stock tops it up as soon as it runs low — while it goes on firing —
     // so no civilian has to walk out to it.
     t.mag ??= 1;
-    const feed = AUTOFEED_TICKS[perk(state.perks, 'autofeed')];
+    // A turret standing on the base's own land is on the belt anyway (slowly); the perk makes it quicker and
+    // reaches the ones posted outside the walls too.
+    const feed = AUTOFEED_TICKS[perk(state.perks, 'autofeed')] || (onBelt(world, t) ? BELT_TICKS : 0);
     const stock = state.stock[base.place];
     if (feed && t.mag < AUTOFEED_BELOW && stock.ammo > 0) {
       t.reload = (t.reload ?? feed) - 1;

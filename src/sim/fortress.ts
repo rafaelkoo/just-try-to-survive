@@ -17,7 +17,7 @@ export const SPECIALS: { id: Special; label: string; group: string; desc: string
 ];
 
 /** Points and specials are a thing once the district is freed or the zone has gone on into endless mode. */
-export const fortressOn = (s: WorldState) => !!s.liberated || s.endless !== undefined;
+export const fortressOn = (s: WorldState) => !!s.liberated || s.endless !== undefined || s.siege !== undefined;
 export const hasSpecial = (world: World, id: Special) => !!world.state.base?.specials?.includes(id);
 
 /** What beating one of them off is worth. */
@@ -37,7 +37,7 @@ export function earnDawn(world: World) {
 export function specialProblem(world: World, id: Special): string | null {
   const b = world.state.base;
   if (!b) return '未有據點';
-  if (!fortressOn(world.state)) return '要解放咗成區、或者入咗無盡模式先有';
+  if (!fortressOn(world.state)) return '要佔晒成區、或者入咗無盡模式先有';
   if (b.specials?.includes(id)) return '已經有';
   const sp = SPECIALS.find((x) => x.id === id)!;
   if (id === 'oil' && !hasRampart(world)) return '要先起城牆';

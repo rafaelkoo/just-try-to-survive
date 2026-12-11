@@ -6,7 +6,7 @@ import { TILE } from './map';
 import { tileCenter } from './nav';
 import type { World, Human } from './world';
 import { log, insideBase } from './world';
-import { nearDepot } from './turrets';
+import { nearDepot, onBelt } from './turrets';
 
 /** A soldier this low on ammo, near the base, gets a delivery. */
 const SOLDIER_LOW = 0.5;
@@ -85,10 +85,12 @@ export function supplyTargets(world: World): SupplyTarget[] {
   const out: SupplyTarget[] = [];
   // turrets on a belt (autofeed perk, ammo in stock) feed themselves: no runner needed
   const belt = selfFed(world);
+  const stocked = state.stock[base.place].ammo > 0;
   const campFed = state.stock[base.place].ammo >= 1;
   const selfArm = soldiersSelfFed(world);
   for (const t of belt ? [] : base.turrets ?? []) {
     if (t.hp <= 0) continue;
+    if (stocked && onBelt(world, t)) continue; // on the base's own land it reloads itself from the store
     const mag = t.mag ?? 1;
     if (mag >= TURRET_LOW) continue;
     const c = tileCenter(map, t.tile);

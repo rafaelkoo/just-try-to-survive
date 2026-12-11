@@ -78,6 +78,8 @@ export function logText(e: LogEvent): string {
     }
     case 'incoming':
       return `📡 偵察報告：${d.side ? `${d.side}面` : '四面八方'}有約 ${d.n} 隻喪屍集結緊，${d.hours} 個鐘後到`;
+    case 'siege':
+      return `🏯 佔晒成區（${d.n} 座大廈）！攻防戰開始：打退喪屍有防守點數，可以起城牆、買要塞升級（據點詳情 → ⭐ 要塞）`;
     case 'pile':
       return `🧟 屍堆疊到同牆一樣高，喪屍踩住爬入嚟！派人清走（建築工會去）`;
     case 'wave':

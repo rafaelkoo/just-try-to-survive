@@ -294,6 +294,7 @@ export interface WorldState {
   radioAuto?: boolean; // the commander answers the radio
   liberateSince?: number; // tick the district has been fully held and clear since
   liberated?: boolean; // the base took (nearly) every building on the map
+  siege?: number; // tick the base came to hold enough of the district: the fortress phase (ramparts, defence points) starts there
   district?: number; // campaign: districts freed before this one (each makes the dead 25% worse)
   carry?: Carry; // campaign: what came along from the last district
   incoming?: { at: number; anchor: number; side: string; n: number }; // tonight's horde, as reported two hours ahead
@@ -460,7 +461,7 @@ export const PILE_CLIMB = 40;
 /** Fortress phase: a zombie that falls right at the wall adds to the heap against the nearest piece. */
 function heapAgainstWall(world: World, z: Zombie) {
   const s = world.state;
-  if (!(s.liberated || s.endless !== undefined) || !world.walls.size) return;
+  if (!(s.liberated || s.endless !== undefined || s.siege !== undefined) || !world.walls.size) return;
   const { map } = world;
   const tx = Math.floor(z.x / TILE), ty = Math.floor(z.y / TILE);
   let best: Barricade | undefined, bd = 1.6 * TILE;
@@ -1392,6 +1393,12 @@ export function step(world: World): void {
   }
   // the base holds enough of the district, every building of its own is clear on the ground floor with no
   // dead inside, and it stays that way for a full day: the district is free
+  // the moment the base holds enough of the district the war turns into a siege: nothing left to take, so the
+  // walls become ramparts, kills earn defence points and the dead heap up against the line (fortress.ts)
+  if (state.base && state.siege === undefined && state.tick % 60 === 30 && liberateLeft(world).buildings === 0) {
+    state.siege = state.tick;
+    if (!state.liberated && state.endless === undefined) log(world, { type: 'siege', level: 'major', data: { n: state.base.places!.length } });
+  }
   if (state.base && !state.liberated && state.tick % 60 === 30) {
     const left = liberateLeft(world);
     if (left.buildings > 0 || left.unsafe > 0) state.liberateSince = undefined;

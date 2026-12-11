@@ -474,7 +474,8 @@ function shoot(world: World, h: Human, z: Zombie) {
   // 🔥 flamethrower (commander's equipment): at close quarters a rifleman burns them instead — everything round the
   // one he aims at, and the ground there keeps burning. It runs on oil from the refineries, not on bullets;
   // with the tank dry he is back on his rifle.
-  const fl = (h.cls ?? 'rifle') === 'rifle' ? gear(state, 'flame') : 0;
+  // (riflemen, and the close-quarters men, who are in among them anyway; a sniper or a medic keeps his distance)
+  const fl = (h.cls ?? 'rifle') === 'rifle' || cls.melee ? gear(state, 'flame') : 0;
   if (fl && state.base && (state.base.oil ?? 0) >= FLAME_OIL && Math.hypot(z.x - h.x, z.y - h.y) <= FLAME_REACH) {
     state.base.oil! -= FLAME_OIL;
     h.shootCd = Math.max(5, cls.cooldown); // (a burst, not a stream of single shots: the same pace whatever the gun)
@@ -509,9 +510,9 @@ function shoot(world: World, h: Human, z: Zombie) {
     }
     return;
   }
-  const rifle = (h.cls ?? 'rifle') === 'rifle';
-  const lz = rifle ? gear(state, 'laser') : 0;
-  const arc = rifle ? gear(state, 'arc') : 0;
+  // (laser and arc: every soldier who fires a gun)
+  const lz = gear(state, 'laser');
+  const arc = gear(state, 'arc');
   world.fx.shots.push({ x1: h.x, y1: h.y, x2: z.x, y2: z.y, t: state.tick, sniper: h.cls === 'sniper', beam: lz ? 'laser' : undefined });
   if (rng.next() < cls.hit + towerHit(world, h)) {
     // 🔴 laser rifle: the beam goes on through — up to `tier` more of the dead standing on its line take the same hit

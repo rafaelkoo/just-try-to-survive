@@ -998,13 +998,13 @@ export const statsOf = (world: World, h: Human) => {
     if (g.includes('exo')) (st.armor = Math.min(0.85, st.armor + 0.15)), (st.hit += 0.05);
     if (g.includes('mech')) (st.armor = Math.min(0.85, st.armor + 0.25)), (st.damage += 1);
   }
+  // laser rifles reach further: everyone with a gun (what the beam does to a line of the dead is in ai.ts `shoot`)
+  if (h.kind === 'soldier' && !st.melee && gear(world.state, 'laser')) st.range += 0.5 * gear(world.state, 'laser') * TILE;
   if ((h.cls ?? 'rifle') === 'rifle') {
     // armory research and the armory perk: riflemen only
     const f = world.state.base?.facilities ?? [];
     if (f.includes('armor')) st.armor = Math.min(0.8, st.armor + 0.25);
     if (f.includes('mags')) st.ammoPerShot *= 0.7;
-    const lz = gear(world.state, 'laser');
-    if (lz) st.range += 0.5 * lz * TILE; // (what the beam does to a line of them is in ai.ts `shoot`)
     if (f.includes('ap')) st.damage += 1;
     st.hit += 0.03 * perk(world.state.perks, 'armory');
   }

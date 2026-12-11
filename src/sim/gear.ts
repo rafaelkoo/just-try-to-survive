@@ -37,10 +37,10 @@ export const GEAR: Gear[] = [
   { id: 'ironwall', label: '🛡 鐵壁陣', level: 3, stat: (t) => `路障血 +${8 * t}%`, script: '夜晚全軍上牆：唔使等佔晒成區，一有路障夜晚就守牆' },
   { id: 'focus', label: '🎯 集火令', level: 5, stat: (t) => `打大隻佬、攻城巨屍每槍 +${t} 傷害`, script: '集火：射程內有大隻佬或者攻城巨屍，所有兵先打佢' },
   { id: 'radio', label: '📡 戰術電台', level: 6, stat: (t) => `防守點數 +${20 * t}%`, script: '空中優先：指揮官先買直升機，之後先買其他要塞升級' },
-  { id: 'flame', label: '🔥 火焰噴射器', level: 4, stat: (t) => `步兵近距離（3.5 格內）改用火焰：燒晒 ${(1 + 0.2 * t).toFixed(1)} 格內所有喪屍，地面再燒 ${3 + t} 秒；用火油，唔用子彈`, script: '煉油：指揮官會起煉油房、派平民煉火油；冇油就用返步槍' },
+  { id: 'flame', label: '🔥 火焰噴射器', level: 4, stat: (t) => `步兵（3.5 格內）同近戰兵改用火焰：燒晒 ${(1 + 0.2 * t).toFixed(1)} 格內所有喪屍，地面再燒 ${3 + t} 秒；用火油，唔用子彈`, script: '煉油：指揮官會起煉油房、派平民煉火油；冇油就用返步槍' },
   // (ammo is never short once a zone has grown, so these two change what a rifle shot does instead of what it costs)
-  { id: 'arc', label: '⚡ 電弧步槍', level: 7, stat: (t) => `步兵打中之後，電弧再連 ${1 + t} 隻（每跳 2 格內）`, script: '電擊：畀電到嘅喪屍慢一半，維持 2 秒' },
-  { id: 'laser', label: '🔴 雷射步槍', level: 8, stat: (t) => `步兵每槍貫穿多 ${t} 隻、射程 +${0.5 * t} 格`, script: '無聲：開槍唔會引喪屍過嚟' },
+  { id: 'arc', label: '⚡ 電弧步槍', level: 7, stat: (t) => `用槍嘅兵打中之後，電弧再連 ${1 + t} 隻（每跳 2 格內）`, script: '電擊：畀電到嘅喪屍慢一半，維持 2 秒' },
+  { id: 'laser', label: '🔴 雷射步槍', level: 8, stat: (t) => `用槍嘅兵每槍貫穿多 ${t} 隻、射程 +${0.5 * t} 格`, script: '無聲：開槍唔會引喪屍過嚟' },
 ];
 export const gearOf = (id: string) => GEAR.find((g) => g.id === id);
 /** The tier a piece had under the old rule (it rose with the commander's level, III at most): what a saved shop starts from. */

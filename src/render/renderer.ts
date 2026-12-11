@@ -7,8 +7,8 @@ import { GameMap, TILE, T, placeFloors, placeRooms } from '../sim/map';
 import { tileCenter } from '../sim/nav';
 import { Rng } from '../sim/rng';
 import { World, Human, TICKS_PER_DAY, SAY_TICKS, CORPSE_TICKS, PILE_CLIMB } from '../sim/world';
-import { FOUND_WORK, towerAt, wallMax } from '../sim/base';
-import { BUILD_WORK, BuildKind, SiteKind, INDOOR, placeOfTile, roomTile, workSpot } from '../sim/territory';
+import { FOUND_WORK, wallMax } from '../sim/base';
+import { BUILD_WORK, BuildKind, SiteKind, INDOOR, placeOfTile, roomTile } from '../sim/territory';
 import { turretStats, tentStats, DEPOT_RADIUS } from '../sim/turrets';
 import { splitIcon, iconImage } from '../ui/icons';
 import { roomOpen, floorOfRoom, clearersAt, clearedFloors } from '../sim/clearing';
@@ -38,6 +38,8 @@ const BRIDGE_Z = 5;
 const WATER_Z = -11;
 
 // realistic (Infection Free Zone-like) palette: muted fatigues, earthy city
+/** This many of the ordinary dead within the same two tiles are drawn as one crowd with a number. */
+const CROWD_MIN = 6;
 const CLASS_CORE: Record<string, string> = { rifle: '#7f9152', sniper: '#5f7f96', medic: '#e9e4da', engineer: '#c9923a', warrior: '#8a4a3a' };
 /** Uniform sets (looks only): the body colour of each class. */
 export const SKIN_COST = 300;
@@ -324,6 +326,10 @@ export class Renderer {
     ctx.beginPath();
     ctx.ellipse(pt.x, pt.y, r * pt.s, r * pt.s * Math.max(0.36, this.P.cosP), 0, 0, Math.PI * 2);
   }
+  /** This frame's dead, as drawn: the ones shown singly, and the packed crowds shown as one mass with a number. */
+  private looseNow: World['state']['zombies'] = [];
+  private crowdsNow: { x: number; y: number; n: number }[] = [];
+
   private onScreen(pt: Pt, pad = 60) {
     return pt.x > -pad && pt.y > -pad && pt.x < this.W + pad && pt.y < this.H + pad;
   }
@@ -688,18 +694,23 @@ export class Renderer {
     }
     // workplaces inside buildings: one lit cell per room on the roof (red: storey not cleared yet)
     const clearTags: { x: number; y: number; z: number; text: string }[] = [];
+    // (looked up once a frame: asking every person about every room, every frame, was the dearest thing on a big zone's screen)
+    const siteAt = new Map<number, NonNullable<NonNullable<typeof base>['sites']>[number]>();
+    for (const st of base?.sites ?? []) siteAt.set(st.tile, st);
+    const planAt = new Map<number, NonNullable<NonNullable<typeof base>['blueprints']>[number]>();
+    for (const bp of base?.blueprints ?? []) planAt.set(bp.tile, bp);
+    const busyAt = new Set<number>();
+    for (const h of state.humans) if (h.kind === 'civilian' && h.site !== undefined && h.site >= 0 && h.inside !== undefined) busyAt.add(h.site);
     for (const i of owned) {
       const b = this.blds[i];
       const rooms = Math.min(12, placeRooms(map.places[i])); // the roof shows the first dozen at most
       const cells: Room[] = [];
       for (let k = 0; k < rooms; k++) {
         const t = roomTile(map, i, k);
-        const st = base?.sites?.find((x) => x.tile === t);
-        const bp = base?.blueprints?.find((x) => x.tile === t);
+        const st = siteAt.get(t);
+        const bp = planAt.get(t);
         if (st) {
-          const door = tileCenter(map, workSpot(world, t));
-          const busy = state.humans.some((h) => h.kind === 'civilian' && h.site === t && Math.abs(h.x - door.x) + Math.abs(h.y - door.y) < 2.5 * TILE);
-          cells.push({ kind: st.kind, mode: st.mode, busy });
+          cells.push({ kind: st.kind, mode: st.mode, busy: busyAt.has(t) });
         } else if (base?.armory === t) cells.push({ kind: 'armory', mode: 'on', busy: false, done: (['armor', 'mags', 'ap'] as const).filter((x) => base.facilities?.includes(x)).length });
         else if (bp) cells.push({ kind: bp.kind as SiteKind | 'armory', mode: 'auto', busy: false, plan: bp.work / BUILD_WORK[bp.kind], queued: !!bp.queued });
         else if (!roomOpen(world, i, k)) cells.push({ kind: 'locked', mode: 'on', busy: false, fighting: base?.clearing?.place === i && floorOfRoom(world, i, k) === base.clearing.floor });
@@ -771,29 +782,65 @@ export class Renderer {
     const leaders = new Set(state.squads.filter((sq) => sq.members.length > 1).map((sq) => sq.leader));
     let selected: Human | null = null;
     const soldierPos: { h: Human; x: number; y: number; z: number; ang: number }[] = [];
+    const towerOn = new Map<number, NonNullable<NonNullable<typeof base>['towers']>[number]>();
+    for (const t of base?.towers ?? []) towerOn.set(t.tile, t);
+    const tilesW = map.w;
     for (const h of state.humans) {
       if (h.id === opt.selected) selected = h;
-      const p = pos(h);
       if (h.kind === 'civilian') {
         if (h.inside !== undefined && h.id !== opt.selected) continue; // sheltering / working indoors
+        const p = pos(h);
+        if (!this.onScreen(P.project(p.x, p.y, 5))) continue;
         push(p.x, p.y, () => this.drawCivilian(p.x, p.y, h));
         continue;
       }
+      const p = pos(h);
       if (h.id !== opt.selected && soldierInside(world, h) >= 0) continue; // inside a building: clearing / searching
-      const tw = towerAt(world, h);
+      const tw = towerOn.size ? towerOn.get(Math.floor(h.y / TILE) * tilesW + Math.floor(h.x / TILE)) : undefined;
       const nest = tw?.nest ? this.nestPos(tw.tile) : null;
       const z = nest ? nest.z : tw ? TOWER_Z : 0;
       const sx = nest ? nest.x : p.x;
       const sy = nest ? nest.y : p.y;
-      const ang = this.aimOf(world, h, now);
-      soldierPos.push({ h, x: sx, y: sy, z, ang });
+      // (where he points his torch only matters for the ones in view)
+      // (and only those light the scene: four hundred torches were each cut out of the dark, on screen or not)
+      const seen = this.onScreen(P.project(sx, sy, z), 220);
+      const ang = seen ? this.aimOf(world, h, now) : (this.angles.get(h.id) ?? 0);
+      if (seen) soldierPos.push({ h, x: sx, y: sy, z, ang });
       if (nest) push(nest.cx, nest.cy, () => this.drawSoldier(sx, sy, z, h, leaders.has(h.id), gScale, cam.pitch), 3);
       else push(p.x, p.y, () => this.drawSoldier(p.x, p.y, z, h, leaders.has(h.id), gScale, cam.pitch), z ? 5 : 0);
     }
-    for (const z of state.zombies) {
+    // The dead: one figure each while they are few, but a packed crowd is drawn as a single mass with its number
+    // on it (six or more within the same two tiles). Hundreds of separate figures, each lit one by one at night,
+    // was most of what a horde cost to draw; the siege giants always stand out on their own.
+    const crowds: { x: number; y: number; n: number }[] = [];
+    const loose: typeof state.zombies = [];
+    {
+      const cell = 2 * TILE;
+      const pack = new Map<number, { x: number; y: number; n: number; zs: typeof state.zombies }>();
+      for (const z of state.zombies) {
+        if (z.kind === 'titan') {
+          loose.push(z);
+          continue;
+        }
+        const k = Math.floor(z.x / cell) * 4096 + Math.floor(z.y / cell);
+        let c = pack.get(k);
+        if (!c) pack.set(k, (c = { x: 0, y: 0, n: 0, zs: [] }));
+        const p = pos(z);
+        (c.x += p.x), (c.y += p.y), c.n++, c.zs.push(z);
+      }
+      for (const c of pack.values()) {
+        if (c.n >= CROWD_MIN) crowds.push({ x: c.x / c.n, y: c.y / c.n, n: c.n });
+        else for (const z of c.zs) loose.push(z);
+      }
+    }
+    this.looseNow = loose;
+    this.crowdsNow = crowds;
+    for (const z of loose) {
       const p = pos(z);
+      if (!this.onScreen(P.project(p.x, p.y, 5))) continue;
       push(p.x, p.y, () => this.drawZombie(p.x, p.y, z.kind, z.id, gScale, now));
     }
+    for (const c of crowds) push(c.x, c.y, () => this.drawCrowd(c.x, c.y, c.n, gScale));
     q.sort((a, b) => a.d - b.d);
     for (const it of q) it.f();
     for (const t of clearTags) this.tag(t.x, t.y, t.z, t.text, '#ff6b6b', -1, true);
@@ -930,8 +977,11 @@ export class Renderer {
       }
     }
     const coneBoost = isNight ? 0.4 : isDusk ? 0.22 : 0; // torches and searchlights only show after dark
-    for (const s of soldierPos) {
-      if (s.z > 0 || !coneBoost) continue;
+    // (a crowd of soldiers in view: one torch beam in every few is drawn, or the beams alone are thousands of shapes)
+    const thin = Math.max(1, Math.ceil(soldierPos.length / 80));
+    for (let si = 0; si < soldierPos.length; si++) {
+      const s = soldierPos[si];
+      if (s.z > 0 || !coneBoost || si % thin) continue;
       const sn = s.h.cls === 'sniper';
       this.cone(s.x, s.y, this.gz(s.x, s.y) + 6, s.ang, sn ? 275 : 195, sn ? 0.18 : 0.36, 0.22 * coneBoost, '225,244,255');
     }
@@ -958,12 +1008,22 @@ export class Renderer {
       }
       ctx.globalAlpha = 1;
       // zombies only glow where light reaches them
-      for (const z of state.zombies) {
-        const p = pos(z);
-        const lit = isNight ? this.illum(p.x, p.y, lights, soldierPos, towers, map, shots, shotAge, now) : Math.max(0.45, this.illum(p.x, p.y, lights, soldierPos, towers, map, shots, shotAge, now));
+      for (const c of this.crowdsNow) {
+        const pt = P.project(c.x, c.y, 5);
+        if (!this.onScreen(pt)) continue;
+        const lit = isNight ? this.illum(c.x, c.y, lights, soldierPos, towers, map, shots, shotAge, now) : Math.max(0.45, this.illum(c.x, c.y, lights, soldierPos, towers, map, shots, shotAge, now));
         if (lit <= 0.04) continue;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = Math.min(1, lit * 1.2);
+        this.drawCrowd(c.x, c.y, c.n, gScale);
+        ctx.globalCompositeOperation = 'lighter';
+      }
+      for (const z of this.looseNow) {
+        const p = pos(z);
         const pt = P.project(p.x, p.y, this.gz(p.x, p.y) + 5);
         if (!this.onScreen(pt)) continue;
+        const lit = isNight ? this.illum(p.x, p.y, lights, soldierPos, towers, map, shots, shotAge, now) : Math.max(0.45, this.illum(p.x, p.y, lights, soldierPos, towers, map, shots, shotAge, now));
+        if (lit <= 0.04) continue;
         // seen in the light: draw the figure again over the dark (normal paint, no glow)
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = Math.min(1, lit * 1.2);
@@ -1362,15 +1422,18 @@ export class Renderer {
       const p = P.project(li.x, li.y, li.z);
       this.punch(p.x * sc, p.y * sc, li.r * p.s * sc, li.r >= 100 ? 0.98 : 0.88);
     }
-    for (const s of soldiers) {
+    const thin = Math.max(1, Math.ceil(soldiers.length / 80));
+    for (let si = 0; si < soldiers.length; si++) {
+      const s = soldiers[si];
       const sp = P.project(s.x, s.y, this.gz(s.x, s.y) + s.z + 6);
       this.punch(sp.x * sc, sp.y * sc, 56 * sp.s * sc, 0.92);
-      if (s.z === 0) {
+      if (s.z === 0 && si % thin === 0) {
         const sn = s.h.cls === 'sniper';
         this.punchCone(sc, s.x, s.y, this.gz(s.x, s.y) + 6, s.ang, sn ? 285 : 205, sn ? 0.22 : 0.42, 0.95, false);
       }
     }
     towers.forEach((t) => {
+      if (!this.onScreen(P.project(t.x, t.y, TOWER_Z), 400)) return;
       const tile = Math.floor(t.y / TILE) * this.map!.w + Math.floor(t.x / TILE);
       this.punchCone(sc, t.x, t.y, TOWER_Z, this.towerAngle(tile, now), 370, 0.27, 0.98, true);
     });
@@ -2244,6 +2307,28 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(q.x, q.y, (5 + 16 * k) * q.s, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = 1;
     }
+  }
+
+  /** A packed crowd of the dead: one dark-red mass, bigger the more there are, with the number on it. */
+  private drawCrowd(x: number, y: number, n: number, gScale: number) {
+    const { ctx } = this;
+    const pt = this.P.project(x, y, this.gz(x, y) + 5);
+    if (!this.onScreen(pt)) return;
+    const r = (5 + 2.1 * Math.sqrt(n)) * Math.max(0.8, gScale) * pt.s;
+    ctx.fillStyle = 'rgba(12,6,6,0.85)';
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, r + 1.2 * pt.s, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#8f1f2c';
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#b8323f';
+    ctx.beginPath(); ctx.arc(pt.x - r * 0.25, pt.y - r * 0.25, r * 0.55, 0, Math.PI * 2); ctx.fill();
+    const fs = Math.max(9, Math.min(20, r * 0.95));
+    ctx.font = `700 ${fs}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(String(n), pt.x, pt.y + 0.5);
+    ctx.textAlign = 'start';
+    ctx.textBaseline = 'alphabetic';
   }
 
   private drawZombie(x: number, y: number, kind: string, id: number, gScale: number, now: number) {

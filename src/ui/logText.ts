@@ -79,14 +79,16 @@ export function logText(e: LogEvent): string {
     case 'incoming':
       if (d.side2) return `📡 攻防戰第 ${d.night} 晚・大攻勢！約 ${d.n} 隻喪屍分兩路，由${d.side}面同${d.side2}面夾攻，${d.hours} 個鐘後到`;
       return `📡 ${Number(d.night) > 0 ? `攻防戰第 ${d.night} 晚：` : '偵察報告：'}${d.side ? `${d.side}面` : '四面八方'}有約 ${d.n} 隻喪屍集結緊，${d.hours} 個鐘後到`;
+    case 'tier':
+      return d.kind === 'charger' ? '⚠️ 新品種：衝鋒屍！跑得快、血厚、打牆重手' : '⚠️ 新品種：裝甲屍！要幾槍先打得死，之後會愈嚟愈多';
     case 'siege':
       return `🏯 佔晒成區（${d.n} 座大廈）！攻防戰開始：打退喪屍有防守點數，可以起城牆、買要塞升級（據點詳情 → ⭐ 要塞）`;
     case 'pile':
       return `🧟 屍堆疊到同牆一樣高，喪屍踩住爬入嚟！派人清走（建築工會去）`;
     case 'wave':
       if (d.dawn) return `🌘 天光前第二波！${d.n} 隻喪屍${d.side ? `由${d.side}面` : ''}殺到`;
-      if (d.side2) return `🌙 大攻勢！${d.n} 隻喪屍由${d.side}面同${d.side2}面兩路殺到${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬${Number(d.titans) > 0 ? `、${d.titans} 隻攻城巨屍` : ''}）` : ''}`;
-      return `🌙 屍潮來襲！${d.n} 隻喪屍${d.side ? `由${d.side}面` : ''}湧入城市${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬）` : ''}`;
+      if (d.side2) return `🌙 ${d.w ? `第 ${d.w} 波・` : ''}大攻勢！${d.n} 隻喪屍由${d.side}面同${d.side2}面兩路殺到${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬${Number(d.titans) > 0 ? `、${d.titans} 隻攻城巨屍` : ''}）` : ''}`;
+      return `🌙 ${d.w ? `第 ${d.w} 波` : ''}屍潮來襲！${d.n} 隻喪屍${d.side ? `由${d.side}面` : ''}湧入城市${Number(d.brutes) > 0 ? `（包括 ${d.brutes} 隻大隻佬）` : ''}`;
     case 'kills':
       return `🎯 ${e.who} 殺咗第 ${d.n} 隻喪屍`;
     case 'found':

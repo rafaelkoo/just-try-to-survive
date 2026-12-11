@@ -310,6 +310,10 @@ export interface WorldState {
   mastery?: number; // mastery levels in force this run
   gear?: Partial<Record<GearId, number>>; // the commander's equipment this run, with tiers (gear.ts)
   lastAnchor?: number; // rim tile the last horde came in by
+  tiers?: ZombieKind[]; // second-tier dead seen so far (announced the first time)
+  waves?: number; // nightly hordes so far
+  /** the part of tonight's horde still waiting off the map: fed in as the dead already here fall (the map holds only so many) */
+  hordeQueue?: { anchor: number; left: number }[];
   contract?: boolean; // the special conditions were chosen: medals +25% each
   endless?: number; // tick the player chose to hold on after the vaccine
   medalsPaid?: number; // medals already handed out for this run
@@ -500,7 +504,7 @@ function heapAgainstWall(world: World, z: Zombie) {
   }
   if (!best) return;
   const before = best.pile ?? 0;
-  best.pile = before + (z.kind === 'titan' ? 8 : z.kind === 'brute' ? 3 : 1);
+  best.pile = before + (z.kind === 'titan' ? 8 : z.kind === 'brute' ? 3 : z.kind === 'armored' || z.kind === 'charger' ? 2 : 1);
   if (before < PILE_CLIMB && best.pile >= PILE_CLIMB) {
     const c = tileCenter(map, best.tile);
     log(world, { type: 'pile', level: 'major', x: c.x, y: c.y, data: {} });
@@ -763,7 +767,7 @@ function makeZombie(world: World, kind: ZombieKind, x: number, y: number): Zombi
   const small = kind === 'walker' || kind === 'runner';
   const e = endlessDays(world.state);
   // endless: the small ones take one more hit every 4 days, brutes two more a day
-  const hp = (small ? (day >= 8 ? 3 : day >= 4 ? 2 : 1) + Math.floor(e / 4) : base + (kind === 'brute' ? Math.max(0, day - 5) + e * 2 : kind === 'titan' ? siegeNight(world.state) * 6 : 0));
+  const hp = (small ? (day >= 8 ? 3 : day >= 4 ? 2 : 1) + Math.floor(e / 4) : base + (kind === 'brute' ? Math.max(0, day - 5) + e * 2 : kind === 'titan' ? siegeNight(world.state) * 6 : kind === 'armored' ? Math.floor(day / 6) + e : kind === 'charger' ? Math.floor(day / 8) + e : 0));
   return { id: world.state.nextId++, kind, x, y, px: x, py: y, hp, atkCd: 0, alertUntil: 0, wx: x, wy: y, lastHitBy: -1 };
 }
 
@@ -896,6 +900,10 @@ export function siegeNight(s: WorldState) {
 export const greatAssault = (s: WorldState) => siegeNight(s) > 0 && siegeNight(s) % 3 === 0;
 /** How much bigger the nightly horde is: endless has its own count (15% a day); a siege before that adds 8% a night. */
 export const hordeFactor = (s: WorldState) => (s.endless !== undefined ? endlessFactor(s) : 1 + 0.08 * siegeNight(s));
+
+/** How much harder the dead hit (people and walls) as an endless run or a siege goes on: 3% more every night,
+ *  without end. Their numbers stop at what the map can hold; this does not. */
+export const waveMight = (s: WorldState) => 1 + 0.03 * Math.max(s.endless !== undefined ? endlessDays(s) : 0, siegeNight(s));
 
 /** After the vaccine: keep the zone going for as long as it lasts. */
 /** What a freed district sends on to the next: its 4 best soldiers and a fifth of its stores. */
@@ -1268,7 +1276,42 @@ function pickKind(world: World, day: number, wave: boolean): ZombieKind {
   const bomber = (day >= 4 ? Math.min(0.2, 0.02 * day) : 0) * (hasMod(world.state, 'bombers') ? 2 : 1);
   if (r < brute) return 'brute';
   if (r < brute + bomber) return 'bomber';
+  // the second tier: armoured dead from day 12 (3% more of the crowd each day, to a third of it), chargers from
+  // day 18 (2% a day, to 15%)
+  const armored = day >= 12 ? Math.min(0.34, 0.03 * (day - 11)) : 0;
+  const charger = day >= 18 ? Math.min(0.15, 0.02 * (day - 17)) : 0;
+  if (r < brute + bomber + armored + charger) {
+    const k: ZombieKind = r < brute + bomber + charger ? 'charger' : 'armored';
+    if (!world.state.tiers?.includes(k)) {
+      (world.state.tiers ??= []).push(k);
+      log(world, { type: 'tier', level: 'major', data: { kind: k } });
+    }
+    return k;
+  }
   return world.rng.next() < runnerChance(day) + (wave ? 0.1 : 0) + (hasMod(world.state, 'runners') ? 0.25 : 0) ? 'runner' : 'walker';
+}
+
+/** Tonight's horde comes on in waves of its own: whatever the map cannot hold at once waits off its edge and walks
+ *  in as the ones already here are killed, until dawn. (Before this a late horde of 1,900 was cut to the 590 the map
+ *  holds, so nights stopped getting any harder.) */
+function feedHorde(world: World) {
+  const { state } = world;
+  const q = state.hordeQueue;
+  if (!q?.length) return;
+  const day = warDay(state);
+  for (const part of q) {
+    if (part.left <= 0) continue;
+    const gate = part.anchor >= 0 ? hordeGate(world, part.anchor) : rimGate(world);
+    for (let k = 0; k < 600 && part.left > 0; k++) {
+      const before = state.zombies.length;
+      spawnAtGate(world, pickKind(world, day, true), gate);
+      if (state.zombies.length === before) break; // the map is full for now
+      const z = state.zombies[state.zombies.length - 1];
+      z.alertUntil = Math.max(z.alertUntil, state.tick + HORDE_DRAW);
+      part.left--;
+    }
+  }
+  if (q.every((p) => p.left <= 0)) state.hordeQueue = undefined;
 }
 
 /** How many walk in with tonight's horde. */
@@ -1301,6 +1344,8 @@ function spawning(world: World) {
     state.incoming = { at: state.tick + lead, anchor: gate?.anchor ?? -1, side: gate?.side ?? '', n: all, anchor2: second?.anchor, side2: second?.side };
     log(world, { type: 'incoming', level: 'major', data: { n: Math.max(10, Math.round(all / 10) * 10), side: gate?.side ?? '', side2: second?.side ?? '', night: siegeNight(state), hours: lead / 60 } });
   }
+  if (state.hordeQueue && minuteOfDay === 6 * 60) state.hordeQueue = undefined; // dawn: whoever had not come yet does not
+  else if (state.hordeQueue && state.tick % 20 === 9) feedHorde(world);
   if (minuteOfDay === 20 * 60) {
     // a crowded zone is a loud one: every 6 people sheltered draw one more
     // (a horde that walks in together by one road hits harder than one scattered over the city: 15% fewer)
@@ -1316,19 +1361,22 @@ function spawning(world: World) {
     // lasted (first in, before the map's cap on the dead is reached)
     const titans = greatAssault(state) ? 1 + Math.floor(siegeNight(state) / 6) : 0;
     for (let i = 0; i < titans; i++) spawnAtGate(world, 'titan', i % 2 && second ? second : gate);
-    for (let i = 0; i < n; i++) spawnAtGate(world, pickKind(world, day, true), gate);
     let brutes = (Math.floor(day / 2) + endlessDays(state)) * (hasMod(state, 'brutes') ? 2 : 1);
     for (let i = 0; i < brutes; i++) spawnAtGate(world, 'brute', gate);
+    // the crowd itself: as many as the map will hold now, the rest waiting their turn (see feedHorde)
+    state.hordeQueue = [{ anchor: (gate as { anchor?: number } | undefined)?.anchor ?? -1, left: n }];
+    state.waves = (state.waves ?? 0) + 1;
     let extra = 0;
     if (second) {
       extra = Math.round(n / 2);
-      for (let i = 0; i < extra; i++) spawnAtGate(world, pickKind(world, day, true), second);
+      state.hordeQueue.push({ anchor: second.anchor, left: extra });
       const more = Math.floor(siegeNight(state) / 3) * (hasMod(state, 'brutes') ? 2 : 1);
       for (let i = 0; i < more; i++) spawnAtGate(world, 'brute', second);
       brutes += more;
     }
+    feedHorde(world);
     alertZombies(world, 0, 0, 1e9, state.tick + HORDE_DRAW);
-    log(world, { type: 'wave', level: 'major', data: { n: n + extra + brutes + titans, day, brutes, titans, side: gate?.side ?? '', side2: second?.side ?? '', night: siegeNight(state) } });
+    log(world, { type: 'wave', level: 'major', data: { n: n + extra + brutes + titans, day, w: state.waves, brutes, titans, side: gate?.side ?? '', side2: second?.side ?? '', night: siegeNight(state) } });
   }
   // endless, from the 3rd day: a second pack before dawn
   if (endlessDays(state) >= 3 && minuteOfDay === 3 * 60) {
@@ -1796,7 +1844,7 @@ function zombieMove(world: World, z: Zombie, tx: number, ty: number, speed: numb
     const wall = world.walls.get(nextTile);
     if (wall && wall.hp > 0 && (wall.pile ?? 0) < PILE_CLIMB && tileIndex(world.map, z.x, z.y) !== nextTile) {
       if (z.atkCd === 0) {
-        hitWall(world, wall, ZOMBIES[z.kind].wallDamage);
+        hitWall(world, wall, ZOMBIES[z.kind].wallDamage * waveMight(world.state));
         if (hasSpecial(world, 'oil')) (z.hp -= 1), (z.lastHitBy = TURRET_SHOOTER); // burning oil down the wall
         z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
         if (z.kind === 'bomber') explode(world, z);
@@ -1911,7 +1959,7 @@ function actZombie(world: World, z: Zombie) {
       const towerCut = onTower ? (onTower.nest ? 0 : 0.5 * (1 - 0.1 * perk(state.perks, 'lookout'))) : target.kind === 'soldier' && onRampart(world, target) ? 0.5 : 1; // a rooftop nest is out of reach; the rampart halves it
       const braced = target.kind === 'soldier' && target.action === 'alarm' ? 1 - 0.12 * perk(state.perks, 'defence') : 1;
       const plated = target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) : 1;
-      target.hp -= bite * towerCut * braced * (1 - armor) * plated;
+      target.hp -= bite * towerCut * braced * (1 - armor) * plated * waveMight(state);
       z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
     }
     return;

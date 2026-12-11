@@ -40,6 +40,7 @@ import {
   Carry,
   endlessDays,
   siegeNight,
+  waveMight,
   greatAssault,
   hordeFactor,
   airstrike,
@@ -204,7 +205,7 @@ function updateTopbar() {
   const ex = s.expedition ? ` 🚙 ${Math.max(0, Math.ceil((s.expedition.back - s.tick) / 60))}h` : '';
   // tonight's horde, once the scouts have reported: where from, about how many, how long
   const inc = s.incoming && s.incoming.at > s.tick ? ` 🧟 ${s.incoming.side || '四面'}~${Math.max(10, Math.round(s.incoming.n / 10) * 10)} ${Math.floor((s.incoming.at - s.tick) / 60)}h${String((s.incoming.at - s.tick) % 60).padStart(2, '0')}` : '';
-  hud.setBaseLine(`🪵 ${b.materials ?? 0} 🔩 ${b.metal ?? 0} 🧱 ${b.brick ?? 0} 🧪 ${b.samples ?? 0} ${res}${ex}${inc}`);
+  hud.setBaseLine(`🪵 ${Math.floor(b.materials ?? 0)} 🔩 ${b.metal ?? 0} 🧱 ${b.brick ?? 0} 🧪 ${b.samples ?? 0} ${res}${ex}${inc}`);
 }
 
 async function save(reason: string) {
@@ -503,7 +504,7 @@ function openDropMenu(x: number, y: number) {
     ] as const;
     hud.sheet(
       '🔨 喺度起',
-      `🪵 ${s.base?.materials ?? 0}　🔩 ${s.base?.metal ?? 0}　🧱 ${s.base?.brick ?? 0}。起嘅時候先扣；平民會行過嚟起（炮台要工程兵、帳篷要醫護兵）。📦 彈藥補給站：4 格內嘅兵同炮台直接由存貨補彈（🪵12 🔩2）。菜園 / 工場 / 醫療站 / 建材房要撳據點嘅大廈，起喺大廈入面。`,
+      `🪵 ${Math.floor(s.base?.materials ?? 0)}　🔩 ${s.base?.metal ?? 0}　🧱 ${s.base?.brick ?? 0}。起嘅時候先扣；平民會行過嚟起（炮台要工程兵、帳篷要醫護兵）。📦 彈藥補給站：4 格內嘅兵同炮台直接由存貨補彈（🪵12 🔩2）。菜園 / 工場 / 醫療站 / 建材房要撳據點嘅大廈，起喺大廈入面。`,
       [
         ...kinds.map(([k, label]) => {
           const why = placeProblem(world, k, tile);
@@ -1189,10 +1190,10 @@ function openBase(back: () => void) {
   if (b.project) {
     const cost = projectCost(world, b.project);
     const target = b.project === 'annex' && b.annexTarget !== undefined && b.annexTarget >= 0 ? `：${world.map.places[b.annexTarget].name}${b.annexByPlayer ? '（你揀嘅）' : '（AI 揀嘅）'}` : '';
-    pj.append(el('div', 'line', `${PROJECTS[b.project].label}${target}　${b.materials ?? 0}/${cost} 🪵${missingExtra(b.project)}`), meter((b.materials ?? 0) / cost));
+    pj.append(el('div', 'line', `${PROJECTS[b.project].label}${target}　${Math.floor(b.materials ?? 0)}/${cost} 🪵${missingExtra(b.project)}`), meter((b.materials ?? 0) / cost));
     pj.append(el('div', 'muted', PROJECTS[b.project].desc));
   } else {
-    pj.append(el('div', 'line', `全部起好晒　·　🪵 ${b.materials ?? 0}（每 10 份賣 $40）`));
+    pj.append(el('div', 'line', `全部起好晒　·　🪵 ${Math.floor(b.materials ?? 0)}（每 10 份賣 $40）`));
   }
   const fac = el('div', 'chips2');
   for (const f of ['walls2', 'walls3', 'turret2', 'turret3', 'tent2', 'nest2', 'armory', 'armor', 'mags', 'ap', 'exo', 'mech', 'battery', 'kitchen', 'bunks', 'gates', 'range'] as const) fac.append(chip(`${(b.facilities ?? []).includes(f) ? '✅' : '⬜'} ${PROJECTS[f].label}`, (b.facilities ?? []).includes(f)));
@@ -1317,7 +1318,7 @@ function openBase(back: () => void) {
       }
       if (s.siege !== undefined) {
         const big = 3 - (siegeNight(s) % 3);
-        fz.append(el('div', 'line muted', `🏯 攻防戰第 ${siegeNight(s)} 晚${s.endless === undefined ? `（屍潮 +${Math.round((hordeFactor(s) - 1) * 100)}%）` : ''}　· ${greatAssault(s) ? '今晚大攻勢：兩面夾攻' : `仲有 ${big} 晚到大攻勢`}${s.auto ? '　· 指揮官會自己用點數（升級先，之後叫援軍）' : ''}`));
+        fz.append(el('div', 'line muted', `🏯 攻防戰第 ${siegeNight(s)} 晚${s.endless === undefined ? `（屍潮 +${Math.round((hordeFactor(s) - 1) * 100)}%）` : ''}　· 喪屍攻擊力 +${Math.round((waveMight(s) - 1) * 100)}%　· ${greatAssault(s) ? '今晚大攻勢：兩面夾攻' : `仲有 ${big} 晚到大攻勢`}${s.auto ? '　· 指揮官會自己用點數（升級先，之後叫援軍）' : ''}`));
       }
     }
   }
@@ -1426,7 +1427,7 @@ function openOrders(back: () => void) {
   const info = el('div', 'stats');
   info.style.gridTemplateColumns = '1fr';
   info.append(
-    el('span', 'muted', `🪵 ${b.materials ?? 0}　🔩 ${b.metal ?? 0}　🧱 ${b.brick ?? 0}　彈藥 ${s.stock[b.place].ammo}　兵 ${soldiersNow}/${soldiersWanted(world)}（AI 想要嘅數）`),
+    el('span', 'muted', `🪵 ${Math.floor(b.materials ?? 0)}　🔩 ${b.metal ?? 0}　🧱 ${b.brick ?? 0}　彈藥 ${s.stock[b.place].ammo}　兵 ${soldiersNow}/${soldiersWanted(world)}（AI 想要嘅數）`),
     el('span', 'muted', `🪖 民兵：每個 ${TRAIN_COST.ammo} 彈藥 + ${TRAIN_COST.materials} 🪵，受訓半日（前保安快一倍）；射得比空投嘅兵差啲。據點起碼留 3 個平民做嘢。可訓練嘅前保安：${guards} 個`),
     el('span', 'muted', '工程單會排喺 AI 自己嘅計劃前面；夠料先開工（木、金屬、磚）。'),
   );

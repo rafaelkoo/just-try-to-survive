@@ -2243,14 +2243,20 @@ export class Renderer {
 
   private drawZombie(x: number, y: number, kind: string, id: number, gScale: number, now: number) {
     const { ctx } = this;
-    const pt = this.P.project(x, y, this.gz(x, y) + (kind === 'titan' ? 14 : kind === 'brute' ? 9 : 5));
+    const pt = this.P.project(x, y, this.gz(x, y) + (kind === 'titan' ? 14 : kind === 'brute' ? 9 : kind === 'charger' ? 7 : 5));
     if (!this.onScreen(pt)) return;
     // the infected: dark-red figures (brutes bigger and darker, bombers swollen and pulsing orange)
-    const r = (kind === 'titan' ? 9.5 : kind === 'brute' ? 5.2 : kind === 'bomber' ? 3.8 * (0.9 + Math.sin(now / 110 + id) * 0.12) : 2.9) * Math.max(0.8, gScale) * pt.s;
+    const r = (kind === 'titan' ? 9.5 : kind === 'brute' ? 5.2 : kind === 'charger' ? 4.4 : kind === 'armored' ? 3.4 : kind === 'bomber' ? 3.8 * (0.9 + Math.sin(now / 110 + id) * 0.12) : 2.9) * Math.max(0.8, gScale) * pt.s;
     ctx.fillStyle = 'rgba(12,6,6,0.85)';
     ctx.beginPath(); ctx.arc(pt.x, pt.y, r + 0.9 * pt.s, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = kind === 'titan' ? '#3b1430' : kind === 'brute' ? '#6e2230' : kind === 'bomber' ? '#d0702c' : kind === 'runner' ? '#d0423a' : '#b2352f';
+    ctx.fillStyle = kind === 'titan' ? '#3b1430' : kind === 'charger' ? '#e0468f' : kind === 'armored' ? '#7d4a50' : kind === 'brute' ? '#6e2230' : kind === 'bomber' ? '#d0702c' : kind === 'runner' ? '#d0423a' : '#b2352f';
     ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2); ctx.fill();
+    if (kind === 'armored') {
+      // armour: a steel rim
+      ctx.strokeStyle = 'rgba(190,200,212,0.95)';
+      ctx.lineWidth = Math.max(1, 1.5 * pt.s);
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2); ctx.stroke();
+    }
     if (kind === 'titan') {
       // the siege giant: a pale ring round it so it is picked out of a crowd
       ctx.strokeStyle = 'rgba(232,170,255,0.9)';

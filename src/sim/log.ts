@@ -6,6 +6,7 @@ export type LogLevel = 'major' | 'minor' | 'debug';
 export type LogType =
   | 'strike' // an air strike was called in
   | 'incoming' // the scouts' report on tonight's horde
+  | 'tier' // a tougher kind of zombie turns up for the first time
   | 'siege' // the base holds the whole district: the fortress phase begins
   | 'pile' // the dead are heaped high enough against a wall piece to climb it
   | 'special' // a fortress special was bought with defence points

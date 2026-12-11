@@ -26,7 +26,7 @@ export const hasSpecial = (world: World, id: Special) => !!world.state.base?.spe
 
 /** What beating one of them off is worth. */
 // (a late-game night kills hundreds: at ten times these rates three weeks of endless brought 5,000 points against 170 of things to buy)
-const POINTS: Record<ZombieKind, number> = { walker: 0.01, runner: 0.015, brute: 0.1, bomber: 0.03, titan: 3 };
+const POINTS: Record<ZombieKind, number> = { walker: 0.01, runner: 0.015, brute: 0.1, bomber: 0.03, titan: 3, armored: 0.04, charger: 0.06 };
 export function earnKill(world: World, kind: ZombieKind) {
   const b = world.state.base;
   if (b && fortressOn(world.state)) b.points = (b.points ?? 0) + POINTS[kind] * (1 + 0.2 * gear(world.state, 'radio'));

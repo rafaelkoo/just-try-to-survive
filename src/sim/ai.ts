@@ -30,12 +30,13 @@ import {
   soldiers,
   strays,
   humanById,
+  PILE_CLIMB,
   noSiteCount,
 } from './world';
 import { writeBoard, squadOf, knownThreatNear } from './squads';
 import { pickBaseSite, wallMax, towerBonus, towerAt, towerHit, FOUND_WORK } from './base';
 import { fortressOn, hasRampart, wallPost } from './fortress';
-import { nextJobFor, workOn, wallCoverage, workSpot } from './territory';
+import { nextJobFor, workOn, wallCoverage, workSpot, PILE_CLEAR_FROM } from './territory';
 import { alarmFor } from './alarm';
 import { clearTarget, clearedFloors, clearStep, atDoor } from './clearing';
 import { fightInside, infestedAt } from './infest';
@@ -184,7 +185,9 @@ export function decideSoldier(world: World, h: Human) {
       const wall = job.kind === 'repair' ? state.barricades.find((b) => b.tile === job!.tile) : undefined;
       // (a building going up on a park is everyone's job: soldiers with nothing pressing join the crew)
       const bigJob = job.kind === 'build' && state.base.blueprints?.some((b) => b.tile === job!.tile && b.kind === 'block');
-      const urgency = bigJob ? 1.1 : job.kind === 'build' ? 0.55 : 1 - (wall?.hp ?? 0) / wallMax(world);
+      // the dead heaped against a wall piece: soldiers drag them away too, the more so the nearer the heap is to climbable
+      const heap = wall && wall.hp > 0 && (wall.pile ?? 0) >= PILE_CLEAR_FROM ? 0.9 + 0.6 * Math.min(1, wall.pile! / PILE_CLIMB) : 0;
+      const urgency = bigJob ? 1.1 : job.kind === 'build' ? 0.55 : Math.max(heap, 1 - (wall?.hp ?? 0) / wallMax(world));
       s.repair =
         urgency * (h.cls === 'engineer' ? 0.9 : 0.4) * (0.5 + 0.5 * t.safety) * (state.priority === 'defend' ? 1.3 : 1) * far;
     }

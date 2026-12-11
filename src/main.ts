@@ -1045,6 +1045,17 @@ function showResult() {
   m.append(el('span', undefined, '🎖 今局勳章'), el('b', undefined, `+${medals.total}`));
   for (const [k, n] of medals.parts) m.append(el('span', 'muted', `　${k}`), el('b', 'muted', `+${n}`));
   m.append(el('span', 'muted', '可用勳章'), el('b', 'muted', String(meta.medals)));
+  {
+    // the doctrine played, and what this run did for it
+    const d = doctrine(s);
+    if (d) {
+      const xp = meta.docXp?.[d.id] ?? 0;
+      const lv = docLevelOf(xp);
+      const before = docLevelOf(Math.max(0, xp - medals.total));
+      m.append(el('span', undefined, `${d.label}`), el('b', undefined, `Lv ${lv}${lv > before ? `（升咗 ${lv - before} 級！）` : ''}`));
+      m.append(el('span', 'muted', '　流派經驗'), el('b', 'muted', lv < DOC_LEVELS.length ? `${xp}/${DOC_LEVELS[lv]}（+${medals.total}）` : `${xp}（最高）`));
+    }
+  }
   content.append(m);
   // (the extras must never cost the player the sheet itself)
   try {

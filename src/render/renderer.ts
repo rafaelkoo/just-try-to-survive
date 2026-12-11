@@ -1,4 +1,5 @@
 // 3D tactical renderer (realistic Infection Free Zone-like palette since the IFZ direction), ported from Rafael's Gemini demo (demo.js, render3DNeonWorld):
+import { doctrineOf } from '../sim/doctrine';
 //   a tilted, rotatable camera (Projector), extruded buildings with lit windows and roof
 //   stencils, a sunken river with cyan shoreline, painter-sorted units, additive neon glow,
 //   a night darkness mask that only base lamps, flashlights, searchlights, muzzle flashes,
@@ -38,6 +39,14 @@ const BRIDGE_Z = 5;
 const WATER_Z = -11;
 
 // realistic (Infection Free Zone-like) palette: muted fatigues, earthy city
+/** Each doctrine's palette (art folder, tech-magic-bases.html). */
+const DOC_LOOK: Record<string, { main: string; second: string; gold: string; dark: string }> = {
+  tech: { main: '#38d6f5', second: '#0ea5e9', gold: '#94a3b8', dark: '#162230' },
+  magic: { main: '#c060ff', second: '#2dd4bf', gold: '#f0b443', dark: '#1b1428' },
+  bio: { main: '#4cff50', second: '#a3e635', gold: '#facc15', dark: '#142818' },
+  fire: { main: '#ff8c38', second: '#ff4f6d', gold: '#fbbf24', dark: '#26130e' },
+  stealth: { main: '#818cf8', second: '#cbd5e1', gold: '#38bdf8', dark: '#111322' },
+};
 /** How high the helicopters fly (gunships and airdrop transports). */
 const HELI_Z = 120;
 /** This many of the ordinary dead within the same two tiles are drawn as one crowd with a number. */
@@ -792,6 +801,11 @@ export class Renderer {
       push(d.x, d.y, () => (d.what === 'soldier' ? this.drawParaSoldier(d.x, d.y, z) : this.drawCrate(d.x, d.y, z, typeof d.what === 'string' && d.what !== 'base' ? d.what : 'food')));
     }
     for (const f of this.fires) push(f.x, f.y, () => this.drawFire(f, now));
+    // the doctrine's ring round the HQ (on the ground, under everything standing)
+    if (state.doctrine && base) {
+      const c = tileCenter(map, base.door);
+      push(c.x, c.y - 10 * TILE, () => this.drawAura(world, now, alpha), -5);
+    }
     // the gas shell's clouds (bio doctrine)
     for (const g of state.gas ?? []) {
       const pt = P.project(g.x, g.y, 2);
@@ -875,7 +889,8 @@ export class Renderer {
     for (const z of loose) {
       const p = pos(z);
       if (!this.onScreen(P.project(p.x, p.y, 5))) continue;
-      push(p.x, p.y, () => this.drawZombie(p.x, p.y, z.kind, z.id, gScale, now));
+      const acid = (z.acidUntil ?? 0) > state.tick;
+      push(p.x, p.y, () => this.drawZombie(p.x, p.y, z.kind, z.id, gScale, now, acid));
     }
     for (const c of crowds) push(c.x, c.y, () => this.drawCrowd(c.x, c.y, c.n, gScale));
     q.sort((a, b) => a.d - b.d);
@@ -969,6 +984,20 @@ export class Renderer {
       this.ellipse(q, 1.5 * TILE);
       ctx.fill();
     }
+    // lightning (magic doctrine): a jagged bolt out of the sky, violet with a white core
+    for (const bo of world.fx.bolts ?? []) {
+      const age = state.tick - bo.t + alpha;
+      if (age > 4) continue;
+      const hit = P.project(bo.x, bo.y, 4);
+      if (!this.onScreen(hit, 120)) continue;
+      const top = P.project(bo.x - 10, bo.y - 20, 160), mid = P.project(bo.x + 8, bo.y, 70);
+      const a = 1 - age / 4;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = `rgba(192,96,255,${a})`; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(mid.x, mid.y); ctx.lineTo(hit.x, hit.y); ctx.stroke();
+      ctx.strokeStyle = `rgba(245,252,255,${a})`; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
     // gunship bursts: tracer from the aircraft to the ground
     for (const st of world.fx.strafes) {
       const age = state.tick - st.t + alpha;
@@ -1060,7 +1089,7 @@ export class Renderer {
         // seen in the light: draw the figure again over the dark (normal paint, no glow)
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = Math.min(1, lit * 1.2);
-        this.drawZombie(p.x, p.y, z.kind, z.id, gScale, now);
+        this.drawZombie(p.x, p.y, z.kind, z.id, gScale, now, (z.acidUntil ?? 0) > state.tick);
         ctx.globalCompositeOperation = 'lighter';
       }
       ctx.globalAlpha = 1;
@@ -1618,13 +1647,17 @@ export class Renderer {
     const qp = (u: number, v: number) => quad(r0, r1, r2, r3, u, v);
     const place = world.map.places[b.i];
     if (isMain) {
-      // the zone's HQ: a painted helipad-style marking on the roof
-      this.poly([[0.5, 0.22], [0.6, 0.31], [0.58, 0.56], [0.5, 0.72], [0.42, 0.56], [0.4, 0.31]].map(([u, v]) => qp(u, v)), 'rgba(60,90,50,0.55)', 'rgba(240,238,228,0.9)', 1.8);
-      const star = qp(0.5, 0.45);
-      this.ctx.fillStyle = '#e8c35a';
-      this.ctx.beginPath();
-      this.ctx.arc(star.x, star.y, 3.2 * r0.s, 0, Math.PI * 2);
-      this.ctx.fill();
+      const doc = doctrineOf(world.state.doctrine);
+      if (doc) this.drawEmblem(doc.id, qp, r0.s);
+      else {
+        // the zone's HQ: a painted helipad-style marking on the roof
+        this.poly([[0.5, 0.22], [0.6, 0.31], [0.58, 0.56], [0.5, 0.72], [0.42, 0.56], [0.4, 0.31]].map(([u, v]) => qp(u, v)), 'rgba(60,90,50,0.55)', 'rgba(240,238,228,0.9)', 1.8);
+        const star = qp(0.5, 0.45);
+        this.ctx.fillStyle = '#e8c35a';
+        this.ctx.beginPath();
+        this.ctx.arc(star.x, star.y, 3.2 * r0.s, 0, Math.PI * 2);
+        this.ctx.fill();
+      }
       this.tag(b.x + b.w / 2, b.y + b.h * 0.85, H + 6, `${place.name} · 據點${'★'.repeat(world.state.base?.level ?? 1)}`, '#e9f5df');
     } else if (owned) {
       this.tag(b.x + b.w / 2, b.y + b.h / 2, H + 6, place.name, '#e9f5df');
@@ -2300,9 +2333,9 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(head.x, head.y, 6.6 * head.s, 0, Math.PI * 2); ctx.stroke();
       }
     }
-    ctx.fillStyle = '#15170f';
+    ctx.fillStyle = h.thrall ? '#0d191a' : '#15170f';
     ctx.beginPath(); ctx.arc(head.x, head.y, 4.8 * head.s, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = (SKINS[this.skin] ?? SKINS.default).core[h.cls ?? 'rifle'];
+    ctx.fillStyle = h.thrall ? '#2dd4bf' : (SKINS[this.skin] ?? SKINS.default).core[h.cls ?? 'rifle']; // (the raised dead fight on our side in jade)
     ctx.beginPath(); ctx.arc(head.x, head.y, 3.3 * head.s, 0, Math.PI * 2); ctx.fill();
     if (h.elite) {
       // re-equipped: a bright pip on the figure
@@ -2416,6 +2449,115 @@ export class Renderer {
     ctx.restore();
   }
 
+  /**
+   * The doctrine's mark on the HQ roof (art folder, tech-magic-bases.html): a cyan hexagon core for tech, an
+   * eight-sided bagua ring for magic, a three-lobed hazard sign for bio, a jagged ring of flame for fire, a thin
+   * crosshair for stealth.
+   */
+  private drawEmblem(id: string, qp: (u: number, v: number) => { x: number; y: number }, s: number) {
+    const { ctx } = this;
+    const d = DOC_LOOK[id];
+    const c = qp(0.5, 0.47);
+    const ring = (n: number, r: number, rot = 0, jag = 0) =>
+      Array.from({ length: n }, (_, k) => {
+        const a = rot + (k / n) * Math.PI * 2;
+        const rr = r * (jag && k % 2 ? 1 - jag : 1);
+        return qp(0.5 + Math.cos(a) * rr, 0.47 + Math.sin(a) * rr);
+      });
+    ctx.lineJoin = 'round';
+    if (id === 'tech') {
+      this.poly(ring(6, 0.26, Math.PI / 6), d.dark, d.main, 2);
+      this.poly(ring(6, 0.13, Math.PI / 6), d.main + '55', d.main, 1.2);
+    } else if (id === 'magic') {
+      this.poly(ring(8, 0.27, Math.PI / 8), d.dark, d.gold, 2);
+      this.poly(ring(8, 0.17, Math.PI / 8), undefined, d.main, 1.2);
+      ctx.fillStyle = d.second;
+      ctx.beginPath(); ctx.arc(c.x, c.y, 2.8 * s, 0, Math.PI * 2); ctx.fill();
+    } else if (id === 'bio') {
+      this.poly(ring(12, 0.27), d.dark, d.gold, 1.4);
+      ctx.fillStyle = d.main;
+      for (let k = 0; k < 3; k++) {
+        const p = qp(0.5 + Math.cos(-Math.PI / 2 + (k * 2 * Math.PI) / 3) * 0.11, 0.47 + Math.sin(-Math.PI / 2 + (k * 2 * Math.PI) / 3) * 0.11);
+        ctx.beginPath(); ctx.arc(p.x, p.y, 3.2 * s, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = d.dark;
+      ctx.beginPath(); ctx.arc(c.x, c.y, 1.6 * s, 0, Math.PI * 2); ctx.fill();
+    } else if (id === 'fire') {
+      this.poly(ring(16, 0.28, 0, 0.3), d.dark, d.main, 1.6);
+      this.poly(ring(8, 0.12, 0, 0.35), d.gold, d.second, 1);
+    } else {
+      this.poly(ring(24, 0.24), d.dark, d.main, 1.2);
+      const l = (u1: number, v1: number, u2: number, v2: number) => {
+        const a = qp(u1, v1), b = qp(u2, v2);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      };
+      ctx.strokeStyle = d.second;
+      ctx.lineWidth = 1.2;
+      l(0.5, 0.25, 0.5, 0.39); l(0.5, 0.55, 0.5, 0.69); l(0.28, 0.47, 0.42, 0.47); l(0.58, 0.47, 0.72, 0.47);
+    }
+    ctx.lineJoin = 'miter';
+  }
+
+  /**
+   * The doctrine's ring round the HQ, on the ground: a dashed cyan orbit (tech), a violet glow (magic), green
+   * haze (bio), a pulsing ring of fire (fire), a radar sweep (stealth). And the wave of the active skill.
+   */
+  private drawAura(world: World, now: number, alpha: number) {
+    const { ctx, P } = this;
+    const s = world.state;
+    const d = s.doctrine && DOC_LOOK[s.doctrine];
+    if (!d || !s.base || !this.map) return;
+    const c = tileCenter(this.map, s.base.door);
+    const pc = P.project(c.x, c.y, 1);
+    if (!this.onScreen(pc, 400)) return;
+    const R = 7 * TILE;
+    const ell = (r: number) => {
+      ctx.beginPath();
+      for (let k = 0; k <= 48; k++) {
+        const a = (k / 48) * Math.PI * 2;
+        const q = P.project(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, 1);
+        k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y);
+      }
+    };
+    if (s.doctrine === 'magic') {
+      ell(R); ctx.fillStyle = 'rgba(192,96,255,0.09)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(45,212,191,0.4)'; ctx.lineWidth = 1.5; ctx.stroke();
+    } else if (s.doctrine === 'bio') {
+      ell(R); ctx.fillStyle = 'rgba(76,255,80,0.08)'; ctx.fill();
+    } else if (s.doctrine === 'fire') {
+      ell(R); ctx.strokeStyle = `rgba(255,140,56,${0.4 + Math.sin(now / 160) * 0.15})`; ctx.lineWidth = 4 * pc.s; ctx.stroke();
+    } else if (s.doctrine === 'stealth') {
+      const sweep = (now * 0.0018) % (Math.PI * 2);
+      ctx.beginPath();
+      for (let k = 0; k <= 12; k++) {
+        const a = sweep + (k / 12) * 1.1;
+        const q = P.project(c.x + Math.cos(a) * R, c.y + Math.sin(a) * R, 1);
+        k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y);
+      }
+      ctx.strokeStyle = 'rgba(129,140,248,0.45)'; ctx.lineWidth = 1.6; ctx.stroke();
+    } else {
+      ell(R); ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(56,214,245,0.35)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+      // two drones on their rounds above the HQ, tethered by a dashed line to their shadow
+      for (let i = 0; i < 2; i++) {
+        const a = now * 0.0014 + i * Math.PI;
+        const x = c.x + Math.cos(a) * 4.5 * TILE, y = c.y + Math.sin(a) * 3.6 * TILE;
+        const g = P.project(x, y, 0), q = P.project(x, y, 60);
+        ctx.strokeStyle = 'rgba(56,214,245,0.35)'; ctx.setLineDash([3, 4]); ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(g.x, g.y); ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#0ea5e9'; ctx.beginPath(); ctx.arc(q.x, q.y, 4 * q.s, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#e6edf5'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(q.x, q.y, 6.5 * q.s, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    // the skill going off: a wave out from the HQ
+    const age = s.tick - (s.skillAt ?? -999) + alpha;
+    if (age >= 0 && age < 40) {
+      ell(R * (0.3 + 1.7 * (age / 40)));
+      ctx.globalAlpha = 1 - age / 40;
+      ctx.strokeStyle = d.main; ctx.lineWidth = 3; ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
   /** A packed crowd of the dead: one dark-red mass, bigger the more there are, with the number on it. */
   private drawCrowd(x: number, y: number, n: number, gScale: number) {
     const { ctx } = this;
@@ -2438,7 +2580,7 @@ export class Renderer {
     ctx.textBaseline = 'alphabetic';
   }
 
-  private drawZombie(x: number, y: number, kind: string, id: number, gScale: number, now: number) {
+  private drawZombie(x: number, y: number, kind: string, id: number, gScale: number, now: number, acid = false) {
     const { ctx } = this;
     const pt = this.P.project(x, y, this.gz(x, y) + (kind === 'titan' ? 14 : kind === 'brute' ? 9 : kind === 'charger' ? 7 : 5));
     if (!this.onScreen(pt)) return;
@@ -2448,6 +2590,12 @@ export class Renderer {
     ctx.beginPath(); ctx.arc(pt.x, pt.y, r + 0.9 * pt.s, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = kind === 'titan' ? '#3b1430' : kind === 'charger' ? '#e0468f' : kind === 'armored' ? '#7d4a50' : kind === 'brute' ? '#6e2230' : kind === 'bomber' ? '#d0702c' : kind === 'runner' ? '#d0423a' : '#b2352f';
     ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2); ctx.fill();
+    if (acid) {
+      // eaten by acid (bio doctrine): a green rim
+      ctx.strokeStyle = 'rgba(76,255,80,0.9)';
+      ctx.lineWidth = Math.max(1, 1.2 * pt.s);
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, r + 0.6 * pt.s, 0, Math.PI * 2); ctx.stroke();
+    }
     if (kind === 'armored') {
       // armour: a steel rim
       ctx.strokeStyle = 'rgba(190,200,212,0.95)';

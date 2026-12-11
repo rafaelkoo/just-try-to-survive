@@ -239,7 +239,7 @@ export function doctrineTick(world: World) {
     }
     if (facility(s, 'magic', 1) && T % 90 === 0) {
       const ring = [...nearWall(4 * TILE)].slice(0, 5);
-      if (ring.length && spend(s, 1)) for (const z of ring) (hurt(z, 4), world.fx.strafes.push({ x1: z.x - 20, y1: z.y - 40, x2: z.x, y2: z.y, t: s.tick }));
+      if (ring.length && spend(s, 1)) for (const z of ring) (hurt(z, 4), (world.fx.bolts ??= []).push({ x: z.x, y: z.y, t: s.tick }));
     }
   } else if (d === 'bio') {
     if (T % 30 === 0) {
@@ -264,6 +264,7 @@ export function doctrineTick(world: World) {
     s.gas = s.gas.filter((g) => g.until > s.tick);
     for (const g of s.gas) for (const z of zombiesWithin(world, g.x, g.y, 5 * TILE)) (z.acidUntil = s.tick + 40), hurt(z, 1);
   }
+  if (world.fx.bolts && world.fx.bolts.length > 60) world.fx.bolts.splice(0, world.fx.bolts.length - 60);
   // the dead raised by the talisman wither away
   if (T % 10 === 0) for (const h of s.humans) if (h.thrall && h.hp > 0) h.hp -= 0.003;
 }
@@ -333,7 +334,7 @@ export function useSkill(world: World): string | null {
     for (const z of out) {
       z.hp -= 8 * pow;
       if (z.lastHitBy < 0) z.lastHitBy = -2;
-      world.fx.strafes.push({ x1: z.x - 30, y1: z.y - 60, x2: z.x, y2: z.y, t: s.tick });
+      (world.fx.bolts ??= []).push({ x: z.x, y: z.y, t: s.tick });
     }
   } else if (d.id === 'bio') {
     const zs = s.zombies.filter((z) => z.hp > 0 && !insideBase(world, z.x, z.y));

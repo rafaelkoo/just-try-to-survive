@@ -396,6 +396,7 @@ export interface Fx {
   shells: { x1: number; y1: number; x2: number; y2: number; t: number }[];
   /** gunship bursts: from the aircraft down to the ground */
   strafes: { x1: number; y1: number; x2: number; y2: number; t: number }[];
+  bolts?: { x: number; y: number; t: number }[]; // lightning from the sky (magic doctrine)
   /** incendiary turret hits: a patch of flame for a moment */
   burns: { x: number; y: number; t: number }[];
 }

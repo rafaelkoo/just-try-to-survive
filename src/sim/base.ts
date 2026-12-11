@@ -577,14 +577,22 @@ export function assignJobs(world: World) {
   // someone working outside their trade changes places with whoever holds a job in it without having the trade
   // (staying put must not keep a farmer on the lathe while a stranger to farming hoes the beans)
   const lay = new Map<Job, Human[]>();
-  for (const w of rest) if (w.job && SKILL_JOB[skillOf(w)] !== w.job) lay.set(w.job, [...(lay.get(w.job) ?? []), w]);
+  for (const w of rest) {
+    if (!w.job || SKILL_JOB[skillOf(w)] === w.job) continue;
+    const l = lay.get(w.job);
+    if (l) l.push(w);
+    else lay.set(w.job, [w]);
+  }
+  const swapped = new Set<Human>(); // (taken out of the lists lazily: a splice per swap was quadratic with thousands of people)
   for (const w of rest) {
     const own = SKILL_JOB[skillOf(w)];
-    if (!w.job || w.job === own) continue;
-    const other = lay.get(own)?.pop();
+    if (!w.job || w.job === own || swapped.has(w)) continue;
+    const pool = lay.get(own);
+    let other = pool?.pop();
+    while (other && swapped.has(other)) other = pool!.pop();
     if (!other) continue;
     const mine = lay.get(w.job)!;
-    mine.splice(mine.indexOf(w), 1);
+    swapped.add(w);
     const j = w.job;
     (w.job = own), (other.job = j);
     (w.site = -1), (other.site = -1);

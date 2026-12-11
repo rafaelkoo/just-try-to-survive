@@ -66,15 +66,22 @@ function threat(world: World, h: Human) {
   let nearest: Zombie | null = null;
   let nd = Infinity;
   const sheltered = insideBase(world, h.x, h.y);
+  // (squared distances, and the walls only asked about for the few that are close: with hundreds of soldiers each
+  // looking at hundreds of the dead this loop was the sim's hottest line)
+  const R2 = 6 * TILE * (6 * TILE);
+  let nd2 = Infinity;
+  const up = sheltered && wallsUp(world);
   for (const z of world.state.zombies) {
-    const d = Math.hypot(z.x - h.x, z.y - h.y);
+    const dx = z.x - h.x, dy = z.y - h.y;
+    const d2 = dx * dx + dy * dy;
     // behind standing walls a zombie outside only counts for a third
-    if (d < 6 * TILE) near += sheltered && !insideBase(world, z.x, z.y) && wallsUp(world) ? 0.34 : 1;
-    if (d < nd) {
-      nd = d;
+    if (d2 < R2) near += up && !insideBase(world, z.x, z.y) ? 0.34 : 1;
+    if (d2 < nd2) {
+      nd2 = d2;
       nearest = z;
     }
   }
+  nd = Math.sqrt(nd2);
   near = Math.round(near);
   return { near, nearest, nd, safety: clamp01(1 - near / 6), sheltered };
 }

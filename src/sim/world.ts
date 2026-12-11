@@ -1448,7 +1448,8 @@ export function step(world: World): void {
     turretsTick(world);
     tentsTick(world);
     if (state.tick % 5 === 2) soldierFeedTick(world);
-    if (state.tick % 30 === 15) assignJobs(world);
+    // (a very big zone is re-staffed half as often: handing out three thousand jobs is a tick three times the usual length)
+    if (state.tick % (state.humans.length > 1500 ? 60 : 30) === 15) assignJobs(world);
     if (state.tick % 60 === 45) fitOutRooms(world);
     if (state.tick % 240 === 100) advanceTurrets(world);
     if (state.tick % 240 === 160) planDepots(world);
@@ -1492,6 +1493,10 @@ export function step(world: World): void {
   }
   if (state.tick % 20 === 0) shareSupplies(world);
 
+  // a big army thinks a little less often each (every 5 ticks up to 150 soldiers, 7 up to 300, 10 beyond): the
+  // deciding is the dearest thing a soldier does, and four hundred of them need not all re-plan twice a second
+  const nSol = soldiers(state).length;
+  const think = nSol > 300 ? 10 : nSol > 150 ? 7 : 5;
   for (const h of state.humans) {
     h.px = h.x;
     h.py = h.y;
@@ -1499,7 +1504,7 @@ export function step(world: World): void {
       // civilians are fed from the group's supplies, so only soldiers get hungry
       h.food = Math.max(0, h.food - FOOD_DECAY);
       if (h.food <= 0) h.hp -= STARVE_DAMAGE;
-      if ((state.tick + h.id) % 5 === 0) decideSoldier(world, h);
+      if ((state.tick + h.id) % think === 0) decideSoldier(world, h);
       actSoldier(world, h);
     } else {
       actCivilian(world, h);
@@ -1649,7 +1654,9 @@ export function recruit(world: World, civ: Human, by: Human) {
 function actCivilian(world: World, h: Human) {
   const { state, rng, map } = world;
   // safely indoors where they mean to be: nothing to do this tick
-  if (h.inside !== undefined && h.recruited && state.base && shelterFor(world, h) === h.inside) return;
+  // (whether it is still the right place is only asked every 8th tick, each on their own beat: with thousands
+  // indoors, asking all of them every tick was a tenth of the sim)
+  if (h.inside !== undefined && h.recruited && state.base && ((state.tick + h.id) % 8 !== 0 || shelterFor(world, h) === h.inside)) return;
   let { z, d } = nearestZombie(world, h.x, h.y);
   // behind standing walls, zombies outside them aren't scary unless they're right there
   if (z && h.recruited && insideBase(world, h.x, h.y) && !insideBase(world, z.x, z.y) && wallCoverage(world) >= 0.6 && d > 1.5 * TILE) {

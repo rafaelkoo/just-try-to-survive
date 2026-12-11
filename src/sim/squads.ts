@@ -54,6 +54,13 @@ export function updateSquads(world: World) {
   const sols = soldiers(state);
   const unassigned = new Set(sols.map((h) => h.id));
   const groups: Human[][] = [];
+  const cells = new Map<number, Human[]>();
+  for (const h of sols) {
+    const k = Math.floor(h.x / SQUAD_RADIUS) * 4096 + Math.floor(h.y / SQUAD_RADIUS);
+    const c = cells.get(k);
+    if (c) c.push(h);
+    else cells.set(k, [h]);
+  }
 
   // flood-fill clusters, then cut big clusters into squads of MAX_SQUAD
   for (const start of sols) {
@@ -61,14 +68,23 @@ export function updateSquads(world: World) {
     const cluster: Human[] = [];
     const queue = [start];
     unassigned.delete(start.id);
-    while (queue.length) {
-      const cur = queue.shift()!;
+    for (let qi = 0; qi < queue.length; qi++) {
+      const cur = queue[qi];
       cluster.push(cur);
-      for (const o of sols) {
-        if (!unassigned.has(o.id)) continue;
-        if (Math.hypot(o.x - cur.x, o.y - cur.y) <= SQUAD_RADIUS) {
-          unassigned.delete(o.id);
-          queue.push(o);
+      // (only the soldiers in the nine cells round this one: with four hundred of them, everyone against
+      // everyone was a visible hitch every time squads were redrawn)
+      const cx = Math.floor(cur.x / SQUAD_RADIUS), cy = Math.floor(cur.y / SQUAD_RADIUS);
+      for (let gy = cy - 1; gy <= cy + 1; gy++) {
+        for (let gx = cx - 1; gx <= cx + 1; gx++) {
+          const cell = cells.get(gx * 4096 + gy);
+          if (!cell) continue;
+          for (const o of cell) {
+            if (!unassigned.has(o.id)) continue;
+            if (Math.hypot(o.x - cur.x, o.y - cur.y) <= SQUAD_RADIUS) {
+              unassigned.delete(o.id);
+              queue.push(o);
+            }
+          }
         }
       }
     }

@@ -2,8 +2,8 @@
 // Each piece does two things — a plain bonus that grows with its tier (the piece's tier rises as the commander
 // gains levels past the one that unlocked it), and a script: one way the commander or his men behave differently
 // for as long as it is carried. Slots: one at level 1, one more at levels 2, 4, 6, 8 and 10 (six). Tiers I–V are
-// bought with medals, piece by piece — or won: holding out to certain days of a run brings a choice of three pieces
-// at a set tier (LOOT). The commander has to be senior enough for a tier before it counts (TIER_LEVEL).
+// bought with medals, piece by piece — or won: at the end of a run the days survived decide the tier of a reward,
+// three pieces to pick one from (LOOT). The commander has to be senior enough for a tier before it counts (TIER_LEVEL).
 import type { WorldState } from './world';
 
 /** All-time medals needed for each level (index 0 = level 1). */
@@ -27,11 +27,11 @@ export const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 export const TIER_LEVEL = [0, 1, 3, 5, 7, 9];
 export const tierCap = (level: number) => TIER_LEVEL.filter((l) => level >= l).length - 1;
 /**
- * Spoils for holding out: on reaching these days of a run the player is offered three pieces at the tier beside
- * it and keeps one. After the list runs out, another tier-V choice every 50 days.
+ * The reward for a run: when it ends, the days the commander survived decide the tier of equipment offered —
+ * three pieces to choose one from. Under ten days, nothing.
  */
-export const LOOT: [day: number, tier: number][] = [[10, 2], [20, 3], [35, 3], [50, 4], [75, 4], [100, 5]];
-export const lootAt = (n: number): [number, number] => (n < LOOT.length ? LOOT[n] : [100 + 50 * (n - LOOT.length + 1), 5]);
+export const LOOT: [day: number, tier: number][] = [[10, 2], [20, 3], [50, 4], [100, 5]];
+export const lootTier = (days: number) => LOOT.reduce((t, [d, tier]) => (days >= d ? tier : t), 0);
 /** Medals instead, when the piece offered is already held at that tier or better. */
 export const lootMedals = (tier: number) => 30 * tier;
 

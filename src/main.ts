@@ -50,7 +50,7 @@ import {
 } from './sim/world';
 import { LogEvent } from './sim/log';
 import { Renderer, SKINS, SKIN_COST } from './render/renderer';
-import { GEAR, CMD_LEVELS, CMD_MAX, commanderLevel, toNextLevel, gearSlots, gearOf, gearTier, loadout, SLOT_LEVELS, GEAR_MAX, GEAR_COST, ROMAN, TIER_LEVEL, tierCap, heldTier, lootAt, lootMedals } from './sim/gear';
+import { GEAR, CMD_LEVELS, CMD_MAX, commanderLevel, toNextLevel, gearSlots, gearOf, gearTier, loadout, SLOT_LEVELS, GEAR_MAX, GEAR_COST, ROMAN, TIER_LEVEL, tierCap, heldTier, lootTier, lootMedals, LOOT, GEAR as ALL_GEAR } from './sim/gear';
 import { MAP_THUMB, EMBLEM, BANNER, art } from './ui/art';
 import { TURRET_MOD, TurretMod, turretModProblem, refitTurret } from './sim/turrets';
 import { SPECIALS, fortressOn, specialProblem, buySpecial, rampartsLeft, rampartsOrdered, orderRamparts, reinforceCost, reinforceProblem, callReinforcement, AIR, airCost, airProblem, buyAir, TOWER_MOD, TowerMod, towerModProblem, refitTower } from './sim/fortress';
@@ -303,7 +303,6 @@ function frame(now: number) {
     world.state.radioAuto = !!settings.radioAuto;
     const ev = world.state.event;
     if (ev && !settings.radioAuto && ev.tick !== eventShown) showEvent();
-    else if (world.state.loot && !document.querySelector('.sheet')) showLoot();
     else if (world.state.boonPick && !document.querySelector('.sheet')) showBoons();
   }
 
@@ -974,6 +973,11 @@ function exportLog() {
 function showResult() {
   overShown = true;
   setSpeed(0);
+  // first the reward for the days survived, if this run has earned one it has not had yet
+  {
+    const tier = lootTier(Math.floor(world.state.tick / 1440));
+    if (tier > (world.state.lootTier ?? 0)) return showLoot(tier, showResult);
+  }
   void save('auto');
   const s = world.state;
   const c = gameClock(s.tick);
@@ -1125,39 +1129,45 @@ function showBoons() {
   );
 }
 
-/** Spoils for holding out: three pieces at the tier that day brings; the player keeps one (it cannot be skipped). */
-function showLoot() {
-  const loot = world.state.loot!;
+/**
+ * The reward for the run, before its result is shown: by the days survived, three pieces of equipment at a set tier
+ * to pick one from (kept for good). A run carried on after an earlier result is rewarded again only for a better tier.
+ */
+function showLoot(tier: number, then: () => void) {
+  const s = world.state;
   const lv = commanderLevel(meta.earned);
-  menuOpen = true;
+  const days = Math.floor(s.tick / 1440);
+  // (which three: fixed by the run, so reopening the sheet cannot re-roll them)
+  let seed = (s.seed ^ (s.tick * 2654435761)) >>> 0;
+  const next = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0), seed / 4294967296);
+  const pool = ALL_GEAR.map((g) => g.id as string);
+  const options: string[] = [];
+  while (options.length < 3) options.push(pool.splice(Math.floor(next() * pool.length), 1)[0]);
   const take = (id: string) => {
     const g = gearOf(id)!;
     const had = heldTier(g, meta.gearLv);
-    if (had >= loot.tier) {
-      meta.medals += lootMedals(loot.tier);
-      meta.earned += lootMedals(loot.tier);
-      hud.toast(`🎖 +${lootMedals(loot.tier)} 勳章`);
+    if (had >= tier) {
+      meta.medals += lootMedals(tier);
+      meta.earned += lootMedals(tier);
+      hud.toast(`🎖 +${lootMedals(tier)} 勳章`);
     } else {
-      meta.gearLv = { ...(meta.gearLv ?? {}), [g.id]: loot.tier };
-      // worn in this run already: it works at the new tier from now (as far as the commander's level allows)
-      if (world.state.gear?.[g.id]) world.state.gear[g.id] = gearTier(lv, g, meta.gearLv);
-      hud.toast(`${g.label} 升到 ${ROMAN[loot.tier]} 階`);
+      meta.gearLv = { ...(meta.gearLv ?? {}), [g.id]: tier };
+      hud.toast(`${g.label} 升到 ${ROMAN[tier]} 階`);
     }
+    s.lootTier = tier;
     void saveMeta(meta);
-    world.state.loot = undefined;
-    menuOpen = false;
-    dirty = true;
-    updateTopbar();
+    void save('auto');
+    then();
   };
-  const [nextDay, nextTier] = lootAt(world.state.lootTaken ?? 0);
+  const better = LOOT.find(([, t]) => t > tier);
   hud.sheet(
-    `🎁 守到第 ${loot.day} 日：戰利品`,
-    `三件 ${ROMAN[loot.tier]} 階裝備，揀一件留低（永久）。指揮官要 Lv ${TIER_LEVEL[loot.tier]} 先用得盡 ${ROMAN[loot.tier]} 階，你而家 Lv ${lv}。\n下一次：守到第 ${nextDay} 日，${ROMAN[nextTier]} 階。`,
-    loot.options.map((id) => {
+    `🎁 守咗 ${days} 日：揀一件裝備`,
+    `三件 ${ROMAN[tier]} 階裝備，揀一件永久留低。指揮官要 Lv ${TIER_LEVEL[tier]} 先用得盡 ${ROMAN[tier]} 階，你而家 Lv ${lv}。${better ? `\n守到第 ${better[0]} 日先完，獎勵會係 ${ROMAN[better[1]]} 階。` : ''}`,
+    options.map((id) => {
       const g = gearOf(id)!;
       const had = heldTier(g, meta.gearLv);
       const locked = lv < g.level;
-      const note = had >= loot.tier ? `已經有 ${ROMAN[had]} 階 → 換 🎖${lootMedals(loot.tier)}` : `${ROMAN[had]} → ${ROMAN[loot.tier]} 階：${g.stat(loot.tier)}${locked ? `（指揮官 Lv ${g.level} 先裝備得）` : lv < TIER_LEVEL[loot.tier] ? `（而家只用到 ${ROMAN[tierCap(lv)]} 階）` : ''}`;
+      const note = had >= tier ? `已經有 ${ROMAN[had]} 階 → 換 🎖${lootMedals(tier)}` : `${ROMAN[had]} → ${ROMAN[tier]} 階：${g.stat(tier)}${locked ? `（指揮官 Lv ${g.level} 先裝備得）` : lv < TIER_LEVEL[tier] ? `（而家只用到 ${ROMAN[tierCap(lv)]} 階）` : ''}`;
       return { label: `${g.label}　${note}`, onClick: () => take(id) };
     }),
   );
@@ -1719,7 +1729,7 @@ function openShop(after: () => void) {
           hud.toast(`${g.label} 升到 ${ROMAN[held + 1]} 階${lv < TIER_LEVEL[held + 1] ? `（指揮官 Lv ${TIER_LEVEL[held + 1]} 先用得盡）` : `：${g.stat(held + 1)}`}（下一局生效）`);
         } });
       }
-      box.append(el('div', 'muted', `🎁 戰利品：一局守到第 10 / 20 / 35 / 50 / 75 / 100 日，各有三件裝備揀一件（II / III / III / IV / IV / V 階），之後每 50 日一次 V 階。`));
+      box.append(el('div', 'muted', `🎁 獎勵：一局完咗，按守咗幾多日有三件裝備揀一件——10 日 II 階、20 日 III 階、50 日 IV 階、100 日 V 階。`));
     } else if (shopTab === 'class') {
       for (const c of ALL) {
         const name = `${CLASSES[c].icon} ${CLASSES[c].label}`;

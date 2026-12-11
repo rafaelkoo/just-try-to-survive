@@ -1,5 +1,5 @@
 import { Rng } from './rng';
-import { gear, GearId, GEAR, lootAt } from './gear';
+import { gear, GearId } from './gear';
 import { boon, boonTick } from './boons';
 import { GameMap, MapKind, TILE, generateMap, mapThreat } from './map';
 import { FlowField, findPath, nearestWalkable, tileCenter, tileIndex, walkableAt, walkableTile } from './nav';
@@ -333,8 +333,7 @@ export interface WorldState {
   boons?: Partial<Record<import('./boons').BoonId, number>>; // field upgrades taken in this run, with levels
   boonLevel?: number; // battle levels reached (each one offered a choice)
   boonPick?: { t: number; options: string[] }; // …and the choice of three waiting
-  lootTaken?: number; // spoils for holding out that have been offered so far (gear.ts LOOT)
-  loot?: { day: number; tier: number; options: string[] }; // …and the choice of three waiting for the player
+  lootTier?: number; // the tier of the equipment reward already taken for this run (the result sheet offers one by days survived)
   fires?: { x: number; y: number; until: number; by: number }[]; // ground set alight by flamethrowers: burns whatever walks through
   overrunSince?: number; // tick since which the zone has been overrun with one soldier or none left (a day of it ends the run) // tick the last soldier died, or -1
   squads: Squad[];
@@ -1459,18 +1458,6 @@ export function step(world: World): void {
   if (state.tick % 60 === 0) state.money += REWARD.hourly;
   if (state.tick % 30 === 7) autoCommand(world);
   if (state.tick % TICKS_PER_DAY === 0) restock(world);
-  // spoils for holding out: a choice of three pieces of equipment on reaching certain days (one waiting at a time)
-  if (state.tick % 60 === 0 && !state.loot && state.base) {
-    const [day, tier] = lootAt(state.lootTaken ?? 0);
-    if (state.tick >= day * TICKS_PER_DAY) {
-      const pool = GEAR.map((g) => g.id as string);
-      const options: string[] = [];
-      while (options.length < 3) options.push(pool.splice(rng.int(0, pool.length - 1), 1)[0]);
-      state.loot = { day, tier, options };
-      state.lootTaken = (state.lootTaken ?? 0) + 1;
-      log(world, { type: 'loot', level: 'major', data: { day, tier } });
-    }
-  }
   if (state.base) {
     baseTick(world);
     expeditionTick(world);

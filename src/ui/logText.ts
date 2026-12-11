@@ -86,8 +86,6 @@ export function logText(e: LogEvent): string {
       const b = boonOf(String(d.id));
       return b ? `⬆ 戰場強化：${b.label}${b.max ? ` Lv ${d.lv}（${b.stat(Number(d.lv))}）` : ''}` : '⬆ 戰場強化';
     }
-    case 'loot':
-      return `🎁 守到第 ${d.day} 日！戰利品：三件 ${['', 'I', 'II', 'III', 'IV', 'V'][Number(d.tier)]} 階裝備揀一件`;
     case 'tier':
       return d.kind === 'charger' ? '⚠️ 新品種：衝鋒屍！跑得快、血厚、打牆重手' : '⚠️ 新品種：裝甲屍！要幾槍先打得死，之後會愈嚟愈多';
     case 'siege':

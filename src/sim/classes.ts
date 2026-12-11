@@ -149,7 +149,7 @@ export const ELITE: Record<SoldierClass, { label: string; icon: string; desc: st
   sniper: { label: '重狙手', icon: '🎯', desc: '傷害 +3、射程 +1 格' },
   medic: { label: '軍醫', icon: '⛑', desc: '醫人多 +25%、命中 +10%' },
   engineer: { label: '戰鬥工兵', icon: '🔧', desc: '維修快 50%、傷害 +1' },
-  warrior: { label: '重甲兵', icon: '⚔️', desc: '畀咬再少 15%、傷害 +1' },
+  warrior: { label: '盾兵', icon: '⚔️', desc: '盾兵：畀咬再少 20%、傷害 +1、引怪範圍 4 格、守缺口只受三分一傷；或者雙手斧兵：傷害 +2、一下劈晒身邊所有、打大隻再 +2（撳個兵可以轉）' },
 };
 /** Metal to re-equip one soldier. */
 export const ELITE_COST = 12;

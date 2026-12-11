@@ -1366,6 +1366,8 @@ export function reequip(world: World) {
     if ((base.metal ?? 0) < ELITE_COST) break;
     base.metal = (base.metal ?? 0) - ELITE_COST;
     h.elite = true;
+    // close-quarters men: shields and axes in turn, shields first (the player can swap a man over in his panel)
+    if (h.cls === 'warrior') h.eliteKind = state.humans.filter((o) => o.elite && o.cls === 'warrior' && o.eliteKind === 'shield').length <= state.humans.filter((o) => o.elite && o.cls === 'warrior' && o.eliteKind === 'axe').length ? 'shield' : 'axe';
     log(world, { type: 'elite', level: 'minor', who: h.name, x: h.x, y: h.y, data: { cls: h.cls ?? 'rifle' } });
   }
 }

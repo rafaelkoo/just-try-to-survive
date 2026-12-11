@@ -586,7 +586,7 @@ export function workOn(world: World, tile: number, rate: number, maxHp: number, 
   if (!wall) return 'stopped';
   // first the heap: dragged away a body at a time (no wood needed)
   if ((wall.pile ?? 0) > 0 && wall.hp > 0) {
-    wall.pile = Math.max(0, wall.pile! - 0.5 * rate);
+    wall.pile = Math.max(0, wall.pile! - 0.5 * rate * (cls === 'warrior' ? 3 : 1)); // (a blade makes short work of a heap)
     if (wall.pile > 0) return 'working';
     wall.pile = undefined;
   }

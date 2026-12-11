@@ -767,7 +767,7 @@ function updatePanel() {
   const head = el('div', 'head');
   const title = el('div');
   const cls = h.kind === 'soldier' ? CLASSES[h.cls ?? 'rifle'] : null;
-  title.append(el('div', 'name', `${cls ? `${cls.icon} ${h.elite ? ELITE[h.cls ?? 'rifle'].label : cls.label}` : h.recruited ? '👥' : '🧍'} ${h.name}`));
+  title.append(el('div', 'name', `${cls ? `${cls.icon} ${h.elite ? (h.cls === 'warrior' && h.eliteKind === 'axe' ? '雙手斧兵' : ELITE[h.cls ?? 'rifle'].label) : cls.label}` : h.recruited ? '👥' : '🧍'} ${h.name}`));
   const closeBtn = el('button', 'btn', '✕');
   closeBtn.style.flex = '0 0 44px';
   closeBtn.onclick = () => select(-1);
@@ -783,6 +783,16 @@ function updatePanel() {
       ...bar('食物', h.food, `${Math.round(h.food * 100)}%`),
     );
     p.append(bars, el('div', 'muted', `醫療包 ${h.meds}　殺敵 ${h.kills}${h.vet !== undefined ? `（戰役累計 ${h.vet + h.kills}）` : ''}　性格：${TRAITS[traitOf(h)].label}（${TRAITS[traitOf(h)].desc}）${shaken(world.state, h) ? '　😰 驚緊' : ''}　軍階：${RANKS[rankOfSoldier(h)]}${rankOfSoldier(h) ? `（命中 +${2 * rankOfSoldier(h)}%、畀咬少 ${4 * rankOfSoldier(h)}%）` : ''}`));
+    if (h.elite && h.cls === 'warrior') {
+      // a re-equipped close-quarters man can be swapped between shield and axe
+      const axe = h.eliteKind === 'axe';
+      const sw = el('button', 'btn', axe ? '🛡 轉做盾兵（守缺口、引怪）' : '⚔️ 轉做雙手斧兵（劈晒身邊所有）');
+      sw.onclick = () => {
+        h.eliteKind = axe ? 'shield' : 'axe';
+        select(h.id);
+      };
+      p.append(sw);
+    }
     const squad = squadOf(world.state, h);
     if (squad && squad.members.length > 1) {
       const leader = world.state.humans.find((o) => o.id === squad.leader);

@@ -124,6 +124,8 @@ export interface Human {
   job?: Job; // civilian working in the base
   skill?: Skill; // what they did before the outbreak (civilians, and militia who were civilians)
   trainDone?: number; // tick militia training finishes
+  eliteKind?: 'shield' | 'axe'; // a re-equipped close-quarters man: holds the line behind a shield, or cuts through them with a two-handed axe
+  chargeAt?: number; // tick of his last charge (close-quarters men)
   elite?: boolean; // re-equipped as the heavy version of his class (ELITE)
   militia?: boolean; // a civilian who was trained to fight
   site?: number; // tile of the farm / workshop / clinic they work at (-1 / undefined: none)
@@ -990,7 +992,8 @@ export const statsOf = (world: World, h: Human) => {
     else if (c === 'sniper') (st.damage += 3), (st.range += TILE);
     else if (c === 'medic') (st.healBonus += 0.25), (st.hit += 0.1);
     else if (c === 'engineer') (st.repair *= 1.5), (st.damage += 1);
-    else (st.armor = Math.min(0.85, st.armor + 0.15)), (st.damage += 1);
+    else if (h.eliteKind === 'axe') st.damage += 2; // two-handed axe: all cut, no cover
+    else (st.armor = Math.min(0.85, st.armor + 0.2)), (st.damage += 1); // shield
   }
   if (h.kind === 'soldier') {
     // heavy gear from the armoury: every soldier
@@ -1674,6 +1677,31 @@ export function zombiesOnLine(world: World, x1: number, y1: number, x2: number, 
   }
   return out.sort((p, q) => p.a - q.a).map((o) => o.z);
 }
+// ── close-quarters men: who draws the dead onto himself, and where the wall is down ──
+let tauntTick = -1, tauntSrc: Human[] | null = null, taunters: Human[] = [];
+/** Close-quarters men out on the ground this tick (the dead near one go for him before anyone else). */
+function tauntersNow(world: World): Human[] {
+  const s = world.state;
+  if (tauntTick === s.tick && tauntSrc === s.humans) return taunters;
+  taunters = soldiers(s).filter((h) => h.cls === 'warrior' && h.hp > 0);
+  (tauntTick = s.tick), (tauntSrc = s.humans);
+  return taunters;
+}
+/** How far a close-quarters man draws the dead onto himself (a shield-bearer further). */
+export const tauntReach = (h: Human) => (h.elite && h.eliteKind !== 'axe' ? 4 : 2.5) * TILE;
+let gapTick = -1, gapSrc: unknown = null, gaps = new Set<number>();
+/** Tiles where the wall line is down right now. */
+export function breaches(world: World): Set<number> {
+  const s = world.state;
+  if (gapTick === s.tick && gapSrc === s.barricades) return gaps;
+  gaps = new Set();
+  for (const b of s.barricades) if (b.hp <= 0 && !b.old) gaps.add(b.tile);
+  (gapTick = s.tick), (gapSrc = s.barricades);
+  return gaps;
+}
+/** Is this close-quarters man standing in a gap in the wall (he is the wall there: bites on him are halved, a shield-bearer's cut to a third)? */
+export const holdingGap = (world: World, h: Human) => h.cls === 'warrior' && breaches(world).size > 0 && breaches(world).has(tileIndex(world.map, h.x, h.y));
+
 /** Set the ground alight at a point for `ticks` (a fire already burning within a tile is fed instead). At most 40 burn at once. */
 export function lightFire(world: World, x: number, y: number, ticks: number, by: number) {
   const fires = (world.state.fires ??= []);
@@ -2035,6 +2063,23 @@ function actZombie(world: World, z: Zombie) {
     z.near = target?.id;
   }
 
+  // a close-quarters man near by draws it onto himself: it goes for him, not for the wall or the riflemen behind him
+  // (giants are not turned)
+  let drawnTo = false;
+  if (z.kind !== 'titan') {
+    const ts = tauntersNow(world);
+    if (ts.length && !(target && target.cls === 'warrior' && td <= ZOMBIE_REACH)) {
+      let best: Human | null = null, bd = Infinity;
+      for (const o of ts) {
+        const dx = o.x - z.x, dy = o.y - z.y;
+        if (dx > 64 || dx < -64 || dy > 64 || dy < -64) continue;
+        const d = Math.hypot(dx, dy);
+        if (d <= tauntReach(o) && d < bd) (bd = d), (best = o);
+      }
+      if (best) (target = best), (td = bd), (drawnTo = true);
+    }
+  }
+
   // a turret right here and nobody closer: tear it up
   const tur = structureInReach(world, z.x, z.y, TILE * 0.9);
   if (tur && !(target && td <= ZOMBIE_REACH)) {
@@ -2053,7 +2098,7 @@ function actZombie(world: World, z: Zombie) {
     return;
   }
 
-  if (target && td < TILE * 1.5) {
+  if (target && (td < TILE * 1.5 || drawnTo)) {
     if (td > ZOMBIE_REACH * 0.7) zombieMove(world, z, target.x, target.y, speed);
     if (td <= ZOMBIE_REACH && z.atkCd === 0) {
       if (z.kind === 'bomber') {
@@ -2066,7 +2111,7 @@ function actZombie(world: World, z: Zombie) {
       const onTower = target.kind === 'soldier' && towerAt(world, target);
       const towerCut = onTower ? (onTower.nest ? 0 : 0.5 * (1 - 0.1 * perk(state.perks, 'lookout'))) : target.kind === 'soldier' && onRampart(world, target) ? 0.5 : 1; // a rooftop nest is out of reach; the rampart halves it
       const braced = target.kind === 'soldier' && target.action === 'alarm' ? 1 - 0.12 * perk(state.perks, 'defence') : 1;
-      const plated = target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) : 1;
+      const plated = (target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) : 1) * (holdingGap(world, target) ? (target.elite && target.eliteKind !== 'axe' ? 0.35 : 0.5) : 1);
       target.hp -= bite * towerCut * braced * (1 - armor) * plated * waveMight(state);
       z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
     }

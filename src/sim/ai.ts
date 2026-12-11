@@ -11,6 +11,7 @@ import {
   nearestZombie as nearestZombieAt,
   zombiesOnLine,
   zombiesWithin,
+  breaches,
   lightFire,
   World,
   Human,
@@ -318,6 +319,10 @@ export function decideSoldier(world: World, h: Human) {
   const warned = !!state.incoming && gear(state, 'scope') > 0; // scope: a horde is reported — stand to now
   const garrison = !!state.base && world.walls.size > 0 && (warned || (isNight(state.tick) && gear(state, 'ironwall') > 0) || (fortressOn(state) && (isNight(state.tick) ? hasRampart(world) || held : held)));
   if (garrison) s.order = Math.max(s.order, (isNight(state.tick) || warned ? 0.6 : 0.32) * w.order);
+  // a close-quarters man's place is the gap: wherever the wall is down he goes and stands in it, and nothing short
+  // of being badly hurt takes him off it
+  const gap = cls.melee && h.hp > 0.35 ? nearestGap(world, h) : -1;
+  if (gap >= 0) s.order = Math.max(s.order, 1.25);
 
   if (s[h.action] > 0) s[h.action] += INERTIA;
 
@@ -378,9 +383,9 @@ export function decideSoldier(world: World, h: Human) {
       h.path = [];
       break;
     case 'order': {
-      const post = garrison ? wallPost(world, h) : -1;
+      const post = gap >= 0 ? gap : garrison ? wallPost(world, h) : -1;
       const home = post >= 0 ? post : goHome && state.base ? nearestDoor(world, h) : -1;
-      h.reason = post >= 0 ? (isNight(state.tick) ? '夜晚，上城牆守' : '攻防戰，守城牆') : home >= 0 ? '夜晚，返據點' : '去集合點';
+      h.reason = gap >= 0 ? '路障冧咗，頂住個缺口' : post >= 0 ? (isNight(state.tick) ? '夜晚，上城牆守' : '攻防戰，守城牆') : home >= 0 ? '夜晚，返據點' : '去集合點';
       const dest = home >= 0 ? home : tileIndex(world.map, state.marker!.x, state.marker!.y);
       if (prev !== 'order' || h.path.length === 0 || h.path[h.path.length - 1] !== dest) pathTo(world, h, dest);
       break;
@@ -467,6 +472,19 @@ function fleePath(world: World, h: Human): number[] {
 
 const nearestZombie = (world: World, h: Human) => nearestZombieAt(world, h.x, h.y);
 
+/** The nearest gap in the wall line within 30 tiles of this man (-1: the line is whole, or none near). */
+function nearestGap(world: World, h: Human): number {
+  const gs = breaches(world);
+  if (!gs.size) return -1;
+  let best = -1, bd = 30 * TILE;
+  for (const t of gs) {
+    const c = tileCenter(world.map, t);
+    const d = Math.abs(c.x - h.x) + Math.abs(c.y - h.y);
+    if (d < bd) (bd = d), (best = t);
+  }
+  return best;
+}
+
 function shoot(world: World, h: Human, z: Zombie) {
   const cls = statsOf(world, h);
   if (h.shootCd > 0) return;
@@ -493,19 +511,41 @@ function shoot(world: World, h: Human, z: Zombie) {
   if (cls.melee) {
     // hand to hand: no muzzle flash, and nothing for the horde to hear
     if (rng.next() < cls.hit + 0.04 * perk(state.perks, 'melee')) {
-      z.hp -= cls.damage;
+      const heavy = z.kind === 'brute' || z.kind === 'titan' || z.kind === 'armored';
+      const axe = !!h.elite && h.eliteKind === 'axe';
+      z.hp -= cls.damage + (axe && heavy ? 2 : 0); // (the axe bites deep into the big ones)
       z.lastHitBy = h.id;
       state.stats.melee = (state.stats.melee ?? 0) + 1;
-      // ★ sweep (level-3 warrior): the same swing catches two more within reach
-      if (capstone(state.upgrades, 'warrior')) {
-        let more = 2;
+      let felled = z.hp <= 0 ? 1 : 0;
+      // ★ sweep (level-3 warrior): the same swing catches two more within reach — the two-handed axe, everything in reach
+      if (axe || capstone(state.upgrades, 'warrior')) {
+        let more = axe ? 99 : 2;
         for (const o of state.zombies) {
           if (!more) break;
           if (o === z || o.hp <= 0 || Math.abs(o.x - h.x) > MELEE || Math.abs(o.y - h.y) > MELEE) continue;
           o.hp -= cls.damage;
           if (o.lastHitBy < 0 || o.hp <= 0) o.lastHitBy = h.id;
+          if (o.hp <= 0) felled++;
           more--;
         }
+      }
+      // blood up: every one he puts down gives him a little back
+      if (felled) h.hp = Math.min(1, h.hp + 0.04 * felled);
+    }
+    // the charge: with three or more on him, he throws them back a tile and a half and leaves them reeling
+    // (once every two minutes; giants do not move)
+    if (state.tick - (h.chargeAt ?? -999) >= 120) {
+      const close = zombiesWithin(world, h.x, h.y, 1.5 * TILE);
+      if (close.length >= 3) {
+        h.chargeAt = state.tick;
+        for (const o of close) {
+          o.shockUntil = state.tick + 40;
+          if (o.kind === 'titan') continue;
+          const d = Math.hypot(o.x - h.x, o.y - h.y) || 1;
+          const nx = o.x + ((o.x - h.x) / d) * 1.5 * TILE, ny = o.y + ((o.y - h.y) / d) * 1.5 * TILE;
+          if (walkableTile(world.map, tileIndex(world.map, nx, ny))) (o.x = nx), (o.y = ny);
+        }
+        say(world, h, ['頂住！']);
       }
     }
     return;
@@ -611,7 +651,7 @@ export function actSoldier(world: World, h: Human) {
   if (h.meleeCd) h.meleeCd--;
   const { z, d } = nearestZombie(world, h);
   const snapShot = () => {
-    if (z && d <= 2.5 * TILE) shoot(world, h, z);
+    if (z && d <= (h.cls === 'warrior' ? MELEE : 2.5 * TILE)) shoot(world, h, z); // (a blade only reaches what is on top of him)
     if (z && d <= MELEE) melee(world, h, z);
   };
 

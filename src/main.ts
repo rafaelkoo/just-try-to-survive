@@ -177,7 +177,8 @@ function updateTopbar() {
   hud.setMoney(s.money, `🪖${sol} 👥${fol} 🧟${s.zombies.length}`);
   const b = s.base;
   if (!b) {
-    hud.setStore([]);
+    // no base yet: the drawer still shows the headcount (it used to sit at the top right)
+    hud.setStore([['人手'], ['🪖 士兵', String(sol)], ['👥 跟住嘅平民', String(fol)], ['🧟 地圖上喪屍', String(s.zombies.length)]]);
     return hud.setBaseLine('');
   }
   {
@@ -204,6 +205,7 @@ function updateTopbar() {
       ['人手'],
       ['🪖 士兵', String(sol)],
       ['👥 平民', String(civ), `🛏 ${baseCapacity(world)}`],
+      ['🧟 地圖上喪屍', String(s.zombies.length), s.hordeQueue?.some((q) => q.left > 0) ? `排緊隊 ${n(s.hordeQueue.reduce((a, q) => a + Math.max(0, q.left), 0))}` : ''],
       ...(mags.length ? [['🔫 炮台', String(mags.length), `冇彈 ${mags.filter((t) => (t.mag ?? 1) <= 0).length}`] as [string, string, string]] : []),
       // field upgrades taken in this run
       ...(Object.keys(s.boons ?? {}).length ? [['⬆ 戰場強化'] as [string], ...Object.entries(s.boons ?? {}).map(([id, lv]) => { const bn = boonOf(id); return [bn?.label ?? id, bn?.max ? `Lv ${lv}` : `×${lv}`, bn?.max ? bn.stat(lv ?? 1) : ''] as [string, string, string]; })] : []),

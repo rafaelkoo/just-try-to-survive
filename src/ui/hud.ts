@@ -65,7 +65,7 @@ export class Hud {
   constructor(private root: HTMLElement, h: HudHandlers) {
     const top = el('div', 'topbar');
     const right = el('div', 'right');
-    right.append(this.money, this.counts);
+    right.append(this.money); // (soldiers / people / dead counts live in the 📦 drawer: the phone cut them off here)
     const row = el('div', 'toprow');
     row.append(this.clock, right);
     top.append(row, this.baseLine);

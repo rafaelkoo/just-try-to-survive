@@ -1003,10 +1003,15 @@ function exportLog() {
 function showResult() {
   overShown = true;
   setSpeed(0);
-  // first the reward for the days survived, if this run has earned one it has not had yet
+  // first the reward for the days survived, if this run has earned one it has not had yet — but only once the run is
+  // really over: a win that can still go on into endless pays out when the player leaves it, or when endless falls
   {
-    const tier = lootTier(Math.floor(world.state.tick / 1440));
-    if (tier > (world.state.lootTier ?? 0)) return showLoot(tier, showResult);
+    const st = world.state;
+    const goesOn = !!(st.won || st.liberated || st.held) && st.endless === undefined;
+    if (!goesOn) {
+      const tier = lootTier(Math.floor(st.tick / 1440));
+      if (tier > (st.lootTier ?? 0)) return showLoot(tier, showResult);
+    }
   }
   void save('auto');
   const s = world.state;
@@ -1097,14 +1102,21 @@ function showResult() {
     ? (s.liberated ? `成區都係你嘅。今局多 ${30 + 10 * (s.district ?? 0)} 個勳章。可以帶 4 個最叻嘅兵同五分一物資去下一區（喪屍多 25%），或者留低繼續守。` : '人類有希望喇。今局多 20 個勳章。可以繼續守落去：屍潮每日大 12%、喪屍每日硬 4%、打得痛 5%（越疊越多），多守一日多 2 個勳章。')
     : s.endless !== undefined ? `之後再守多咗 ${held.toFixed(1)} 日。` : '';
   hud.sheet(camp ? `${title.replace(/第 \d+ 區/, DISTRICTS[s.campaign!].name)}` : title, camp ? (s.defence ? (s.held || s.won || s.liberated ? `${DISTRICTS[s.campaign!].name}守住咗，敵人留低咗 3 份補給。生還嘅老兵會返隊。` : `${DISTRICTS[s.campaign!].name}失守，入面嘅人全部冇晒。`) : s.won || s.liberated || s.held ? `${DISTRICTS[s.campaign!].name}而家係你嘅。老兵同五分一物資會跟你去下一仗。想攞埋疫苗或者解放嘅額外勳章，可以留低繼續守（屍潮每日大 12%、越疊越多）。` : `${DISTRICTS[s.campaign!].name}攻唔落。其他勢力趁機行咗一步。`) : sub, [
-    ...(camp ? [{ label: '🗺 返回香港戰略圖', primary: true, onClick: () => openCampaign() }] : []),
-    ...(canMoveOn ? [{ label: `➡️ 去下一區（第 ${zone + 1} 區）`, primary: true, onClick: () => void nextDistrict() }] : []),
+    ...(camp ? [{ label: '🗺 返回香港戰略圖', primary: true, onClick: () => leaveWon(() => openCampaign()) }] : []),
+    ...(canMoveOn ? [{ label: `➡️ 去下一區（第 ${zone + 1} 區）`, primary: true, onClick: () => leaveWon(() => void nextDistrict()) }] : []),
     ...(canGoOn ? [{ label: '♾️ 繼續守落去（無盡模式）', primary: !canMoveOn, onClick: () => goEndless() }] : []),
     { label: '📜 睇完整記錄', onClick: () => openLog(() => showResultAgain()) },
     { label: '⬇ 匯出記錄', onClick: () => { try { exportLog(); } catch (err) { hud.toast('✖ 匯出唔到'); console.error(err); } showResultAgain(); } },
     { label: `🎖 勳章同解鎖（${meta.medals}）`, onClick: () => openShop(() => showResultAgain()) },
-    { label: '再嚟一局', primary: !canGoOn && !camp, onClick: () => newRun() },
+    { label: '再嚟一局', primary: !canGoOn && !camp, onClick: () => leaveWon(() => newRun()) },
   ], content);
+}
+/** Leaving a won run without going on into endless: the equipment reward for the days survived comes now. */
+function leaveWon(go: () => void) {
+  const s = world.state;
+  const tier = lootTier(Math.floor(s.tick / 1440));
+  if (tier > (s.lootTier ?? 0)) return showLoot(tier, go);
+  go();
 }
 
 /** Campaign: leave the freed district for the next one, with the veterans and a share of the stores. */

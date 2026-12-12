@@ -162,7 +162,7 @@ export function logText(e: LogEvent): string {
       if (d.project === 'tower') return `🗼 起好第 ${d.n} 座哨塔，隊長會派人上去`;
       if (d.project === 'turret') return `🔫 ${e.who ?? '工程兵'}起好一座自動炮台`;
       if (d.project === 'fort') return `🏗 加固工事做好（第 ${d.level} 次）：路障血再 +10%`;
-      if (d.project === 'plate') return `🦾 裝甲強化做好（第 ${d.level} 次）：所有兵受傷再少 5%`;
+      if (d.project === 'plate') return `🦾 裝甲強化做好（第 ${d.level} 次）：兵受傷再少啲（越疊越冇咁有效）`;
       if (d.project === 'arms') return `🔫 發咗一批重武器（第 ${d.level} 次）：所有兵命中再 +2%`;
       if (d.project === 'tent') return `⛺ ${e.who ?? '醫護兵'}起好一個野戰醫療帳篷`;
       if (d.project === 'nest') return `🎯 ${e.who ?? '狙擊手'}喺天台起好狙擊點`;

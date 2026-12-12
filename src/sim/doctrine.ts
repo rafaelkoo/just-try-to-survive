@@ -4,7 +4,7 @@
 // runs played with it). Its paired equipment style, worn as a set of three, makes the resource faster and the skill
 // come round sooner. (Design: Rafael's tech-magic-bases.html.)
 import type { World, WorldState, Zombie } from './world';
-import { log, soldiers, insideBase, zombiesWithin, zombiesOnLine, lightFire, addSoldier, say } from './world';
+import { pin, log, soldiers, insideBase, zombiesWithin, zombiesOnLine, lightFire, addSoldier, say } from './world';
 import { setOn, StyleId } from './gear';
 import { ZOMBIES } from './classes';
 import { tileCenter, tileIndex, walkableTile } from './nav';
@@ -50,18 +50,17 @@ export const DOCTRINES: Doctrine[] = [
   },
   {
     id: 'fire', label: '🔥 焦土火海基地', color: '#ff8c38', res: '🛢 火油', mode: 'burst', modeLabel: '🔥 火焰兵團',
-    modeDesc: '狙擊手以外全軍用火焰噴射器（燒晒一片、地面著火，用火油）；冇油就用步槍，越射越快',
+    modeDesc: '狙擊手以外全軍用火焰噴射器：錐形噴出去，前後左右燒晒一片、地面著火，用火油；火焰級數愈高傷害愈大；冇油就用步槍，越射越快',
     pair: 'fortress',
     facilities: ['🔥 燃油火牆壕溝：抓牆嘅喪屍每下捱 2 點，牆腳著火', '💣 凝固汽油迫擊炮：每 5 個鐘轟最密嗰堆，留低火海', '🌋 焦土：所有火燒耐一倍'],
     skill: { label: '🔥 火海', desc: '成條城牆外面平均燒起火（最多 60 處）', cost: 20, cd: 720 },
   },
   {
     id: 'stealth', label: '🌑 暗影潛行基地', color: '#818cf8', res: '', mode: 'crit', modeLabel: '🌑 暗殺暴擊',
-    modeDesc: '打大隻佬或者滿血嘅一定暴擊，其他 25% 機會暴擊；暴擊 ×3（5 級 ×3.5）；暴擊殺死即刻再開一槍',
+    modeDesc: '打大隻佬或者滿血嘅一定暴擊，其他 35% 機會暴擊；暴擊 ×3（5 級 ×3.5）；暴擊殺死即刻再開一槍',
     pair: 'ranged',
     facilities: ['🌑 熄燈靜默：夜晚據點嘅聲傳得近好多', '🔇 紅外線消音：開槍唔會引喪屍', '🌙 夜鷹：夜晚命中 +15%'],
     skill: { label: '💨 煙幕', desc: '4 個鐘內喪屍追唔到據點嘅聲', cost: 0, cd: 720 },
-    cost: '平民生產慢 10%',
   },
 ];
 export const doctrineOf = (id: string | undefined) => DOCTRINES.find((d) => d.id === id);
@@ -114,7 +113,7 @@ export function hitBonus(world: World, z: Zombie, dmg: number): number {
     // an assassin's shot: sure on the big ones and on anything not yet touched, a quarter of the time otherwise (more
     // at night with the night hawk); a crit does three times the damage (3.5 from level 5)
     const big = z.kind === 'brute' || z.kind === 'titan' || z.kind === 'armored' || z.kind === 'charger';
-    const odds = 0.25 + (facility(s, 'stealth', 2) && isNightNow(s) ? 0.15 : 0);
+    const odds = 0.35 + (facility(s, 'stealth', 2) && isNightNow(s) ? 0.15 : 0);
     if (big || z.hp >= ZOMBIES[z.kind].hp || world.rng.next() < odds) { extra += dmg * (docLevel(s) >= 5 ? 2.5 : 2); critNow = true; }
   }
   return extra;
@@ -139,7 +138,7 @@ export function afterHit(world: World, shooter: { id: number; x: number; y: numb
     // (giants are only slowed)
     const numb = (o: Zombie) => {
       o.shockUntil = Math.max(o.shockUntil ?? 0, s.tick + 20);
-      if (o.kind !== 'titan' && world.rng.next() < 0.15 + 0.01 * lv) o.stunUntil = Math.max(o.stunUntil ?? 0, s.tick + 25);
+      if (o.kind !== 'titan' && world.rng.next() < 0.15 + 0.01 * lv) pin(o, s.tick, 25);
     };
     numb(z);
     for (const o of zombiesOnLine(world, shooter.x, shooter.y, ex, ey, reach, 0.45 * TILE)) {

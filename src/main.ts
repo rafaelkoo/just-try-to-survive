@@ -67,7 +67,7 @@ import { DOCTRINES, DOC_LEVELS, DoctrineId, docLevelOf, chooseDoctrine, doctrine
 import { commanderBoon, boon, boonOf, boonKills, takeBoon, FUSIONS, fusionsFor, fused, fuseAt } from './sim/boons';
 import { PERKS, PERK_COST, MAX_PERK, PERK_CAT, PERK_LEVELS } from './sim/perks';
 import { Meta, EMPTY_META, UNLOCKS, hasUnlock, availableClasses, availableMaps, medalsFor } from './sim/meta';
-import { foodPerDay, buildableAt, EXTRA, costText, PROJECTS, JOB_LABEL, wallMax, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, moveTurret, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
+import { foodPerDay, buildableAt, EXTRA, extraFor, costText, PROJECTS, JOB_LABEL, wallMax, Job, Project, baseCapacity, projectCost, stockCap, maxTowers, ANNEX_BONUS, queueOrder, queueTrain, availableProjects, soldiersWanted, cycleSiteMode, lockJob, SITE_MODE_LABEL, siteLimit, maxTurrets, maxTents, nestSpots, placeNest, placeIndoor, queueRecruit, RECRUIT_FOOD, placeBuilding, placeProblem, moveTurret, RECRUIT_TICKS, annexChoices, chooseAnnex } from './sim/base';
 import { SITE_SLOTS, SITE_JOB, roomsUsed, placeOfTile, openRooms } from './sim/territory';
 import { clearedFloors, orderClear } from './sim/clearing';
 import { TECHS, currentTech, pickTech } from './sim/research';
@@ -897,7 +897,7 @@ function updatePanel() {
 /** " · 仲欠 6 🔩" when the base is short of the metal / bricks a project needs. */
 function missingExtra(p: Project) {
   const b = world.state.base!;
-  const x = EXTRA[p] ?? {};
+  const x = extraFor(world, p) ?? {};
   const m = Math.max(0, (x.metal ?? 0) - (b.metal ?? 0));
   const k = Math.max(0, (x.brick ?? 0) - (b.brick ?? 0));
   return m || k ? `　· 仲欠${m ? ` ${m} 🔩` : ''}${k ? ` ${k} 🧱` : ''}` : '';
@@ -1094,9 +1094,9 @@ function showResult() {
   const zone = (s.district ?? 0) + 1;
   const title = canGoOn ? (s.liberated ? `🏙 第 ${zone} 區解放咗！` : s.won ? '🧬 研究出疫苗！你贏咗' : s.defence ? `🛡 頂住咗 ${s.holdDays} 日：守住咗！` : `🚩 守足 ${s.holdDays} 日：攻佔成功！`) : s.endless !== undefined ? '☠️ 全軍覆沒（無盡模式）' : '☠️ 全軍覆沒';
   const sub = canGoOn
-    ? (s.liberated ? `成區都係你嘅。今局多 ${30 + 10 * (s.district ?? 0)} 個勳章。可以帶 4 個最叻嘅兵同五分一物資去下一區（喪屍多 25%），或者留低繼續守。` : '人類有希望喇。今局多 20 個勳章。可以繼續守落去：屍潮每日大 15%，多守一日多 2 個勳章。')
+    ? (s.liberated ? `成區都係你嘅。今局多 ${30 + 10 * (s.district ?? 0)} 個勳章。可以帶 4 個最叻嘅兵同五分一物資去下一區（喪屍多 25%），或者留低繼續守。` : '人類有希望喇。今局多 20 個勳章。可以繼續守落去：屍潮每日大 12%、喪屍每日硬 4%、打得痛 5%（越疊越多），多守一日多 2 個勳章。')
     : s.endless !== undefined ? `之後再守多咗 ${held.toFixed(1)} 日。` : '';
-  hud.sheet(camp ? `${title.replace(/第 \d+ 區/, DISTRICTS[s.campaign!].name)}` : title, camp ? (s.defence ? (s.held || s.won || s.liberated ? `${DISTRICTS[s.campaign!].name}守住咗，敵人留低咗 3 份補給。生還嘅老兵會返隊。` : `${DISTRICTS[s.campaign!].name}失守，入面嘅人全部冇晒。`) : s.won || s.liberated || s.held ? `${DISTRICTS[s.campaign!].name}而家係你嘅。老兵同五分一物資會跟你去下一仗。想攞埋疫苗或者解放嘅額外勳章，可以留低繼續守（屍潮每日大 15%）。` : `${DISTRICTS[s.campaign!].name}攻唔落。其他勢力趁機行咗一步。`) : sub, [
+  hud.sheet(camp ? `${title.replace(/第 \d+ 區/, DISTRICTS[s.campaign!].name)}` : title, camp ? (s.defence ? (s.held || s.won || s.liberated ? `${DISTRICTS[s.campaign!].name}守住咗，敵人留低咗 3 份補給。生還嘅老兵會返隊。` : `${DISTRICTS[s.campaign!].name}失守，入面嘅人全部冇晒。`) : s.won || s.liberated || s.held ? `${DISTRICTS[s.campaign!].name}而家係你嘅。老兵同五分一物資會跟你去下一仗。想攞埋疫苗或者解放嘅額外勳章，可以留低繼續守（屍潮每日大 12%、越疊越多）。` : `${DISTRICTS[s.campaign!].name}攻唔落。其他勢力趁機行咗一步。`) : sub, [
     ...(camp ? [{ label: '🗺 返回香港戰略圖', primary: true, onClick: () => openCampaign() }] : []),
     ...(canMoveOn ? [{ label: `➡️ 去下一區（第 ${zone + 1} 區）`, primary: true, onClick: () => void nextDistrict() }] : []),
     ...(canGoOn ? [{ label: '♾️ 繼續守落去（無盡模式）', primary: !canMoveOn, onClick: () => goEndless() }] : []),

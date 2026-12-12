@@ -162,6 +162,7 @@ export interface Zombie {
   lx?: number;
   ly?: number;
   stunUntil?: number;
+  stunFree?: number; // can't be pinned again before this tick (a crowd of numbing shots used to hold the dead still for good)
   sweptAt?: number; // (the beam's sweep that last hit it: once per sweep)
   acidUntil?: number; // marked by acid rounds (bio doctrine): +1 from every hit, poisoned, slowed
   spores?: number; // bio doctrine: how many spores it carries (they grow, eat it, and spread when it is hit or dies)
@@ -816,7 +817,7 @@ function makeZombie(world: World, kind: ZombieKind, x: number, y: number): Zombi
   const e = endlessDays(world.state);
   // endless: the small ones take one more hit every 4 days, brutes two more a day
   const hp = (small ? (day >= 8 ? 3 : day >= 4 ? 2 : 1) + Math.floor(e / 4) : base + (kind === 'brute' ? Math.max(0, day - 5) + e * 2 : kind === 'titan' ? siegeNight(world.state) * 6 : kind === 'armored' ? Math.floor(day / 6) + e : kind === 'charger' ? Math.floor(day / 8) + e : 0));
-  return { id: world.state.nextId++, kind, x, y, px: x, py: y, hp, atkCd: 0, alertUntil: 0, wx: x, wy: y, lastHitBy: -1 };
+  return { id: world.state.nextId++, kind, x, y, px: x, py: y, hp: e ? Math.round(hp * endlessHp(world.state) * 10) / 10 : hp, atkCd: 0, alertUntil: 0, wx: x, wy: y, lastHitBy: -1 };
 }
 
 /** How bad it is here: the city's size (real maps) and how far the campaign has got. */
@@ -888,6 +889,21 @@ function hordeGate(world: World, anchor?: number): { tiles: number[]; side: stri
   return { tiles: tiles.length ? tiles : e, side: SIDE[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8], anchor: a };
 }
 
+/** Endless: the road in on the rim whose bearing from the middle of the map is nearest `turn` (radians) round from
+ *  the first one's. */
+function gateTurned(world: World, anchor: number, turn: number): { tiles: number[]; side: string; anchor: number } | undefined {
+  const { map } = world;
+  const e = openEdge(world);
+  if (!e.length || anchor < 0) return;
+  const cx = map.w / 2, cy = map.h / 2;
+  const want = Math.atan2(Math.floor(anchor / map.w) - cy, (anchor % map.w) - cx) + turn;
+  let best = e[0], bestC = -2;
+  for (const t of e) {
+    const c = Math.cos(Math.atan2(Math.floor(t / map.w) - cy, (t % map.w) - cx) - want);
+    if (c > bestC) (best = t), (bestC = c);
+  }
+  return hordeGate(world, best);
+}
 /** A second road in, as far round the rim from the first as there is one. */
 function farGate(world: World, anchor: number): { tiles: number[]; side: string; anchor: number } | undefined {
   const { map } = world;
@@ -937,8 +953,22 @@ export function endlessDays(s: WorldState) {
   return s.endless === undefined ? 0 : Math.floor((s.tick - s.endless) / TICKS_PER_DAY) + 1;
 }
 
-/** Endless: every horde is 15% bigger for each day held after the vaccine. */
-export const endlessFactor = (s: WorldState) => 1 + 0.15 * endlessDays(s);
+/** Pin a zombie still for `ticks`, unless it was pinned only just now: after a pin it shrugs off the next ones for
+ *  three times as long as the pin lasted. */
+export function pin(z: Zombie, tick: number, ticks: number) {
+  if ((z.stunFree ?? 0) > tick) return;
+  z.stunUntil = tick + ticks;
+  z.stunFree = tick + ticks * 4;
+}
+/** Endless: every horde is 12% bigger than the day before, compounding (×3 by day 10, ×30 by day 30: the map can only
+ *  hold so many, the rest queue off the edge all night). Was 15% a day in a straight line: a base with no upgrades still
+ *  stood on day 60. */
+export const endlessFactor = (s: WorldState) => Math.pow(1.12, endlessDays(s));
+/** Endless: the dead move 2% faster every day, up to 1.8× (they used to spend most of the night walking in from the
+ *  rim and reach the wall by dawn). */
+export const endlessPace = (s: WorldState) => (s.endless === undefined ? 1 : Math.min(1.8, 1 + 0.02 * endlessDays(s)));
+/** Endless: the dead themselves get 4% tougher every day, compounding (×2.2 by day 20, ×4.8 by day 40). */
+export const endlessHp = (s: WorldState) => Math.pow(1.04, endlessDays(s));
 
 /** Nights of siege so far, tonight included (0 until the base holds the district). */
 export function siegeNight(s: WorldState) {
@@ -949,9 +979,9 @@ export const greatAssault = (s: WorldState) => siegeNight(s) > 0 && siegeNight(s
 /** How much bigger the nightly horde is: endless has its own count (15% a day); a siege before that adds 8% a night. */
 export const hordeFactor = (s: WorldState) => (s.endless !== undefined ? endlessFactor(s) : 1 + 0.08 * siegeNight(s));
 
-/** How much harder the dead hit (people and walls) as an endless run or a siege goes on: 3% more every night,
- *  without end. Their numbers stop at what the map can hold; this does not. */
-export const waveMight = (s: WorldState) => 1 + 0.03 * Math.max(s.endless !== undefined ? endlessDays(s) : 0, siegeNight(s));
+/** How much harder the dead hit (people and walls) as an endless run or a siege goes on: in endless 5% more a day,
+ *  compounding; in a siege 3% more a night; without end. Their numbers stop at what the map can hold; this does not. */
+export const waveMight = (s: WorldState) => Math.max(s.endless !== undefined ? Math.pow(1.05, endlessDays(s)) : 1, 1 + 0.03 * siegeNight(s)); // (endless: 5% a day, compounding)
 
 /** After the vaccine: keep the zone going for as long as it lasts. */
 /** What a freed district sends on to the next: its 4 best soldiers and a fifth of its stores. */
@@ -1385,13 +1415,16 @@ function feedHorde(world: World) {
   const q = state.hordeQueue;
   if (!q?.length) return;
   const day = warDay(state);
-  for (const part of q) {
-    if (part.left <= 0) continue;
-    const gate = part.anchor >= 0 ? hordeGate(world, part.anchor) : rimGate(world);
-    for (let k = 0; k < 600 && part.left > 0; k++) {
+  // the columns take turns, one each, so the first does not fill the map and starve the others
+  const gates = q.map((part) => (part.anchor >= 0 ? hordeGate(world, part.anchor) : rimGate(world)));
+  let full = false;
+  for (let k = 0; k < 600 && !full && q.some((p) => p.left > 0); k++) {
+    for (let i = 0; i < q.length && !full; i++) {
+      const part = q[i];
+      if (part.left <= 0) continue;
       const before = state.zombies.length;
-      spawnAtGate(world, pickKind(world, day, true), gate);
-      if (state.zombies.length === before) break; // the map is full for now
+      spawnAtGate(world, pickKind(world, day, true), gates[i]);
+      if (state.zombies.length === before) { full = true; break; } // the map is full for now
       const z = state.zombies[state.zombies.length - 1];
       z.alertUntil = Math.max(z.alertUntil, state.tick + HORDE_DRAW);
       part.left--;
@@ -1431,7 +1464,12 @@ function spawning(world: World) {
     log(world, { type: 'incoming', level: 'major', data: { n: Math.max(10, Math.round(all / 10) * 10), side: gate?.side ?? '', side2: second?.side ?? '', night: siegeNight(state), hours: lead / 60 } });
   }
   if (state.hordeQueue && minuteOfDay === 6 * 60) state.hordeQueue = undefined; // dawn: whoever had not come yet does not
-  else if (state.hordeQueue && state.tick % 20 === 9) feedHorde(world);
+  else if (state.hordeQueue && state.tick % 20 === 9) {
+    feedHorde(world);
+    // endless: while the night's horde is coming on, every one of the dead on the map is kept pressing on the zone —
+    // they no longer drift off and stand about in the open (a late base used to see 588 tough dead and not lose a wall)
+    if (state.endless !== undefined) for (const z of state.zombies) z.alertUntil = Math.max(z.alertUntil, state.tick + HORDE_DRAW);
+  }
   if (minuteOfDay === 20 * 60) {
     // a crowded zone is a loud one: every 6 people sheltered draw one more
     // (a horde that walks in together by one road hits harder than one scattered over the city: 15% fewer)
@@ -1459,6 +1497,19 @@ function spawning(world: World) {
       const more = Math.floor(siegeNight(state) / 3) * (hasMod(state, 'brutes') ? 2 : 1);
       for (let i = 0; i < more; i++) spawnAtGate(world, 'brute', second);
       brutes += more;
+    }
+    // endless: the dead come at every side at once — from its first day a second column on the far side, from its
+    // tenth all four sides; each column is the night's whole count (one road jammed with 600 of them was holding up
+    // only a few wall pieces, however big the count grew)
+    const ed = endlessDays(state);
+    if (ed > 0 && gate) {
+      const turns = ed >= 10 ? [Math.PI / 2, Math.PI, -Math.PI / 2] : [Math.PI];
+      for (const turn of turns) {
+        const g = gateTurned(world, gate.anchor, turn);
+        if (!g || state.hordeQueue.some((q) => q.anchor === g.anchor)) continue;
+        state.hordeQueue.push({ anchor: g.anchor, left: n });
+        for (let i = 0; i < Math.ceil(brutes / 2); i++) spawnAtGate(world, 'brute', g);
+      }
     }
     feedHorde(world);
     alertZombies(world, 0, 0, 1e9, state.tick + HORDE_DRAW);
@@ -1681,8 +1732,12 @@ export function step(world: World): void {
     let sol = 0, civ = 0;
     for (const h of state.humans) h.kind === 'soldier' ? sol++ : h.recruited ? civ++ : 0;
     let inside = 0;
-    if (sol <= 1 && civ <= 3) for (const z of state.zombies) if (z.hp > 0 && insideBase(world, z.x, z.y) && ++inside >= 30) break;
-    if (inside < 30) state.overrunSince = undefined;
+    // (civilians shut indoors do not hold a zone: with the army gone and the dead inside the walls for a day, it has
+    // fallen — a late endless base used to sit with 0 soldiers and hundreds hiding indoors for 50 days)
+    if (sol <= 2) for (const z of state.zombies) if (z.hp > 0 && insideBase(world, z.x, z.y) && ++inside >= 30) break;
+    // (…or there is nobody left to hold: no people at all and the army down to the odd man dropped in — the dead then
+    // have no one to come for, and a run with an empty base would never end)
+    if (inside < 30 && !(sol <= 2 && civ === 0)) state.overrunSince = undefined;
     else if (state.overrunSince === undefined) state.overrunSince = state.tick;
     else if (state.tick - state.overrunSince >= TICKS_PER_DAY) {
       state.phase = 'over';
@@ -2134,7 +2189,7 @@ function actZombie(world: World, z: Zombie) {
   if (z.hp <= 0) return;
   const stats = ZOMBIES[z.kind];
   if ((z.stunUntil ?? 0) > state.tick) return; // pinned by a precision shot
-  const speed = ((z.acidUntil ?? 0) > state.tick ? 0.72 : 1) * stats.speed * (hasSpecial(world, 'tesla') && nearTower(world, z.x, z.y) ? 0.5 : 1) * ((z.shockUntil ?? 0) > state.tick ? 0.5 : 1);
+  const speed = ((z.acidUntil ?? 0) > state.tick ? 0.72 : 1) * stats.speed * endlessPace(state) * (hasSpecial(world, 'tesla') && nearTower(world, z.x, z.y) ? 0.5 : 1) * ((z.shockUntil ?? 0) > state.tick ? 0.5 : 1);
   if (z.atkCd > 0) z.atkCd--;
 
   // nearest human
@@ -2210,7 +2265,7 @@ function actZombie(world: World, z: Zombie) {
       const onTower = target.kind === 'soldier' && towerAt(world, target);
       const towerCut = onTower ? (onTower.nest ? 0 : 0.5 * (1 - 0.1 * perk(state.perks, 'lookout'))) : target.kind === 'soldier' && onRampart(world, target) ? 0.5 : 1; // a rooftop nest is out of reach; the rampart halves it
       const braced = target.kind === 'soldier' && target.action === 'alarm' ? 1 - 0.12 * perk(state.perks, 'defence') : 1;
-      const plated = (target.kind === 'soldier' ? Math.pow(0.95, state.base?.plate ?? 0) * (1 - 0.08 * boon(state, 'hide')) : 1) * (holdingGap(world, target) ? (target.elite && target.eliteKind !== 'axe' ? 0.35 : 0.5) : 1) * (fused(state, 'mountain') && target.kind === 'soldier' && (onRampart(world, target) || holdingGap(world, target)) ? 0.5 : 1) * (fused(state, 'bulwark') && target.cls === 'warrior' ? 0.3 : 1) * (setOn(state, 'melee') && target.cls === 'warrior' ? 0.7 : 1);
+      const plated = (target.kind === 'soldier' ? (1 / (1 + 0.06 * (state.base?.plate ?? 0))) * (1 - 0.08 * boon(state, 'hide')) : 1) * (holdingGap(world, target) ? (target.elite && target.eliteKind !== 'axe' ? 0.35 : 0.5) : 1) * (fused(state, 'mountain') && target.kind === 'soldier' && (onRampart(world, target) || holdingGap(world, target)) ? 0.5 : 1) * (fused(state, 'bulwark') && target.cls === 'warrior' ? 0.3 : 1) * (setOn(state, 'melee') && target.cls === 'warrior' ? 0.7 : 1);
       target.hp -= bite * towerCut * braced * (1 - armor) * plated * waveMight(state);
       z.atkCd = ZOMBIE_ATTACK_COOLDOWN;
     }

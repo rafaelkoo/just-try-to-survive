@@ -68,7 +68,7 @@ export const PROJECTS: Record<Project, { label: string; cost: number; desc: stri
   range: { label: '🎯 靶場', cost: 15, desc: '民兵射得同正規兵一樣準（冇咗 −12% 命中）' },
   fort: { label: '🏗 加固工事', cost: 40, desc: '可以重複做（最多 10 次，越嚟越貴）：每次路障血 +10%' },
   arms: { label: '🔫 重武器', cost: 30, desc: '可以重複做（最多 10 次，無盡模式冇上限，越嚟越貴）：每次所有兵命中 +2%' },
-  plate: { label: '🦾 裝甲強化', cost: 60, desc: '要有機械裝甲；可以重複做（最多 10 次，無盡模式冇上限，越嚟越貴）：每次所有兵受傷再少 5%' },
+  plate: { label: '🦾 裝甲強化', cost: 60, desc: '要有機械裝甲；可以重複做（最多 10 次，無盡模式冇上限，越嚟越貴）：每層裝甲再擋多啲，但越疊越冇咁有效（10 次受傷約 −37%、50 次 −75%）' },
   annex: { label: '🏘 收埋隔籬街區', cost: 15, desc: '領地擴大到隔籬街區：多一座大廈（清咗嘅層有床位同工作間）、存貨上限加大、多一座哨塔；圍牆會重新規劃到新街口' },
 };
 
@@ -135,22 +135,30 @@ export const REPEAT_MAX = 10;
 export const repeatCap = (world: World) => (world.state.endless !== undefined ? Infinity : REPEAT_MAX);
 const REPEATS: Project[] = ['fort', 'arms', 'plate'];
 const repeatLevel = (world: World, p: Project) => (p === 'fort' ? world.state.base?.fort ?? 0 : p === 'arms' ? world.state.base?.arms ?? 0 : p === 'plate' ? world.state.base?.plate ?? 0 : 0);
+/** Metal and bricks a project takes: the repeatable ones get dearer in metal / brick as well as in wood, 50% more a
+ *  level (a late endless base had taken 🦾 plating 144 times on a pile of 7,000 metal). */
+export const extraFor = (world: World, p: Project): { metal?: number; brick?: number } | undefined => {
+  const x = EXTRA[p];
+  if (!x || !REPEATS.includes(p)) return x;
+  const k = 1 + 0.5 * repeatLevel(world, p);
+  return { metal: x.metal && Math.round(x.metal * k), brick: x.brick && Math.round(x.brick * k) };
+};
 /** The base has the metal and bricks for this project. */
 export const extraOk = (world: World, p: Project) => {
   const b = world.state.base!;
-  const x = EXTRA[p];
+  const x = extraFor(world, p);
   return !x || ((b.metal ?? 0) >= (x.metal ?? 0) && (b.brick ?? 0) >= (x.brick ?? 0));
 };
 const payExtra = (world: World, p: Project) => {
   const b = world.state.base!;
-  const x = EXTRA[p];
+  const x = extraFor(world, p);
   if (!x) return;
   b.metal! -= x.metal ?? 0;
   b.brick! -= x.brick ?? 0;
 };
 /** "8 🪵 + 6 🔩" style cost text. */
 export const costText = (world: World, p: Project) => {
-  const x = EXTRA[p] ?? {};
+  const x = extraFor(world, p) ?? {};
   return [`${projectCost(world, p)} 🪵`, x.metal ? `${x.metal} 🔩` : '', x.brick ? `${x.brick} 🧱` : ''].filter(Boolean).join(' + ');
 };
 /** Bricks the base is short of for what it's saving for (and the next block of land). */
@@ -664,7 +672,7 @@ export function baseTick(world: World) {
       base.fed = true;
     } else base.fed = false;
   }
-  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.15 * perk(state.perks, 'produce')) * (1 + 0.1 * boon(state, 'harvest')) * (1 + 0.08 * gear(state, 'logistics')) * (state.doctrine === 'stealth' ? 0.9 : 1) * (gear(state, 'potluck') ? 1 + 0.05 * Math.floor(civs.length / 100) : 1) * crowdFactor(world, civs.length);
+  const effort = (base.fed === false ? 0.5 : 1) * (1 + 0.15 * perk(state.perks, 'produce')) * (1 + 0.1 * boon(state, 'harvest')) * (1 + 0.08 * gear(state, 'logistics')) * (gear(state, 'potluck') ? 1 + 0.05 * Math.floor(civs.length / 100) : 1) * crowdFactor(world, civs.length);
 
   // production by workers on the land. Builders only make materials while they have
   // nothing to build (they are off building walls otherwise — see world.ts actCivilian).

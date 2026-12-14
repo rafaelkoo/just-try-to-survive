@@ -1703,6 +1703,7 @@ type ShopTab = 'cmd' | 'class' | 'defence' | 'base' | 'science' | 'kit' | 'other
 let shopTab: ShopTab = 'class';
 /** Medal shop: one tab per kind of upgrade, each upgrade a compact row (name, level pips, one line, price button). */
 let shopOpen = ''; // the shop tile whose description is showing
+let shopFlash = ''; // the tile just bought from: it plays the charge-up once
 function openShop(after: () => void) {
   menuOpen = true;
   const ALL: SoldierClass[] = ['rifle', 'sniper', 'medic', 'engineer', 'warrior'];
@@ -1725,7 +1726,15 @@ function openShop(after: () => void) {
       const pct = Math.round((have / all) * 100);
       const head = el('div', 'shopsum');
       const ring = el('div', 'shopring');
-      ring.style.background = `conic-gradient(var(--accent) ${pct * 3.6}deg, rgba(148,163,184,0.18) 0)`;
+      // a ring of 36 ticks, lit as far as the upgrades have got
+      const lit = Math.round((pct / 100) * 36);
+      let ticks = '';
+      for (let i = 0; i < 36; i++) {
+        const a = (i / 36) * Math.PI * 2 - Math.PI / 2;
+        const c = Math.cos(a), sn = Math.sin(a);
+        ticks += `<line x1="${(32 + 24 * c).toFixed(1)}" y1="${(32 + 24 * sn).toFixed(1)}" x2="${(32 + 30 * c).toFixed(1)}" y2="${(32 + 30 * sn).toFixed(1)}" class="${i < lit ? 'lit' : ''}"/>`;
+      }
+      ring.innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="20" class="core"/>${ticks}</svg>`;
       ring.append(el('span', undefined, `${pct}%`));
       const txt = el('div', 'shopsumtxt');
       txt.append(el('b', undefined, `全部升級 ${have} / ${all} 級`), el('span', 'muted', can ? `而家買得起 ${can} 樣` : '儲多啲勳章先有得升'));
@@ -1755,12 +1764,17 @@ function openShop(after: () => void) {
       const locked = level === '未解鎖';
       const done = !!lv && lv[0] >= lv[1];
       const open = shopOpen === title || shopTab === 'cmd'; // (equipment: always spelled out)
-      const r = el('div', `shoptile${locked ? ' locked' : ''}${!disabled ? ' can' : ''}${open ? ' open' : ''}`);
+      const r = el('div', `shoptile${locked ? ' locked' : ''}${!disabled ? ' can' : ''}${open ? ' open' : ''}${done ? ' max' : ''}${shopFlash === title ? ' flash' : ''}`);
       const { icon, rest } = splitIcon(title);
       const top = el('div', 'tiletop');
       const ic = icon ? iconEl(icon.key) : null;
-      if (ic) top.append(ic);
-      top.append(el('span', 'tilelv', lv ? (locked ? '' : `Lv ${lv[0]}`) : level));
+      if (ic) {
+        // the icon sits in a hexagonal socket
+        const sock = el('span', 'sock');
+        sock.append(ic);
+        top.append(sock);
+      }
+      top.append(el('span', 'tilelv', lv ? (locked ? '' : done ? 'MAX' : `Lv ${lv[0]}`) : level));
       r.append(top, el('b', undefined, icon ? rest : title));
       if (lv) {
         const bar = el('div', 'tilebar');
@@ -1774,7 +1788,9 @@ function openShop(after: () => void) {
         e.stopPropagation();
         buy();
         void saveMeta(meta);
+        shopFlash = title;
         render();
+        shopFlash = '';
       };
       r.append(btn);
       if (extra) {
@@ -1785,7 +1801,9 @@ function openShop(after: () => void) {
           e.stopPropagation();
           extra.buy();
           void saveMeta(meta);
+          shopFlash = title;
           render();
+          shopFlash = '';
         };
         r.append(b2);
       }
